@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/dashboard/styles.css?v=20261127g" />
+  <link rel="stylesheet" href="/dashboard/styles.css?v=20261128t" />
   <script>try{if(localStorage.getItem('lia_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch{}</script>
 </head>
 <body>
@@ -96,7 +96,7 @@
           </div>
           <div class="brand-copy">
             <strong>Lia Sync</strong>
-            <span id="sidebar-version-label">Console v3.7.0</span>
+            <span id="sidebar-version-label">Atendimento &amp; CRM</span>
           </div>
         </div>
         <button type="button" class="icon-btn mobile-only" id="sidebar-close-mobile" title="Fechar menu" aria-label="Fechar menu">
@@ -109,10 +109,9 @@
         <details class="nav-group" open>
           <summary class="nav-group-label"><span>Atendimento</span><svg class="chevron-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
           <div class="nav-group-items">
-            <button class="nav-item active" data-view="overview" title="Saúde & Operação">
-              <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/></svg>
-              <span class="nav-label">Saúde & Operação</span>
-              <b id="overview-status-badge" class="badge-mini ok">ok</b>
+            <button class="nav-item" data-view="inicio" data-role="operator" title="Início · Resumo Executivo do CRM">
+              <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <span class="nav-label">Início</span>
             </button>
             <button class="nav-item" data-view="inbox" data-role="operator" title="Conversas em Tempo Real">
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
@@ -180,6 +179,11 @@
         <details class="nav-group">
           <summary class="nav-group-label"><span>Plataforma</span><svg class="chevron-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
           <div class="nav-group-items">
+            <button class="nav-item active" data-view="overview" title="Saúde & Operação">
+              <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/></svg>
+              <span class="nav-label">Saúde & Operação</span>
+              <b id="overview-status-badge" class="badge-mini ok">ok</b>
+            </button>
             <button class="nav-item" data-view="integrations" title="WhatsApp Baileys, Ponte & Webhooks">
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
               <span class="nav-label">Integrações</span>
@@ -237,7 +241,7 @@
           </div>
         </div>
 
-        <div class="top-actions">
+        <div class="topbar-center">
           <span class="last-sync desktop-only" id="last-sync">sincronizando…</span>
 
           <div class="segmented-control hidden" role="group" aria-label="Modo de visualização">
@@ -250,10 +254,14 @@
             <option value="simulation">Simulador</option>
             <option value="all">Todas</option>
           </select>
+        </div>
 
+        <div class="top-actions">
           <!-- BUSCA RÁPIDA / SPOTLIGHT (Ctrl+K) -->
-          <button type="button" class="icon-btn" id="cmd-palette-trigger" title="Busca rápida Spotlight (Ctrl+K)" aria-label="Busca rápida Spotlight (Ctrl+K)">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <button type="button" class="icon-btn cmd-trigger-pill" id="cmd-palette-trigger" title="Busca rápida Spotlight (Ctrl+K)" aria-label="Busca rápida Spotlight (Ctrl+K)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span class="cmd-trigger-label desktop-only">Buscar…</span>
+            <kbd class="cmd-trigger-kbd desktop-only">⌘K</kbd>
           </button>
 
           <button type="button" class="icon-btn" id="theme-toggle-btn" title="Alternar tema claro/escuro" aria-label="Alternar tema">
@@ -273,6 +281,124 @@
           </button>
         </div>
       </header>
+
+      <!-- ====================================================================
+           VIEW 0: INÍCIO — CENTRAL EXECUTIVA DO CRM (ESTILO APPLE)
+           ==================================================================== -->
+      <section id="inicio-view" class="view" data-role="operator">
+        <div class="crmh-shell">
+          <header class="crmh-header">
+            <div class="crmh-title-block">
+              <h2 class="crmh-heading">Início</h2>
+              <p class="crmh-subtitle" id="inicio-subtitle">Carregando indicadores do CRM…</p>
+            </div>
+            <div class="crmh-toolbar">
+              <div class="crmh-segmented" id="inicio-range-tabs" role="tablist" aria-label="Período de análise">
+                <button type="button" class="crmh-seg-btn" data-range="7d">7 dias</button>
+                <button type="button" class="crmh-seg-btn active" data-range="30d">30 dias</button>
+                <button type="button" class="crmh-seg-btn" data-range="all">Tudo</button>
+              </div>
+              <select id="inicio-sector-filter" class="crmh-select" aria-label="Filtrar por setor">
+                <option value="">Todos os setores</option>
+              </select>
+              <button type="button" class="crmh-btn-primary" id="inicio-new-contact-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Novo Contato</span>
+              </button>
+              <button type="button" class="icon-btn crmh-refresh-btn" id="inicio-refresh-btn" title="Atualizar indicadores" aria-label="Atualizar indicadores">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
+              </button>
+            </div>
+          </header>
+
+          <!-- KPI STRIP -->
+          <div class="crmh-kpi-grid" id="inicio-kpi-grid"></div>
+
+          <!-- PRIMARY ANALYTICS ROW: FUNNEL + ACTIVITY CHART -->
+          <div class="crmh-analytics-grid">
+            <article class="crmh-card crmh-funnel-card">
+              <div class="crmh-card-head">
+                <div>
+                  <h3 class="crmh-card-title">Fluxo do Funil</h3>
+                  <p class="crmh-card-sub" id="inicio-funnel-sub">Clique em uma etapa para filtrar os negócios abaixo</p>
+                </div>
+                <div class="crmh-segmented compact" id="inicio-funnel-metric-tabs" role="tablist" aria-label="Métrica do funil">
+                  <button type="button" class="crmh-seg-btn active" data-funnel-metric="count">Leads</button>
+                  <button type="button" class="crmh-seg-btn" data-funnel-metric="value">Valor</button>
+                </div>
+              </div>
+              <div class="crmh-funnel-body" id="inicio-funnel-bars"></div>
+              <div class="crmh-card-foot" id="inicio-funnel-foot"></div>
+            </article>
+
+            <article class="crmh-card crmh-activity-card">
+              <div class="crmh-card-head">
+                <div>
+                  <h3 class="crmh-card-title">Atividade no Período</h3>
+                  <p class="crmh-card-sub" id="inicio-chart-readout">Passe o cursor nos pontos para inspecionar</p>
+                </div>
+                <div class="crmh-segmented compact" id="inicio-chart-metric-tabs" role="tablist" aria-label="Série do gráfico">
+                  <button type="button" class="crmh-seg-btn active" data-chart-metric="messages">Mensagens</button>
+                  <button type="button" class="crmh-seg-btn" data-chart-metric="leads">Leads</button>
+                </div>
+              </div>
+              <div class="crmh-chart-stage" id="inicio-activity-chart"></div>
+            </article>
+          </div>
+
+          <!-- SECONDARY OPERATIONAL ROW: PRIORITY LEADS + BREAKDOWN & AGENDA -->
+          <div class="crmh-ops-grid">
+            <article class="crmh-card crmh-leads-card">
+              <div class="crmh-card-head wrap">
+                <div class="crmh-leads-title-wrap">
+                  <h3 class="crmh-card-title">Negócios e Atenção Prioritária</h3>
+                  <div class="crmh-active-filter hidden" id="inicio-stage-active-wrap">
+                    <span id="inicio-stage-active-label"></span>
+                    <button type="button" class="crmh-clear-link" id="inicio-clear-stage-btn">Limpar</button>
+                  </div>
+                </div>
+                <div class="crmh-segmented compact" id="inicio-lead-sort-tabs" role="tablist" aria-label="Ordenação de leads">
+                  <button type="button" class="crmh-seg-btn active" data-lead-sort="priority">Prioridade</button>
+                  <button type="button" class="crmh-seg-btn" data-lead-sort="value">Maior Valor</button>
+                  <button type="button" class="crmh-seg-btn" data-lead-sort="recent">Recentes</button>
+                </div>
+              </div>
+              <div class="crmh-leads-list" id="inicio-leads-list"></div>
+              <div class="crmh-card-foot split">
+                <span id="inicio-leads-foot-meta"></span>
+                <button type="button" class="crmh-text-link" id="inicio-go-contacts-btn">Ver todos os contatos →</button>
+              </div>
+            </article>
+
+            <div class="crmh-side-stack">
+              <article class="crmh-card crmh-ring-card">
+                <div class="crmh-card-head">
+                  <div>
+                    <h3 class="crmh-card-title">Distribuição</h3>
+                    <p class="crmh-card-sub" id="inicio-ring-sub">Operação automática e humana</p>
+                  </div>
+                  <div class="crmh-segmented compact" id="inicio-ring-mode-tabs" role="tablist" aria-label="Dimensão da distribuição">
+                    <button type="button" class="crmh-seg-btn active" data-ring-mode="mode">Modo</button>
+                    <button type="button" class="crmh-seg-btn" data-ring-mode="sector">Setores</button>
+                  </div>
+                </div>
+                <div class="crmh-ring-layout" id="inicio-ring-content"></div>
+              </article>
+
+              <article class="crmh-card crmh-agenda-card">
+                <div class="crmh-card-head">
+                  <div>
+                    <h3 class="crmh-card-title">Próximos na Agenda</h3>
+                    <p class="crmh-card-sub" id="inicio-agenda-sub">Reuniões e retornos programados</p>
+                  </div>
+                  <button type="button" class="crmh-text-link" id="inicio-go-agenda-btn">Abrir agenda →</button>
+                </div>
+                <div class="crmh-agenda-list" id="inicio-agenda-list"></div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- ====================================================================
            VIEW 1: SAÚDE & OPERAÇÃO (OVERVIEW)
@@ -445,20 +571,25 @@
               <button type="button" class="inbox-tab" data-inbox-filter="human">Humano</button>
             </div>
 
-            <div class="search">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input id="search" type="search" placeholder="Buscar nome, número ou mensagem…" />
-            </div>
-            <div class="inbox-stage-filter-wrap">
-              <select id="inbox-stage-filter" class="inbox-stage-select" aria-label="Filtrar por etapa do funil">
-                <option value="">Todas as etapas CRM</option>
-                <option value="novo">Novo</option>
-                <option value="em_atendimento">Em atendimento</option>
-                <option value="agendado">Agendado</option>
-                <option value="transferido">Transferido</option>
-                <option value="fechado">Fechado</option>
-                <option value="__not_lead__">Não é lead</option>
-              </select>
+            <div class="inbox-search-filter-row">
+              <div class="inbox-search-filter-bar">
+                <div class="search">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input id="search" type="search" placeholder="Buscar conversa…" />
+                </div>
+                <span class="inbox-bar-divider" aria-hidden="true"></span>
+                <div class="inbox-stage-filter-wrap">
+                  <select id="inbox-stage-filter" class="inbox-stage-select" aria-label="Filtrar por etapa do funil" title="Filtrar por etapa do funil CRM">
+                    <option value="">Etapas</option>
+                    <option value="novo">Novo</option>
+                    <option value="em_atendimento">Em atendimento</option>
+                    <option value="agendado">Agendado</option>
+                    <option value="transferido">Transferido</option>
+                    <option value="fechado">Fechado</option>
+                    <option value="__not_lead__">Não é lead</option>
+                  </select>
+                </div>
+              </div>
             </div>
             <div id="conversation-items" class="conversation-items"></div>
           </section>
@@ -482,18 +613,10 @@
                   <div class="chat-head-title-row">
                     <strong id="chat-name">Contato</strong>
                     <div id="chat-crm-strip" class="chat-crm-strip hidden">
-                <select id="chat-stage-select" class="chat-crm-select" title="Etapa no Funil CRM">
-                  <option value="novo">Novo</option>
-                  <option value="em_atendimento">Em atendimento</option>
-                  <option value="agendado">Agendado</option>
-                  <option value="transferido">Transferido</option>
-                  <option value="fechado">Fechado</option>
-                </select>
-                <span id="chat-sector-pill" class="pill mini hidden"></span>
-                <span id="chat-value-pill" class="pill mini mint hidden"></span>
-                <span id="chat-profile-pill" class="pill mini hidden"></span>
-                <button type="button" class="chat-crm-ficha-btn" id="chat-open-ficha-btn">Ficha CRM</button>
-              </div>
+                      <span id="chat-sector-pill" class="pill mini hidden"></span>
+                      <span id="chat-value-pill" class="pill mini mint hidden"></span>
+                      <span id="chat-profile-pill" class="pill mini hidden"></span>
+                    </div>
                   </div>
                   <a id="chat-phone-link" href="#" target="_blank" rel="noopener" class="chat-phone-link" title="Abrir conversa diretamente no WhatsApp">
                     <span id="chat-phone">-</span>
@@ -501,6 +624,9 @@
                   </a>
                 </div>
                 <div class="chat-head-actions">
+                  <button type="button" class="icon-btn hidden" id="chat-open-ficha-btn" title="Ficha CRM" aria-label="Abrir ficha CRM do contato">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M15 9h3"/><path d="M15 13h3"/><path d="M6.5 16a3 3 0 0 1 5 0"/></svg>
+                  </button>
                   <button type="button" class="icon-btn" id="chat-finish-btn" data-role="operator" title="Concluir atendimento" aria-label="Concluir atendimento e devolver para a Lia">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                   </button>
@@ -795,15 +921,6 @@
                 </div>
               </div>
             </details>
-
-            <!-- ATALHO PARA CENTRAL DE IA & APIS -->
-            <div class="panel" style="padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-              <div>
-                <strong>Motor de IA, Modelos, Fallbacks &amp; Chaves de API</strong>
-                <div class="muted" style="font-size:12px">Agora centralizados em uma tela dedicada para facilitar a gestão.</div>
-              </div>
-              <button type="button" class="btn-secondary btn-sm" id="admin-go-ai-hub">Abrir Motor de IA &amp; APIs</button>
-            </div>
 
             <!-- MENU RECOLHÍVEL 4: VOZ NATIVA & SÍNTESE DE ÁUDIO -->
             <details class="config-accordion panel" id="acc-voice" data-section-keys="voice">
@@ -1358,7 +1475,7 @@
           </details>
 
           <!-- 2. PROVEDORES CUSTOMIZADOS (OPENAI-COMPATIBLE) -->
-          <section class="panel ops-panel" id="overview-providers-manager" data-role="admin" style="margin-top:16px">
+          <section class="panel ops-panel" id="overview-providers-manager" data-role="admin">
             <div class="panel-head">
               <div>
                 <h3>Provedores de IA Customizados (OpenAI-Compatible)</h3>
@@ -1366,7 +1483,7 @@
               </div>
             </div>
             <div id="overview-providers-feedback" class="admin-feedback hidden" role="status"></div>
-            <form id="custom-provider-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:12px">
+            <form id="custom-provider-form" class="auto-grid-form">
               <input type="text" id="cp-id" placeholder="ID (ex: deepseek, ollama)" pattern="[a-z][a-z0-9_-]{1,31}" required>
               <input type="text" id="cp-name" placeholder="Nome (ex: DeepSeek Cloud)" required>
               <input type="url" id="cp-url" placeholder="Base URL (ex: https://api.deepseek.com/v1)" required>
@@ -1380,7 +1497,7 @@
           </section>
 
           <!-- 3. CHAVES DE API DOS PROVEDORES DE IA (HOT-RELOAD) -->
-          <section class="panel ops-panel" id="api-settings-panel" data-role="admin" style="margin-top:16px">
+          <section class="panel ops-panel" id="api-settings-panel" data-role="admin">
             <div class="panel-head">
               <div>
                 <h3>Chaves de API dos Provedores de IA (Hot-Reload)</h3>
@@ -1389,16 +1506,14 @@
               <button type="button" class="btn-primary" id="api-settings-save">Aplicar &amp; Salvar Chaves de IA</button>
             </div>
             <div id="api-settings-feedback" class="admin-feedback hidden" role="status"></div>
-            <div id="api-settings-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;padding-top:10px">
+            <div id="api-settings-grid" class="api-settings-grid">
               <p class="muted">Carregando configurações de API…</p>
             </div>
           </section>
 
           <!-- 4. ROTEADOR DE CAPACIDADES & ARQUITETURA (MoA) -->
-          <div style="margin-top:16px">
-            <div class="kpi-strip" id="agent-runtime-strip"></div>
-
-            <section class="panel ops-section" style="margin-top:12px">
+          <div class="stack-section">
+            <section class="panel ops-section">
               <div class="panel-head">
                 <div>
                   <strong>Matriz de Modelos &amp; Capacidades Suportadas</strong>
@@ -1421,21 +1536,6 @@
                   </tbody>
                 </table>
               </div>
-            </section>
-
-            <div class="ops-grid" id="agent-modules-container"></div>
-
-            <section id="agent-detail-drawer" class="panel agent-drawer hidden">
-              <div class="panel-head">
-                <div>
-                  <strong id="agent-drawer-title">Detalhes do Módulo</strong>
-                  <span id="agent-drawer-subtitle">Especificação técnica</span>
-                </div>
-                <button type="button" class="icon-btn" id="agent-drawer-close" aria-label="Fechar detalhes">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
-                </button>
-              </div>
-              <div id="agent-drawer-content" class="agent-drawer-content"></div>
             </section>
           </div>
         </div>
@@ -1532,7 +1632,7 @@
                 </div>
               </div>
               <div id="metrics-circuit-list" class="circuit-list"></div>
-              <div class="panel-head" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="panel-head panel-divider-head">
                 <div>
                   <strong>Cotas &amp; Cooldowns Free-Tier</strong>
                   <span>Consumo por pool gratuito e janelas de proteção 429</span>
@@ -1843,32 +1943,32 @@
             <div id="tools-google-api-feedback" class="admin-feedback hidden" role="status"></div>
 
             <!-- PASSO 1: PERMISSÕES & CONEXÃO -->
-            <div style="margin:10px 0;padding:12px;border-radius:10px;border:1px solid var(--border,rgba(255,255,255,.1));background:rgba(255,255,255,.02)">
-              <div style="font-size:12px;font-weight:600;margin-bottom:8px">1. Escolha o que a Lia poderá acessar na sua conta Google:</div>
-              <div id="google-oauth-scopes" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-bottom:10px">
+            <div class="google-step-box">
+              <div class="google-step-title">1. Escolha o que a Lia poderá acessar na sua conta Google:</div>
+              <div id="google-oauth-scopes" class="google-scopes-grid">
                 <label class="toggle-field"><input type="checkbox" class="google-scope-cb" value="calendar" checked><span><strong>Google Agenda</strong> (livres, sugerir, eventos)</span></label>
                 <label class="toggle-field"><input type="checkbox" class="google-scope-cb" value="drive" checked><span><strong>Google Drive</strong> (buscar e enviar PDFs)</span></label>
                 <label class="toggle-field"><input type="checkbox" class="google-scope-cb" value="docs" checked><span><strong>Google Docs</strong> (ler e editar docs)</span></label>
                 <label class="toggle-field"><input type="checkbox" class="google-scope-cb" value="sheets" checked><span><strong>Google Planilhas</strong> (ler e registrar)</span></label>
                 <label class="toggle-field"><input type="checkbox" class="google-scope-cb" value="gmail" checked><span><strong>Gmail</strong> (leitura + rascunhos, sem envio)</span></label>
               </div>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px">
+              <div class="google-redirect-row">
                 <span class="muted">Redirect URI (cole no Google Cloud Console → OAuth Client):</span>
-                <code id="google-oauth-redirect-uri" style="padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.25);user-select:all">-</code>
+                <code id="google-oauth-redirect-uri" class="uri-code-chip">-</code>
                 <button type="button" class="btn-secondary btn-sm" id="google-oauth-copy-uri">Copiar URI</button>
               </div>
             </div>
 
             <!-- PASSO 2: SELEÇÃO DE CONTEÚDO REAL DA CONTA CONECTADA -->
-            <div id="google-resources-picker" style="margin:10px 0;padding:12px;border-radius:10px;border:1px solid var(--border,rgba(255,255,255,.1));background:rgba(255,255,255,.02)">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-                <div style="font-size:12px;font-weight:600">2. Selecione o conteúdo padrão da sua conta Google (vale para todas as ferramentas abaixo):</div>
-                <div style="display:flex;gap:6px">
+            <div id="google-resources-picker" class="google-step-box">
+              <div class="google-picker-head">
+                <div class="google-step-title">2. Selecione o conteúdo padrão da sua conta Google (vale para todas as ferramentas abaixo):</div>
+                <div class="hero-actions">
                   <button type="button" class="btn-secondary btn-sm" id="google-resources-refresh">↻ Atualizar Listas</button>
                   <button type="button" class="btn-primary btn-sm" id="google-resources-save">Salvar Seleção</button>
                 </div>
               </div>
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+              <div class="google-resources-grid">
                 <label class="field">
                   <span class="inline-icon-label"><svg class="svg-icon xs" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Agenda Padrão (Google Calendar)</span>
                   <select id="google-pick-calendar" style="width:100%"><option value="primary">Agenda Principal (primary)</option></select>
@@ -1932,7 +2032,7 @@
           </div>
           <div id="runtime-feedback" class="admin-feedback hidden" role="status"></div>
 
-          <div id="runtime-status-cards" class="overview-grid" style="margin-bottom:16px"></div>
+          <div id="runtime-status-cards" class="overview-grid"></div>
 
           <!-- POLÍTICA DE AUTONOMIA CUSTOMIZÁVEL -->
           <section class="panel ops-panel" data-role="admin">
@@ -1991,7 +2091,7 @@
           </section>
 
           <!-- OBJETIVOS & COMPROMISSOS -->
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:16px">
+          <div class="runtime-dual-grid">
             <section class="panel ops-panel">
               <div class="panel-head">
                 <div>
@@ -1999,9 +2099,9 @@
                   <p>Metas acompanhadas continuamente pelo Runtime</p>
                 </div>
               </div>
-              <form id="runtime-goal-form" data-role="admin" style="display:grid;gap:8px;margin-bottom:12px">
+              <form id="runtime-goal-form" data-role="admin" class="runtime-compact-form">
                 <input type="text" id="rt-goal-title" placeholder="Ex.: Aumentar conversão de leads qualificados" required>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div class="inline-grid-2">
                   <input type="text" id="rt-goal-indicator" placeholder="Indicador (ex: qualified_leads)">
                   <select id="rt-goal-priority">
                     <option value="medium">Prioridade Média</option>
@@ -2022,9 +2122,9 @@
                   <p>Promessas com prazo que acordam a Lia automaticamente</p>
                 </div>
               </div>
-              <form id="runtime-commitment-form" data-role="admin" style="display:grid;gap:8px;margin-bottom:12px">
+              <form id="runtime-commitment-form" data-role="admin" class="runtime-compact-form">
                 <input type="text" id="rt-commit-title" placeholder="Ex.: Retornar proposta para João" required>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div class="inline-grid-2">
                   <input type="text" id="rt-commit-subject" placeholder="Contato / Telefone">
                   <input type="datetime-local" id="rt-commit-due" required>
                 </div>
@@ -2034,8 +2134,7 @@
             </section>
           </div>
 
-
-          <section class="panel ops-panel" id="runtime-uncertain-panel" data-role="admin" style="margin-top:16px">
+          <section class="panel ops-panel" id="runtime-uncertain-panel" data-role="admin">
             <div class="panel-head">
               <div>
                 <h3>Reconciliação de tarefas incertas</h3>
@@ -2049,13 +2148,13 @@
           </section>
 
           <!-- MEMÓRIA ESTRUTURADA PARA (PROJETOS, ÁREAS, RECURSOS, ARQUIVO) -->
-          <section class="panel ops-panel" id="para-memory-panel" data-role="admin" style="margin-top:16px">
+          <section class="panel ops-panel" id="para-memory-panel" data-role="admin">
             <div class="panel-head">
               <div>
                 <h3>Memória Estruturada (PARA)</h3>
                 <p>Conhecimento aprendido pela Lia organizado em Projetos, Áreas, Recursos e Arquivo</p>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap" id="para-filter-bar">
+              <div class="hero-actions" id="para-filter-bar">
                 <button type="button" class="btn-secondary btn-sm para-filter-btn active" data-para-cat="">Todos</button>
                 <button type="button" class="btn-secondary btn-sm para-filter-btn" data-para-cat="project">Projetos</button>
                 <button type="button" class="btn-secondary btn-sm para-filter-btn" data-para-cat="area">Áreas</button>
@@ -2063,7 +2162,7 @@
                 <button type="button" class="btn-secondary btn-sm para-filter-btn" data-para-cat="archive">Arquivo</button>
               </div>
             </div>
-            <form id="para-memory-form" style="display:grid;grid-template-columns:1fr 160px auto;gap:8px;margin-bottom:12px">
+            <form id="para-memory-form" class="para-memory-form">
               <input type="text" id="para-memory-content" placeholder="Adicionar memória (ex.: Regra de entrega, projeto ativo, preferência...)" required>
               <select id="para-memory-category">
                 <option value="area">Área (Regra/Operação)</option>
@@ -2077,7 +2176,7 @@
           </section>
 
           <!-- PROPOSTAS DE MELHORIA & AUDITORIA -->
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:16px">
+          <div class="runtime-dual-grid">
             <section class="panel ops-panel">
               <div class="panel-head">
                 <div>
@@ -2106,336 +2205,472 @@
            VIEW 7: INTEGRAÇÕES, PONTE & WEBHOOKS (INTEGRATIONS)
            ==================================================================== -->
       <section id="integrations-view" class="view">
-        <div class="ops-container">
-          <div class="admin-hero panel">
+        <div class="ops-container integ-shell">
+          <div class="ops-hero integ-header">
             <div class="hero-copy">
               <h2>Integrações &amp; Webhooks</h2>
-              <p>Conectividade dos canais, banco de dados, provedores e eventos recentes.</p>
+              <p>Gerencie o canal WhatsApp, webhooks de saída, chaves de API, subcontas e saúde dos provedores.</p>
             </div>
-            <button class="icon-btn action-btn-ping" id="integrations-refresh" title="Verificar integrações agora" aria-label="Verificar integrações agora">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-            </button>
+            <div class="hero-actions">
+              <span id="integ-health-summary" class="sectors-count-meta">Verificando…</span>
+              <button type="button" class="btn-handoff contacts-refresh-icon action-btn-ping" id="integrations-refresh" title="Verificar integrações agora" aria-label="Verificar integrações agora">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+              </button>
+            </div>
           </div>
           <div id="integrations-feedback" class="admin-feedback hidden" role="status"></div>
 
-          <!-- CREDENCIAIS DE INTEGRAÇÕES & WHATSAPP LEGADO (HOT-RELOAD) -->
-          <details class="panel ops-panel" id="integrations-api-panel" data-role="admin" style="margin-bottom:16px">
-            <summary class="panel-head" style="cursor:pointer;list-style:none">
-              <div>
-                <h3>Credenciais de Canais &amp; Integrações (Chatwoot, Evolution, FAQ Remota, API v1)</h3>
-                <p>Configurações de URLs e limites de integrações externas em hot-reload</p>
-              </div>
-              <button type="button" class="btn-primary btn-sm" id="integrations-api-save">Aplicar &amp; Salvar</button>
-            </summary>
-            <div id="integrations-api-feedback" class="admin-feedback hidden" role="status"></div>
-            <div id="integrations-api-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;padding-top:10px">
-              <p class="muted">Carregando configurações de integrações…</p>
-            </div>
-          </details>
+          <!-- 4-Column Live Intelligence Strip -->
+          <div class="integ-kpi-strip" role="region" aria-label="Resumo das integrações">
+            <button type="button" class="integ-kpi-item" data-integ-jump="whatsapp">
+              <span class="integ-kpi-label">Canal WhatsApp</span>
+              <strong id="integ-kpi-wa-val" class="integ-kpi-value">Verificando…</strong>
+              <span id="integ-kpi-wa-sub" class="integ-kpi-sub">Baileys / Evolution</span>
+            </button>
+            <button type="button" class="integ-kpi-item" data-integ-jump="webhooks">
+              <span class="integ-kpi-label">Webhooks &amp; Eventos</span>
+              <strong id="integ-kpi-wh-val" class="integ-kpi-value">0 webhooks</strong>
+              <span id="integ-kpi-wh-sub" class="integ-kpi-sub">0 eventos recentes</span>
+            </button>
+            <button type="button" class="integ-kpi-item" data-integ-jump="api">
+              <span class="integ-kpi-label">API &amp; Subcontas</span>
+              <strong id="integ-kpi-api-val" class="integ-kpi-value">0 chaves</strong>
+              <span id="integ-kpi-api-sub" class="integ-kpi-sub">0 subcontas configuradas</span>
+            </button>
+            <button type="button" class="integ-kpi-item" data-integ-jump="health">
+              <span class="integ-kpi-label">Saúde dos Serviços</span>
+              <strong id="integ-kpi-health-val" class="integ-kpi-value">—</strong>
+              <span id="integ-kpi-health-sub" class="integ-kpi-sub">Consultando provedores…</span>
+            </button>
+          </div>
 
-          <!-- CONEXÃO WHATSAPP NATIVA (BAILEYS EMBUTIDO - QR CODE & PAIRING CODE) -->
-          <section class="panel ops-panel" id="baileys-native-panel" style="margin-bottom:16px">
-            <div class="panel-head">
-              <div>
-                <h3>WhatsApp Nativo (Baileys Embutido — Sem Evolution / Sem Chromium)</h3>
-                <p>Conexão WebSocket direta dentro da Lia Sync com consumo mínimo de memória, eventos em tempo real e sessão salva no Supabase.</p>
-              </div>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" data-role="admin">
-                <select id="baileys-engine-select" style="min-width:210px">
-                  <option value="baileys">Motor Ativo: Baileys Nativo (Recomendado)</option>
-                  <option value="evolution">Motor Ativo: Evolution API (Legado)</option>
-                </select>
-                <button type="button" class="btn-primary" id="baileys-connect-btn">Conectar / Gerar QR Code</button>
-                <button type="button" class="btn-secondary" id="baileys-disconnect-btn">Desconectar</button>
-              </div>
+          <!-- Segmented Workspace Navigation -->
+          <div class="integ-nav-bar">
+            <div id="integ-tabs" class="integ-tabs" role="tablist" aria-label="Seções de integrações">
+              <button type="button" class="integ-tab-btn active" role="tab" aria-selected="true" data-integ-tab="whatsapp">WhatsApp &amp; Canais</button>
+              <button type="button" class="integ-tab-btn" role="tab" aria-selected="false" data-integ-tab="webhooks">Webhooks &amp; Eventos</button>
+              <button type="button" class="integ-tab-btn" role="tab" aria-selected="false" data-integ-tab="api">API &amp; Guia Rápido</button>
+              <button type="button" class="integ-tab-btn" role="tab" aria-selected="false" data-integ-tab="health">Saúde &amp; Provedores</button>
             </div>
-            <div id="baileys-feedback" class="admin-feedback hidden" role="status"></div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;padding-top:12px;align-items:start">
-              <div class="panel" style="padding:14px">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-                  <strong>Status da Conexão</strong>
-                  <span id="baileys-status-badge" class="badge-mini">Verificando…</span>
+          </div>
+
+          <!-- TAB 1: WhatsApp & Canais -->
+          <div class="integ-tab-panel is-active" data-integ-panel="whatsapp">
+            <!-- CONEXÃO WHATSAPP NATIVA (BAILEYS EMBUTIDO - QR CODE & PAIRING CODE) -->
+            <section class="panel ops-panel integ-card" id="baileys-native-panel">
+              <div class="integ-card-head">
+                <div class="integ-card-title">
+                  <h3>WhatsApp Nativo (Baileys Embutido)</h3>
+                  <p>Conexão WebSocket direta na Lia Sync com baixo consumo de memória, eventos em tempo real e sessão persistida no Supabase.</p>
                 </div>
-                <div style="display:grid;gap:6px;font-size:13px">
-                  <div><span class="muted">Motor em uso:</span> <strong id="baileys-active-engine">-</strong></div>
-                  <div><span class="muted">Número conectado:</span> <strong id="baileys-phone">-</strong></div>
-                  <div><span class="muted">Última mensagem:</span> <strong id="baileys-last-msg">-</strong></div>
-                  <div><span class="muted">Mensagens recebidas:</span> <strong id="baileys-msg-in">0</strong></div>
-                  <div><span class="muted">Mensagens enviadas:</span> <strong id="baileys-msg-out">0</strong></div>
-                  <div><span class="muted">Descartadas (Message Gate):</span> <strong id="baileys-msg-filtered">0</strong></div>
-                  <div><span class="muted">Memória (RSS / Cache Signal):</span> <strong id="baileys-mem-stats">-</strong></div>
+                <div class="integ-card-actions" data-role="admin">
+                  <select id="baileys-engine-select" class="integ-select" aria-label="Motor ativo do WhatsApp">
+                    <option value="baileys">Motor: Baileys Nativo (Recomendado)</option>
+                    <option value="evolution">Motor: Evolution API (Legado)</option>
+                  </select>
+                  <button type="button" class="btn-handoff primary" id="baileys-connect-btn">Conectar / QR Code</button>
+                  <button type="button" class="btn-handoff is-danger-hover" id="baileys-disconnect-btn">Desconectar</button>
                 </div>
-                <div id="baileys-error-box" class="muted" style="color:#f59e0b;font-size:12px;margin-top:8px"></div>
-                <div data-role="admin" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08)">
-                  <label style="font-size:12px;display:block;margin-bottom:6px">Conectar por Código de Pareamento (8 dígitos, sem câmera):</label>
-                  <div style="display:flex;gap:6px">
-                    <input type="text" id="baileys-pair-phone" placeholder="Ex: 5588999999999" style="flex:1">
-                    <button type="button" class="btn-secondary" id="baileys-pair-btn">Gerar Código</button>
+              </div>
+              <div id="baileys-feedback" class="admin-feedback hidden" role="status"></div>
+
+              <div class="integ-baileys-grid">
+                <div class="integ-baileys-status">
+                  <div class="integ-subhead">
+                    <strong>Status da Conexão</strong>
+                    <span id="baileys-status-badge" class="integ-status-label">Verificando…</span>
                   </div>
-                  <div id="baileys-pair-code-display" style="margin-top:8px;font-size:18px;font-weight:700;letter-spacing:3px;color:#10b981"></div>
-                </div>
-              </div>
 
-              <div class="panel" style="padding:14px;text-align:center;min-height:240px;display:flex;flex-direction:column;justify-content:center;align-items:center">
-                <div id="baileys-qr-container">
-                  <p class="muted" style="max-width:260px">Clique em <strong>Conectar / Gerar QR Code</strong> para exibir o QR Code de pareamento direto do WhatsApp.</p>
-                </div>
-                <p class="muted" style="font-size:12px;margin-top:10px">Abra o WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar aparelho</strong></p>
-              </div>
-            </div>
-          </section>
-
-          <section class="panel ops-panel">
-            <div class="panel-head">
-              <div>
-                <h3>Conectividade, Ponte Chatwoot &amp; Provedores</h3>
-                <p>Estado operacional da ponte, canais, banco de dados e provedores de IA verificados no servidor</p>
-              </div>
-              <span id="integrations-status-count" class="badge-mini">0 itens</span>
-            </div>
-            <div class="table-wrap integrations-table-wrap">
-              <table class="data-table integrations-table">
-                <thead>
-                  <tr>
-                    <th>Serviço / Integração</th>
-                    <th>Categoria</th>
-                    <th>Estado</th>
-                    <th>Detalhes &amp; Diagnóstico</th>
-                  </tr>
-                </thead>
-                <tbody id="integrations-status">
-                  <tr><td colspan="4" class="muted">Carregando…</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel ops-section">
-            <div class="panel-head">
-              <div>
-                <strong>Ledger Sanitizado de Eventos WhatsApp (Baileys / Webhook)</strong>
-                <span id="webhook-summary">Carregando histórico…</span>
-              </div>
-            </div>
-            <div class="metrics-table-wrapper">
-              <table class="metrics-table">
-                <thead>
-                  <tr>
-                    <th>Recebido em</th>
-                    <th>Evento</th>
-                    <th>Instância</th>
-                    <th>Estado</th>
-                    <th>Tentativas</th>
-                    <th>Código</th>
-                  </tr>
-                </thead>
-                <tbody id="webhook-events">
-                  <tr><td colspan="6" class="table-empty">Carregando…</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel ops-section" data-role="admin">
-            <div class="panel-head">
-              <div>
-                <strong>Webhooks de Saída</strong>
-                <span>Avisamos o n8n, Make ou seu sistema quando algo acontece na Lia Sync</span>
-              </div>
-              <button type="button" class="admin-primary-btn" id="btn-toggle-webhook-form">+ Novo webhook</button>
-            </div>
-
-            <form id="outbound-webhook-form" class="ops-inline-form hidden">
-              <div class="ops-form-grid">
-                <label>Nome do webhook
-                  <input id="wh-name" type="text" placeholder="Ex.: n8n Atendimento" required maxlength="80" />
-                </label>
-                <label>URL de destino (HTTPS)
-                  <input id="wh-url" type="url" placeholder="https://n8n.seudominio.com/webhook/lia" required />
-                </label>
-              </div>
-              <div class="ops-checks-row">
-                <span class="ops-muted">Eventos que disparam:</span>
-                <label class="ops-check"><input type="checkbox" name="wh-event" value="message.received" checked /> Mensagem recebida</label>
-                <label class="ops-check"><input type="checkbox" name="wh-event" value="handoff.triggered" checked /> Transbordo humano</label>
-                <label class="ops-check"><input type="checkbox" name="wh-event" value="lead.updated" checked /> Lead / CRM atualizado</label>
-              </div>
-              <div class="hero-actions">
-                <button type="submit" class="admin-primary-btn">Salvar webhook</button>
-                <button type="button" class="btn-secondary" id="btn-cancel-webhook-form">Cancelar</button>
-              </div>
-            </form>
-
-            <div id="wh-secret-banner" class="ping-banner hidden"></div>
-
-            <div class="metrics-table-wrapper">
-              <table class="metrics-table">
-                <thead>
-                  <tr>
-                    <th>Nome</th>
-                    <th>URL</th>
-                    <th>Eventos</th>
-                    <th>Último disparo</th>
-                    <th>Status</th>
-                    <th>Ações</th>
-                  </tr>
-                </thead>
-                <tbody id="outbound-webhooks-list">
-                  <tr><td colspan="6" class="table-empty">Nenhum webhook cadastrado.</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel ops-section" data-role="admin">
-            <div class="panel-head">
-              <div>
-                <strong>Chaves de API (<code>/api/v1/*</code>)</strong>
-                <span>Conecte o n8n, Make, site ou ERP. Cada chave tem permissões próprias e pode ser revogada a qualquer momento.</span>
-              </div>
-              <button type="button" class="admin-primary-btn" id="btn-toggle-apikey-form">+ Nova chave</button>
-            </div>
-
-            <form id="api-key-form" class="ops-inline-form hidden">
-              <div class="ops-form-grid">
-                <label>Nome da integração
-                  <input id="apikey-name" type="text" placeholder="Ex.: n8n Produção" required maxlength="80" />
-                </label>
-                <div class="ops-checks-row">
-                  <span class="ops-muted">Permissões:</span>
-                  <label class="ops-check"><input type="checkbox" name="apikey-scope" value="read" checked /> Leitura (GET)</label>
-                  <label class="ops-check"><input type="checkbox" name="apikey-scope" value="write" checked /> Envio &amp; CRM</label>
-                  <label class="ops-check"><input type="checkbox" name="apikey-scope" value="ai" checked /> Motor IA</label>
-                </div>
-              </div>
-              <div class="hero-actions">
-                <button type="submit" class="admin-primary-btn">Gerar chave</button>
-                <button type="button" class="btn-secondary" id="btn-cancel-apikey-form">Cancelar</button>
-              </div>
-            </form>
-
-            <div id="apikey-created-banner" class="ping-banner hidden"></div>
-
-            <div class="metrics-table-wrapper">
-              <table class="metrics-table">
-                <thead>
-                  <tr>
-                    <th>Nome</th>
-                    <th>Prefixo</th>
-                    <th>Permissões</th>
-                    <th>Último uso</th>
-                    <th>Estado</th>
-                    <th>Ações</th>
-                  </tr>
-                </thead>
-                <tbody id="api-keys-list">
-                  <tr><td colspan="6" class="table-empty">Nenhuma chave gerada pelo painel.</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="panel ops-section">
-            <div class="panel-head">
-              <div>
-                <strong>Como Integrar (Guia Rápido n8n &amp; API)</strong>
-                <span>Exemplos prontos para copiar e colar no nó HTTP Request sem precisar programar</span>
-              </div>
-              <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-openapi-url">Copiar OpenAPI URL</button>
-            </div>
-
-            <div class="ops-guide-list">
-              <details class="ops-guide-item" open>
-                <summary>1. Começando — URL base e autenticação</summary>
-                <div class="ops-guide-body">
-                  <p>Use o header <code>x-api-key: SUA_CHAVE</code> (ou <code>Authorization: Bearer SUA_CHAVE</code>) em todas as chamadas:</p>
-                  <div class="ops-code-row">
-                    <code id="guide-openapi-url">https://crm.atualyze.com.br/api/v1/openapi.json</code>
-                    <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-openapi-url">Copiar</button>
+                  <div class="integ-meta-grid">
+                    <div class="integ-meta-cell">
+                      <span>Motor em uso</span>
+                      <strong id="baileys-active-engine">-</strong>
+                    </div>
+                    <div class="integ-meta-cell">
+                      <span>Número conectado</span>
+                      <strong id="baileys-phone" class="integ-mono">-</strong>
+                    </div>
+                    <div class="integ-meta-cell">
+                      <span>Última mensagem</span>
+                      <strong id="baileys-last-msg" class="integ-mono">-</strong>
+                    </div>
+                    <div class="integ-meta-cell">
+                      <span>Recebidas / Enviadas</span>
+                      <strong class="integ-mono"><span id="baileys-msg-in">0</span> / <span id="baileys-msg-out">0</span></strong>
+                    </div>
+                    <div class="integ-meta-cell">
+                      <span>Filtradas (Gate)</span>
+                      <strong id="baileys-msg-filtered" class="integ-mono">0</strong>
+                    </div>
+                    <div class="integ-meta-cell">
+                      <span>Memória &amp; Sessões</span>
+                      <strong id="baileys-mem-stats" class="integ-mono">-</strong>
+                    </div>
                   </div>
-                  <p class="ops-muted">Observação sobre WhatsApp: como a Lia Sync usa <strong>Evolution API</strong>, não há bloqueio de janela de 24h nem necessidade de template aprovado pela Meta para iniciar conversas.</p>
-                </div>
-              </details>
 
-              <details class="ops-guide-item">
-                <summary>2. Enviar mensagem pelo n8n (<code>POST /api/v1/messages/send</code>)</summary>
-                <div class="ops-guide-body">
-                  <div class="ops-code-row">
-                    <code id="guide-send-url">https://crm.atualyze.com.br/api/v1/messages/send</code>
-                    <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-send-url">Copiar URL</button>
+                  <div id="baileys-error-box" class="baileys-error-box"></div>
+
+                  <div data-role="admin" class="integ-pair-box">
+                    <label for="baileys-pair-phone" class="integ-pair-label">Pareamento por código de 8 dígitos (sem câmera)</label>
+                    <div class="integ-pair-row">
+                      <input type="text" id="baileys-pair-phone" placeholder="Ex: 5588999999999" />
+                      <button type="button" class="btn-handoff" id="baileys-pair-btn">Gerar Código</button>
+                    </div>
+                    <div id="baileys-pair-code-display" class="baileys-pair-code"></div>
                   </div>
-                  <pre id="guide-send-json">{
+                </div>
+
+                <div class="integ-qr-box">
+                  <div id="baileys-qr-container">
+                    <p class="muted">Clique em <strong>Conectar / QR Code</strong> para exibir o código de pareamento do WhatsApp.</p>
+                  </div>
+                  <p class="integ-qr-hint">No celular: WhatsApp → <strong>Aparelhos conectados</strong> → <strong>Conectar aparelho</strong></p>
+                </div>
+              </div>
+            </section>
+
+            <!-- SUBCONTAS MULTI-TENANT -->
+            <section id="tenants-panel" class="panel sub-panel integ-card" data-role="admin">
+              <div class="integ-card-head">
+                <div class="integ-card-title">
+                  <h3>Subcontas (Multi-tenant)</h3>
+                  <p>Isole operações e clientes com webhooks dedicados por provedor (<code>/webhook/manychat/&lt;id&gt;</code> ou <code>/webhook/ghl/&lt;id&gt;</code>).</p>
+                </div>
+                <span id="tenants-count-meta" class="sectors-count-meta">0 subcontas</span>
+              </div>
+
+              <div class="integ-inline-builder">
+                <div class="integ-field integ-field-id">
+                  <label for="tenant-id-input">ID da subconta</label>
+                  <input type="text" id="tenant-id-input" placeholder="ex: clinica-a" />
+                </div>
+                <div class="integ-field integ-field-grow">
+                  <label for="tenant-name-input">Nome da empresa</label>
+                  <input type="text" id="tenant-name-input" placeholder="Ex: Clínica Odonto Alpha" />
+                </div>
+                <div class="integ-field integ-field-provider">
+                  <label for="tenant-provider-input">Provedor</label>
+                  <select id="tenant-provider-input">
+                    <option value="manychat">ManyChat</option>
+                    <option value="ghl">GoHighLevel</option>
+                    <option value="baileys">Baileys</option>
+                  </select>
+                </div>
+                <button type="button" class="btn-handoff primary" id="tenant-add-btn">Salvar Subconta</button>
+              </div>
+
+              <div id="tenants-list" class="integ-list"></div>
+            </section>
+
+            <!-- CREDENCIAIS DE INTEGRAÇÕES & WHATSAPP LEGADO (HOT-RELOAD) -->
+            <details class="panel ops-panel integ-card integ-disclosure" id="integrations-api-panel" data-role="admin">
+              <summary class="integ-disclosure-head">
+                <div class="integ-card-title">
+                  <h3>Credenciais de Canais &amp; Integrações Externas</h3>
+                  <p>URLs, chaves e limites de Chatwoot, Evolution, FAQ Remota e API v1 com aplicação em hot-reload.</p>
+                </div>
+                <div class="integ-card-actions">
+                  <span class="integ-disclosure-chevron" aria-hidden="true">Expandir</span>
+                  <button type="button" class="btn-handoff primary" id="integrations-api-save">Aplicar &amp; Salvar</button>
+                </div>
+              </summary>
+              <div class="integ-disclosure-body">
+                <div id="integrations-api-feedback" class="admin-feedback hidden" role="status"></div>
+                <div id="integrations-api-grid" class="api-settings-grid">
+                  <p class="muted">Carregando configurações de integrações…</p>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- TAB 2: Webhooks & Eventos -->
+          <div class="integ-tab-panel" data-integ-panel="webhooks">
+            <section class="panel ops-section integ-card" data-role="admin">
+              <div class="integ-card-head">
+                <div class="integ-card-title">
+                  <h3>Webhooks de Saída</h3>
+                  <p>Notifica n8n, Make ou seu backend em tempo real com assinatura HMAC (<code>x-lia-signature</code>).</p>
+                </div>
+                <div class="integ-card-actions">
+                  <span id="outbound-webhooks-count" class="sectors-count-meta">0 cadastrados</span>
+                  <button type="button" class="btn-handoff primary" id="btn-toggle-webhook-form">+ Novo webhook</button>
+                </div>
+              </div>
+
+              <form id="outbound-webhook-form" class="integ-inline-form hidden">
+                <div class="integ-form-grid">
+                  <div class="integ-field">
+                    <label for="wh-name">Nome do webhook</label>
+                    <input id="wh-name" type="text" placeholder="Ex.: n8n Atendimento" required maxlength="80" />
+                  </div>
+                  <div class="integ-field">
+                    <label for="wh-url">URL de destino (HTTPS)</label>
+                    <input id="wh-url" type="url" placeholder="https://n8n.seudominio.com/webhook/lia" required />
+                  </div>
+                </div>
+                <div class="integ-checks-row">
+                  <span class="integ-checks-label">Eventos disparados:</span>
+                  <label class="integ-check-pill"><input type="checkbox" name="wh-event" value="message.received" checked /> Mensagem recebida</label>
+                  <label class="integ-check-pill"><input type="checkbox" name="wh-event" value="handoff.triggered" checked /> Transbordo humano</label>
+                  <label class="integ-check-pill"><input type="checkbox" name="wh-event" value="lead.updated" checked /> Lead / CRM atualizado</label>
+                </div>
+                <div class="integ-form-foot">
+                  <span class="integ-field-hint">O segredo HMAC será gerado automaticamente e exibido uma única vez após salvar.</span>
+                  <div class="integ-card-actions">
+                    <button type="button" class="btn-handoff" id="btn-cancel-webhook-form">Cancelar</button>
+                    <button type="submit" class="btn-handoff primary">Salvar webhook</button>
+                  </div>
+                </div>
+              </form>
+
+              <div id="wh-secret-banner" class="ping-banner hidden"></div>
+
+              <div class="integ-table-wrap">
+                <table class="integ-table">
+                  <thead>
+                    <tr>
+                      <th>Nome</th>
+                      <th>URL de destino</th>
+                      <th>Eventos</th>
+                      <th>Último disparo</th>
+                      <th>Status</th>
+                      <th class="is-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody id="outbound-webhooks-list">
+                    <tr><td colspan="6" class="table-empty">Nenhum webhook cadastrado.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel ops-section integ-card">
+              <div class="integ-card-head">
+                <div class="integ-card-title">
+                  <h3>Ledger Sanitizado de Eventos WhatsApp</h3>
+                  <p id="webhook-summary">Carregando histórico…</p>
+                </div>
+                <div class="integ-card-actions">
+                  <div id="webhook-events-filter" class="integ-segmented-sm" role="tablist" aria-label="Filtrar eventos">
+                    <button type="button" class="integ-seg-btn active" data-ev-filter="all">Todos</button>
+                    <button type="button" class="integ-seg-btn" data-ev-filter="ok">Sucesso</button>
+                    <button type="button" class="integ-seg-btn" data-ev-filter="err">Falhas</button>
+                  </div>
+                  <div class="integ-search-wrap">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="search" id="webhook-events-search" placeholder="Filtrar evento ou código…" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="integ-table-wrap">
+                <table class="integ-table">
+                  <thead>
+                    <tr>
+                      <th>Recebido em</th>
+                      <th>Evento</th>
+                      <th>Instância</th>
+                      <th>Estado</th>
+                      <th class="is-right">Tentativas</th>
+                      <th>Código</th>
+                    </tr>
+                  </thead>
+                  <tbody id="webhook-events">
+                    <tr><td colspan="6" class="table-empty">Carregando…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- TAB 3: API & Guia Rápido -->
+          <div class="integ-tab-panel" data-integ-panel="api">
+            <section class="panel ops-section integ-card" data-role="admin">
+              <div class="integ-card-head">
+                <div class="integ-card-title">
+                  <h3>Chaves de API (<code>/api/v1/*</code>)</h3>
+                  <p>Conecte n8n, Make, sites ou ERPs com escopos granulares e revogação imediata.</p>
+                </div>
+                <div class="integ-card-actions">
+                  <span id="api-keys-count" class="sectors-count-meta">0 chaves</span>
+                  <button type="button" class="btn-handoff primary" id="btn-toggle-apikey-form">+ Nova chave</button>
+                </div>
+              </div>
+
+              <form id="api-key-form" class="integ-inline-form hidden">
+                <div class="integ-form-grid">
+                  <div class="integ-field">
+                    <label for="apikey-name">Nome da integração</label>
+                    <input id="apikey-name" type="text" placeholder="Ex.: n8n Produção" required maxlength="80" />
+                  </div>
+                  <div class="integ-checks-row integ-checks-align">
+                    <span class="integ-checks-label">Permissões:</span>
+                    <label class="integ-check-pill"><input type="checkbox" name="apikey-scope" value="read" checked /> Leitura (GET)</label>
+                    <label class="integ-check-pill"><input type="checkbox" name="apikey-scope" value="write" checked /> Envio &amp; CRM</label>
+                    <label class="integ-check-pill"><input type="checkbox" name="apikey-scope" value="ai" checked /> Motor IA</label>
+                  </div>
+                </div>
+                <div class="integ-form-foot">
+                  <span class="integ-field-hint">Por segurança, a chave completa é exibida apenas no momento da criação.</span>
+                  <div class="integ-card-actions">
+                    <button type="button" class="btn-handoff" id="btn-cancel-apikey-form">Cancelar</button>
+                    <button type="submit" class="btn-handoff primary">Gerar chave</button>
+                  </div>
+                </div>
+              </form>
+
+              <div id="apikey-created-banner" class="ping-banner hidden"></div>
+
+              <div class="integ-table-wrap">
+                <table class="integ-table">
+                  <thead>
+                    <tr>
+                      <th>Nome</th>
+                      <th>Prefixo</th>
+                      <th>Permissões</th>
+                      <th>Último uso</th>
+                      <th>Estado</th>
+                      <th class="is-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody id="api-keys-list">
+                    <tr><td colspan="6" class="table-empty">Nenhuma chave gerada pelo painel.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel ops-section integ-card">
+              <div class="integ-card-head">
+                <div class="integ-card-title">
+                  <h3>Guia Rápido de Integração (n8n, Make &amp; API HTTP)</h3>
+                  <p>Endpoints prontos já apontando para o endereço ativo deste servidor para copiar e colar sem código.</p>
+                </div>
+                <div class="integ-card-actions">
+                  <button type="button" class="btn-handoff copy-snippet-btn" data-copy-target="guide-openapi-url">Copiar OpenAPI URL</button>
+                </div>
+              </div>
+
+              <div class="integ-guide-list">
+                <details class="integ-guide-item" open>
+                  <summary>01. URL base, OpenAPI e autenticação</summary>
+                  <div class="integ-guide-body">
+                    <p>Envie o header <code>x-api-key: SUA_CHAVE</code> (ou <code>Authorization: Bearer SUA_CHAVE</code>) em todas as requisições:</p>
+                    <div class="integ-code-row">
+                      <code id="guide-openapi-url" data-origin-path="/api/v1/openapi.json">/api/v1/openapi.json</code>
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-openapi-url">Copiar</button>
+                    </div>
+                    <p class="integ-field-hint">Com o canal nativo (Baileys ou Evolution), não há bloqueio de janela de 24h nem necessidade de templates aprovados pela Meta.</p>
+                  </div>
+                </details>
+
+                <details class="integ-guide-item">
+                  <summary>02. Enviar mensagem no WhatsApp — <code>POST /api/v1/messages/send</code></summary>
+                  <div class="integ-guide-body">
+                    <div class="integ-code-row">
+                      <code id="guide-send-url" data-origin-path="/api/v1/messages/send">/api/v1/messages/send</code>
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-send-url">Copiar URL</button>
+                    </div>
+                    <pre id="guide-send-json">{
   "phone": "5511988887777",
   "message": "Olá! Recebemos seu pedido e já estamos separando."
 }</pre>
-                  <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-send-json">Copiar JSON</button>
-                </div>
-              </details>
-
-              <details class="ops-guide-item">
-                <summary>3. Capturar lead ou mover etapa do funil (<code>POST /api/v1/leads</code> &amp; <code>PATCH /api/v1/contacts/{phone}</code>)</summary>
-                <div class="ops-guide-body">
-                  <div class="ops-code-row">
-                    <code id="guide-lead-url">https://crm.atualyze.com.br/api/v1/leads</code>
-                    <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-lead-url">Copiar URL</button>
+                    <div class="integ-guide-actions">
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-send-json">Copiar JSON</button>
+                    </div>
                   </div>
-                  <pre id="guide-lead-json">{
+                </details>
+
+                <details class="integ-guide-item">
+                  <summary>03. Capturar lead no CRM — <code>POST /api/v1/leads</code></summary>
+                  <div class="integ-guide-body">
+                    <div class="integ-code-row">
+                      <code id="guide-lead-url" data-origin-path="/api/v1/leads">/api/v1/leads</code>
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-lead-url">Copiar URL</button>
+                    </div>
+                    <pre id="guide-lead-json">{
   "phone": "5511988887777",
   "name": "Marina",
   "interest": "Plano Pro",
   "source": "Site",
   "sendGreeting": true
 }</pre>
-                  <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-lead-json">Copiar JSON</button>
-                </div>
-              </details>
-
-              <details class="ops-guide-item">
-                <summary>4. Ligar / desligar a IA e mover etapa (<code>PATCH /api/v1/contacts/{phone}</code>)</summary>
-                <div class="ops-guide-body">
-                  <div class="ops-code-row">
-                    <code id="guide-patch-url">https://crm.atualyze.com.br/api/v1/contacts/5511988887777</code>
-                    <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-patch-url">Copiar URL</button>
+                    <div class="integ-guide-actions">
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-lead-json">Copiar JSON</button>
+                    </div>
                   </div>
-                  <pre id="guide-patch-json">{
+                </details>
+
+                <details class="integ-guide-item">
+                  <summary>04. Alternar modo IA/Humano e etapa — <code>PATCH /api/v1/contacts/{phone}</code></summary>
+                  <div class="integ-guide-body">
+                    <div class="integ-code-row">
+                      <code id="guide-patch-url" data-origin-path="/api/v1/contacts/5511988887777">/api/v1/contacts/5511988887777</code>
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-patch-url">Copiar URL</button>
+                    </div>
+                    <pre id="guide-patch-json">{
   "dealStage": "qualificado",
   "humanMode": true,
   "notes": "Assumido pelo vendedor no CRM"
 }</pre>
-                  <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-patch-json">Copiar JSON</button>
-                </div>
-              </details>
-
-              <details class="ops-guide-item">
-                <summary>5. Consultar a IA diretamente (<code>POST /api/v1/ai/ask</code>)</summary>
-                <div class="ops-guide-body">
-                  <div class="ops-code-row">
-                    <code id="guide-ai-url">https://crm.atualyze.com.br/api/v1/ai/ask</code>
-                    <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-ai-url">Copiar URL</button>
+                    <div class="integ-guide-actions">
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-patch-json">Copiar JSON</button>
+                    </div>
                   </div>
-                  <pre id="guide-ai-json">{
+                </details>
+
+                <details class="integ-guide-item">
+                  <summary>05. Consultar a IA diretamente — <code>POST /api/v1/ai/ask</code></summary>
+                  <div class="integ-guide-body">
+                    <div class="integ-code-row">
+                      <code id="guide-ai-url" data-origin-path="/api/v1/ai/ask">/api/v1/ai/ask</code>
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-ai-url">Copiar URL</button>
+                    </div>
+                    <pre id="guide-ai-json">{
   "prompt": "Resuma nossos serviços em 2 frases."
 }</pre>
-                  <button type="button" class="btn-secondary copy-snippet-btn" data-copy-target="guide-ai-json">Copiar JSON</button>
+                    <div class="integ-guide-actions">
+                      <button type="button" class="btn-handoff integ-row-btn copy-snippet-btn" data-copy-target="guide-ai-json">Copiar JSON</button>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </section>
+          </div>
+
+          <!-- TAB 4: Saúde & Provedores -->
+          <div class="integ-tab-panel" data-integ-panel="health">
+            <section class="panel ops-panel integ-card">
+              <div class="integ-card-head">
+                <div class="integ-card-title">
+                  <h3>Conectividade, Ponte Chatwoot &amp; Provedores</h3>
+                  <p>Estado operacional dos canais, banco de dados, ponte e provedores de IA verificados em tempo real no servidor.</p>
                 </div>
-              </details>
-            </div>
-          </section>
-          <div id="tenants-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-              <div><strong>Subcontas (Multi-tenant)</strong><div class="ops-muted" style="font-size:12px;">Isole clientes com webhooks dedicados (/webhook/manychat/&lt;id&gt; ou /webhook/ghl/&lt;id&gt;).</div></div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
-              <input type="text" id="tenant-id-input" class="kanban-stage-select" style="max-width:150px;" placeholder="id (ex: clinica-a)" />
-              <input type="text" id="tenant-name-input" class="kanban-stage-select" style="flex:1;min-width:160px;" placeholder="Nome da empresa" />
-              <select id="tenant-provider-input" class="kanban-stage-select" style="max-width:150px;">
-                <option value="manychat">ManyChat</option>
-                <option value="ghl">GoHighLevel</option>
-                <option value="baileys">Baileys</option>
-              </select>
-              <button type="button" class="btn-handoff primary" id="tenant-add-btn">Salvar Subconta</button>
-            </div>
-            <div id="tenants-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+                <div class="integ-card-actions">
+                  <span id="integrations-status-count" class="sectors-count-meta">0 itens</span>
+                  <div id="integ-status-filter" class="integ-segmented-sm" role="tablist" aria-label="Filtrar serviços">
+                    <button type="button" class="integ-seg-btn active" data-st-filter="all">Todos</button>
+                    <button type="button" class="integ-seg-btn" data-st-filter="ok">Operacionais</button>
+                    <button type="button" class="integ-seg-btn" data-st-filter="issue">Atenção</button>
+                  </div>
+                </div>
+              </div>
+              <div class="integ-table-wrap integrations-table-wrap">
+                <table class="integ-table integrations-table">
+                  <thead>
+                    <tr>
+                      <th>Serviço / Integração</th>
+                      <th>Categoria</th>
+                      <th>Estado</th>
+                      <th>Detalhes &amp; Diagnóstico</th>
+                    </tr>
+                  </thead>
+                  <tbody id="integrations-status">
+                    <tr><td colspan="4" class="table-empty">Carregando…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </div>
         </div>
       </section>
@@ -2520,40 +2755,84 @@
           <div class="admin-hero panel">
             <div class="hero-copy">
               <h2>Setores &amp; Triagem Customizável</h2>
-              <p>Configure regras, palavras-chave, instruções de IA e responsável por cada setor.</p>
+              <p>Configure regras de roteamento, palavras-chave, instruções da IA e responsáveis por setor.</p>
+            </div>
+            <div class="hero-actions">
+              <span id="sectors-total-meta" class="sectors-count-meta">0 setores</span>
+              <button type="button" class="btn-handoff" id="sec-triage-test-btn" title="Testar para qual setor uma mensagem seria encaminhada">
+                <svg class="svg-icon sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span>Testar Triagem</span>
+              </button>
+              <button type="button" class="btn-handoff primary" id="sec-new-btn">
+                <svg class="svg-icon sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Novo Setor</span>
+              </button>
             </div>
           </div>
-          <div class="panel" style="padding:16px;margin-bottom:16px;">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-bottom:8px;">
-              <input type="text" id="sec-id" class="kanban-stage-select" placeholder="ID (ex: vendas)" />
-              <input type="text" id="sec-name" class="kanban-stage-select" placeholder="Nome (ex: Comercial / Vendas)" />
-              <input type="text" id="sec-phone" class="kanban-stage-select" placeholder="Telefone responsável (opcional)" />
-              <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="sec-handoff" /> Transferir direto p/ humano</label>
+
+          <div class="sectors-toolbar">
+            <div class="sectors-search-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="search" id="sectors-search" placeholder="Buscar setor por nome, ID, palavra-chave ou instrução…" aria-label="Buscar setores" />
             </div>
-            <input type="text" id="sec-keywords" class="kanban-stage-select" style="width:100%;margin-bottom:8px;" placeholder="Palavras-chave separadas por vírgula (ex: preço, orçamento, plano)" />
-            <textarea id="sec-prompt" class="kanban-stage-select" style="width:100%;min-height:64px;margin-bottom:8px;" placeholder="Instruções da IA para este setor..."></textarea>
-            <button type="button" class="btn-handoff primary" id="sec-save-btn">Salvar Setor</button>
+            <div class="sectors-filter-tabs" id="sectors-filter-tabs" role="tablist" aria-label="Filtrar setores">
+              <button type="button" class="sectors-filter-btn active" data-sec-filter="all">Todos</button>
+              <button type="button" class="sectors-filter-btn" data-sec-filter="ai">IA atende</button>
+              <button type="button" class="sectors-filter-btn" data-sec-filter="handoff">Handoff humano</button>
+              <button type="button" class="sectors-filter-btn" data-sec-filter="inactive">Pausados</button>
+            </div>
           </div>
-          <div id="sectors-list" style="display:flex;flex-direction:column;gap:10px;"></div>
+
+          <div id="sectors-list" class="sectors-grid"></div>
         </div>
       </section>
       <section id="funnel-view" class="view">
         <div class="ops-container">
           <div class="admin-hero panel">
             <div class="hero-copy">
-              <h2>Funil de Leads (Kanban)</h2>
-              <p>Acompanhe e mova contatos pelas etapas do atendimento em tempo real.</p>
+              <h2>Funil de Leads</h2>
+              <p>Gerencie o pipeline comercial, arraste oportunidades entre etapas e acompanhe conversão em tempo real.</p>
             </div>
-            <button class="icon-btn action-btn-ping" id="refresh-funnel" title="Atualizar funil agora" aria-label="Atualizar funil agora">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-            </button>
+            <div class="hero-actions">
+              <span id="crm-total-value" class="sectors-count-meta">0 leads · R$ 0,00</span>
+              <button type="button" class="btn-handoff primary" id="funnel-new-lead-btn">
+                <svg class="svg-icon sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Novo Lead</span>
+              </button>
+              <button type="button" class="btn-handoff contacts-refresh-icon" id="refresh-funnel" title="Atualizar funil agora" aria-label="Atualizar funil agora">
+                <svg class="svg-icon sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              </button>
+            </div>
           </div>
-          <div id="crm-toolbar" class="panel" style="padding:12px;margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-  <input type="search" id="crm-search" class="kanban-stage-select" style="flex:1;min-width:200px;padding:7px 10px;" placeholder="Buscar lead por nome, telefone ou tag..." />
-  <select id="crm-sector-filter" class="kanban-stage-select" style="max-width:200px;padding:7px 10px;"><option value="">Todos os setores</option></select>
-  <span id="crm-total-value" class="pill mini mint" style="font-size:12px;padding:6px 10px;">Pipeline: R$ 0,00</span>
-</div>
-<div id="funnel-board" class="kanban-board"></div>
+
+          <div id="funnel-summary-strip" class="funnel-summary-strip" aria-label="Resumo do pipeline"></div>
+
+          <div id="crm-toolbar" class="funnel-toolbar">
+            <div class="funnel-search-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="search" id="crm-search" placeholder="Buscar lead por nome, telefone, tag ou mensagem…" aria-label="Buscar leads no funil" />
+            </div>
+            <div class="funnel-toolbar-controls">
+              <div class="funnel-filter-tabs" id="funnel-filter-tabs" role="tablist" aria-label="Filtrar leads">
+                <button type="button" class="funnel-filter-btn active" data-funnel-filter="all">Todos</button>
+                <button type="button" class="funnel-filter-btn" data-funnel-filter="valued">Com valor</button>
+                <button type="button" class="funnel-filter-btn" data-funnel-filter="bot">Lia IA</button>
+                <button type="button" class="funnel-filter-btn" data-funnel-filter="human">Humano</button>
+              </div>
+              <select id="crm-sector-filter" class="contacts-compact-select" aria-label="Filtrar por setor"><option value="">Todos os setores</option></select>
+              <select id="funnel-sort-select" class="contacts-compact-select" aria-label="Ordenar leads">
+                <option value="recent">Atividade recente</option>
+                <option value="value_desc">Maior valor</option>
+                <option value="name_asc">Nome A–Z</option>
+              </select>
+              <div class="funnel-filter-tabs" id="funnel-view-mode" role="tablist" aria-label="Modo de visualização">
+                <button type="button" class="funnel-filter-btn active" data-funnel-view="board" title="Visualização em colunas Kanban">Kanban</button>
+                <button type="button" class="funnel-filter-btn" data-funnel-view="table" title="Visualização em lista tabular">Lista</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="funnel-board" class="kanban-board"></div>
         </div>
       </section>
       <section id="contacts-view" class="view" data-role="operator">
@@ -2561,41 +2840,54 @@
           <div class="admin-hero panel">
             <div class="hero-copy">
               <h2>Contatos</h2>
-              <p>Base unificada de contatos com ficha técnica completa, filtros e menu de contexto (botão direito ou ⋮).</p>
+              <p>Base unificada de contatos com ficha técnica, contexto da IA, importação e ações rápidas.</p>
             </div>
-            <div class="hero-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <span id="contacts-total-pill" class="pill mini">0 contato(s)</span>
-              <button type="button" class="btn-handoff primary" id="contacts-new-btn">+ Novo Contato</button>
-              <button type="button" class="btn-handoff" id="contacts-google-import-btn">Importar Google</button>
-              <button type="button" class="btn-handoff" id="contacts-file-import-btn">Importar CSV / vCard</button>
-              <input type="file" id="contacts-file-input" accept=".csv,.vcf,.json" class="hidden" />
-              <button type="button" class="btn-handoff" id="contacts-refresh-btn">Atualizar</button>
+            <div class="hero-actions">
+              <span id="contacts-total-pill" class="sectors-count-meta">0 contatos</span>
+              <button type="button" class="btn-handoff" id="contacts-import-open-btn" title="Importar contatos do Google, CSV, vCard ou JSON">
+                <svg class="svg-icon sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Importar</span>
+              </button>
+              <button type="button" class="btn-handoff primary" id="contacts-new-btn">
+                <svg class="svg-icon sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Novo Contato</span>
+              </button>
+              <button type="button" class="btn-handoff contacts-refresh-icon" id="contacts-refresh-btn" title="Atualizar lista de contatos" aria-label="Atualizar lista de contatos">
+                <svg class="svg-icon sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              </button>
             </div>
           </div>
 
-          <div class="panel" style="margin-top:16px;padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-            <input type="search" id="contacts-search" class="kanban-stage-select" style="flex:2;min-width:220px;" placeholder="Buscar por nome, telefone, e-mail, tag ou observação..." />
-            <select id="contacts-stage-filter" class="kanban-stage-select" style="min-width:150px;">
-              <option value="">Todas as etapas</option>
-              <option value="novo">Novo</option>
-              <option value="em_atendimento">Em atendimento</option>
-              <option value="agendado">Agendado</option>
-              <option value="transferido">Transferido</option>
-              <option value="fechado">Fechado</option>
-            </select>
-            <select id="contacts-sector-filter" class="kanban-stage-select" style="min-width:150px;">
-              <option value="">Todos os setores</option>
-            </select>
-            <select id="contacts-mode-filter" class="kanban-stage-select" style="min-width:150px;">
-              <option value="">Todos os modos</option>
-              <option value="bot">Lia (Automático)</option>
-              <option value="human">Atendimento Humano</option>
-            </select>
+          <div class="contacts-toolbar">
+            <div class="contacts-search-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="search" id="contacts-search" placeholder="Buscar por nome, telefone, e-mail, tag ou observação…" aria-label="Buscar contatos" />
+            </div>
+            <div class="contacts-toolbar-controls">
+              <div class="contacts-filter-tabs" id="contacts-filter-tabs" role="tablist" aria-label="Filtrar contatos por perfil">
+                <button type="button" class="contacts-filter-btn active" data-contact-filter="all">Todos</button>
+                <button type="button" class="contacts-filter-btn" data-contact-filter="leads">Leads</button>
+                <button type="button" class="contacts-filter-btn" data-contact-filter="bot">Lia IA</button>
+                <button type="button" class="contacts-filter-btn" data-contact-filter="human">Humano</button>
+                <button type="button" class="contacts-filter-btn" data-contact-filter="support">Suporte</button>
+              </div>
+              <select id="contacts-stage-filter" class="contacts-compact-select" aria-label="Filtrar por etapa">
+                <option value="">Todas as etapas</option>
+                <option value="novo">Novo</option>
+                <option value="em_atendimento">Em atendimento</option>
+                <option value="agendado">Agendado</option>
+                <option value="transferido">Transferido</option>
+                <option value="fechado">Fechado</option>
+              </select>
+              <select id="contacts-sector-filter" class="contacts-compact-select" aria-label="Filtrar por setor">
+                <option value="">Todos os setores</option>
+              </select>
+            </div>
           </div>
 
-          <div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,1fr);gap:16px;margin-top:16px;align-items:start;">
-            <div id="contacts-list" style="display:flex;flex-direction:column;gap:8px;"></div>
-            <aside id="contact-detail-panel" class="panel" style="padding:16px;position:sticky;top:16px;"></aside>
+          <div class="contacts-split-grid">
+            <div id="contacts-list" class="contacts-list-stack"></div>
+            <aside id="contact-detail-panel" class="panel contact-detail-aside"></aside>
           </div>
         </div>
       </section>
@@ -2606,7 +2898,7 @@
               <h2>Agenda Unificada</h2>
               <p>Reuniões, retornos automáticos no WhatsApp, compromissos da Lia e sincronização opcional com Google Calendar.</p>
             </div>
-            <div class="hero-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <div class="hero-actions">
               <span id="agenda-google-badge" class="pill mini">Agenda Local</span>
               <button type="button" class="btn-handoff primary" id="agenda-new-btn">+ Novo Agendamento</button>
               <button type="button" class="btn-handoff" id="agenda-refresh-btn">Atualizar</button>
@@ -2616,7 +2908,7 @@
           <div id="agenda-kpi-grid" class="agenda-kpi-grid"></div>
 
           <div class="panel agenda-toolbar">
-            <div class="inbox-filter-tabs" id="agenda-type-tabs" style="margin-bottom:0;">
+            <div class="inbox-filter-tabs agenda-type-tabs" id="agenda-type-tabs">
               <button type="button" class="inbox-tab active" data-agenda-type="all">Todos</button>
               <button type="button" class="inbox-tab" data-agenda-type="meeting">Reuniões</button>
               <button type="button" class="inbox-tab" data-agenda-type="reminder">Retornos</button>
@@ -2636,145 +2928,493 @@
         </div>
       </section>
       <section id="automations-view" class="view" data-role="admin">
-        <div class="ops-container">
-          <div class="admin-hero panel">
+        <div class="ops-container auto-shell">
+          <div class="ops-hero auto-header">
             <div class="hero-copy">
               <h2>Automações &amp; Réguas</h2>
-              <p>Configure cadências de follow-up, retorno de ligação perdida e pesquisa de reputação.</p>
+              <p>Orquestre cadências de follow-up, gatilhos de funil, retorno automático e respostas rápidas.</p>
             </div>
-          </div>
-          <div id="cadence-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-              <div><strong>Cadências de Follow-up</strong><div class="ops-muted" style="font-size:12px;">Dispara mensagens automáticas quando o lead para de responder.</div></div>
-              <div style="display:flex;gap:8px;">
-                <button type="button" class="btn-handoff" id="cadence-add-btn">+ Etapa</button>
-                <button type="button" class="btn-handoff primary" id="cadence-save-btn">Salvar Cadência</button>
-                <button type="button" class="btn-handoff" id="cadence-run-btn">Executar Agora</button>
-              </div>
+            <div class="hero-actions">
+              <span id="auto-active-summary" class="sectors-count-meta">Carregando…</span>
+              <button type="button" class="btn-handoff contacts-refresh-icon" id="auto-refresh-btn" title="Atualizar automações" aria-label="Atualizar automações">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
             </div>
-            <div id="cadence-steps-list" style="display:flex;flex-direction:column;gap:8px;"></div>
-          </div>
-          <div id="proactive-followup-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
-              <div><strong>Follow-up Proativo &amp; Reengajamento</strong><div class="ops-muted" style="font-size:12px;">Motor automático de follow-up, janelas operacionais, limite diário e template padrão.</div></div>
-              <button type="button" class="btn-handoff primary" id="followup-publish-btn">Publicar Follow-up</button>
-            </div>
-            <div class="admin-form-grid">
-              <label class="toggle-field">
-                <input data-config="automation.enableProactiveFollowUp" type="checkbox" />
-                <span>Habilitar motor de follow-up proativo (Operações)</span>
-              </label>
-              <label class="toggle-field">
-                <input id="admin-followup-enabled" data-config="behavior.leadFollowUpEnabled" type="checkbox" />
-                <span>Ativar reengajamento automático de leads inativos</span>
-              </label>
-              <label class="toggle-field">
-                <input data-config="automation.businessHoursOnly" type="checkbox" />
-                <span>Disparar follow-ups somente dentro do horário comercial</span>
-              </label>
-              <label>Follow-up de Leads: Mínimo (horas)
-                <input id="admin-followup-min" data-config="behavior.leadFollowUpMinHours" type="number" min="1" max="719" step="1" />
-              </label>
-              <label>Follow-up de Leads: Máximo (horas)
-                <input id="admin-followup-max" data-config="behavior.leadFollowUpMaxHours" type="number" min="2" max="720" step="1" />
-              </label>
-              <label>Janela Operacional: Mínimo (horas)
-                <input data-config="automation.followUpMinHours" type="number" min="1" max="719" step="1" />
-              </label>
-              <label>Janela Operacional: Máximo (horas)
-                <input data-config="automation.followUpMaxHours" type="number" min="2" max="720" step="1" />
-              </label>
-              <label>Limite Diário Global de Follow-ups
-                <input data-config="automation.maxDailyFollowUps" type="number" min="0" max="10000" step="1" />
-              </label>
-              <label class="wide">Template de Mensagem de Follow-up Proativo
-                <textarea data-config="automation.followUpTemplate" rows="2" maxlength="2000"></textarea>
-              </label>
-            </div>
-          </div>
-          <div id="reputation-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-              <div><strong>Pós-atendimento &amp; Reputação (Google Meu Negócio)</strong><div class="ops-muted" style="font-size:12px;">Ao mover para Fechado, envia pesquisa 1–5 e direciona notas altas ao Google.</div></div>
-              <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="rep-enabled" /> Ativo</label>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <input type="url" id="rep-google-url" class="kanban-stage-select" style="flex:1;min-width:220px;" placeholder="Link de avaliação do Google Meu Negócio (https://g.page/r/.../review)" />
-              <input type="text" id="rep-survey-msg" class="kanban-stage-select" style="flex:1;min-width:220px;" placeholder="Mensagem da pesquisa (1 a 5)..." />
-              <button type="button" class="btn-handoff primary" id="rep-save-btn">Salvar Reputação</button>
-            </div>
-          </div>
-          <div id="missed-call-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-              <div><strong>Ligação Perdida (Missed Call Text-Back)</strong><div class="ops-muted" style="font-size:12px;">Após uma ligação perdida (webhook /webhook/missed-call), aguarda o tempo abaixo e chama o cliente no WhatsApp.</div></div>
-              <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="mc-enabled" /> Ativo</label>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <input type="number" min="5" max="3600" id="mc-delay" class="kanban-stage-select" style="max-width:110px;" value="60" title="Atraso em segundos" />
-              <span class="ops-muted" style="font-size:12px;">seg</span>
-              <input type="text" id="mc-msg" class="kanban-stage-select" style="flex:1;min-width:240px;" placeholder="Mensagem após ligação perdida..." />
-              <button type="button" class="btn-handoff primary" id="mc-save-btn">Salvar Ligação Perdida</button>
-            </div>
-          </div>
-          <div id="access-control-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-              <div><strong>Controle de Acesso (Whitelist / Blacklist)</strong><div class="ops-muted" style="font-size:12px;">Define quem a Lia atende no WhatsApp antes de acionar a IA (o dono nunca é bloqueado).</div></div>
-              <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="ac-ignore-groups" checked /> Ignorar grupos</label>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <select id="ac-mode" class="kanban-stage-select" style="max-width:160px;">
-                <option value="open">Modo: Aberto</option>
-                <option value="whitelist">Modo: Whitelist</option>
-                <option value="blacklist">Modo: Blacklist</option>
-              </select>
-              <input type="text" id="ac-whitelist" class="kanban-stage-select" style="flex:1;min-width:200px;" placeholder="Whitelist (números separados por vírgula)" />
-              <input type="text" id="ac-blacklist" class="kanban-stage-select" style="flex:1;min-width:200px;" placeholder="Blacklist (números separados por vírgula)" />
-              <button type="button" class="btn-handoff primary" id="ac-save-btn">Salvar Acesso</button>
-            </div>
-          </div>
-          <div id="stage-automations-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-              <div><strong>Automações por Estágio do Funil CRM</strong><div class="ops-muted" style="font-size:12px;">Adiciona tags, agenda follow-up e notifica o admin quando um lead muda de estágio.</div></div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-              <select id="sa-stage" class="kanban-stage-select" style="max-width:160px;">
-                <option value="novo">Estágio: Novo</option>
-                <option value="em_atendimento">Em Atendimento</option>
-                <option value="agendado">Agendado</option>
-                <option value="negociacao">Negociação</option>
-                <option value="fechado">Fechado</option>
-                <option value="perdido">Perdido</option>
-              </select>
-              <input type="text" id="sa-tags" class="kanban-stage-select" style="flex:1;min-width:180px;" placeholder="Tags (ex: vip, retorno)" />
-              <input type="number" min="0" max="720" id="sa-followup-hours" class="kanban-stage-select" style="max-width:130px;" placeholder="Follow-up (h)" />
-              <label style="display:flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="sa-notify-admin" /> Notificar Admin</label>
-              <button type="button" class="btn-handoff primary" id="sa-add-btn">Adicionar Regra</button>
-            </div>
-            <div id="sa-rules-list" class="ops-muted" style="font-size:12px;">Nenhuma automação configurada.</div>
-          </div>
-          <div id="crm-sla-fields-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-              <div><strong>SLA &amp; Campos Customizáveis do CRM</strong><div class="ops-muted" style="font-size:12px;">Define o prazo (em horas) para alertar leads parados e os campos extras preenchidos pela equipe ou pela Lia.</div></div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <input type="number" min="1" max="720" id="crm-sla-hours" class="kanban-stage-select" style="max-width:120px;" value="24" title="Prazo SLA em horas" />
-              <input type="text" id="crm-custom-schema" class="kanban-stage-select" style="flex:1;min-width:240px;" placeholder="Campos extras (ex: segmento, cnpj, cidade)" />
-              <button type="button" class="btn-handoff primary" id="crm-sla-save-btn">Salvar SLA &amp; Campos</button>
-            </div>
-            </div>
-          </div>
-          <div id="canned-panel" class="panel" style="margin-top:16px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-              <div><strong>Respostas Rápidas (Macros /)</strong><div class="ops-muted" style="font-size:12px;">Atalhos prontos para o operador usar durante o atendimento.</div></div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-              <input type="text" id="macro-shortcut" class="kanban-stage-select" style="max-width:130px;" placeholder="/pix" />
-              <input type="text" id="macro-title" class="kanban-stage-select" style="max-width:180px;" placeholder="Título (ex: Chave Pix)" />
-              <input type="text" id="macro-content" class="kanban-stage-select" style="flex:1;min-width:220px;" placeholder="Texto da resposta rápida..." />
-              <button type="button" class="btn-handoff primary" id="macro-save-btn">Salvar Macro</button>
-            </div>
-            <div id="canned-list" style="display:flex;flex-direction:column;gap:6px;"></div>
           </div>
 
+          <!-- KPI Intelligence Strip -->
+          <div class="auto-kpi-strip" role="region" aria-label="Resumo de automações">
+            <button type="button" class="auto-kpi-item" data-auto-jump="followup">
+              <span class="auto-kpi-label">Cadência de Follow-up</span>
+              <strong id="auto-kpi-cadence-val" class="auto-kpi-value">0 etapas</strong>
+              <span id="auto-kpi-cadence-sub" class="auto-kpi-sub">Nenhum lead elegível agora</span>
+            </button>
+            <button type="button" class="auto-kpi-item" data-auto-jump="funnel">
+              <span class="auto-kpi-label">Regras por Estágio</span>
+              <strong id="auto-kpi-stage-val" class="auto-kpi-value">0 ativas</strong>
+              <span id="auto-kpi-stage-sub" class="auto-kpi-sub">Nenhum estágio automatizado</span>
+            </button>
+            <button type="button" class="auto-kpi-item" data-auto-jump="channels">
+              <span class="auto-kpi-label">Canais &amp; Reputação</span>
+              <strong id="auto-kpi-channels-val" class="auto-kpi-value">0 de 3 ativos</strong>
+              <span id="auto-kpi-channels-sub" class="auto-kpi-sub">Proativo · Reputação · Lig. Perdida</span>
+            </button>
+            <button type="button" class="auto-kpi-item" data-auto-jump="macros">
+              <span class="auto-kpi-label">SLA &amp; Macros</span>
+              <strong id="auto-kpi-ops-val" class="auto-kpi-value">SLA 24h</strong>
+              <span id="auto-kpi-ops-sub" class="auto-kpi-sub">0 macros · 0 campos extras</span>
+            </button>
+          </div>
+
+          <!-- Segmented Workspace Tabs -->
+          <div class="auto-nav-bar">
+            <div id="auto-tabs" class="auto-tabs" role="tablist" aria-label="Categorias de automação">
+              <button type="button" class="auto-tab-btn active" role="tab" aria-selected="true" data-auto-tab="followup">Réguas &amp; Follow-up</button>
+              <button type="button" class="auto-tab-btn" role="tab" aria-selected="false" data-auto-tab="funnel">Gatilhos de Funil &amp; SLA</button>
+              <button type="button" class="auto-tab-btn" role="tab" aria-selected="false" data-auto-tab="channels">Canais, Reputação &amp; Acesso</button>
+              <button type="button" class="auto-tab-btn" role="tab" aria-selected="false" data-auto-tab="macros">Respostas Rápidas (/)</button>
+            </div>
+          </div>
+
+          <!-- TAB 1: Réguas & Follow-up -->
+          <div class="auto-tab-panel is-active" data-auto-panel="followup">
+            <div id="cadence-panel" class="panel sub-panel auto-card">
+              <div class="auto-card-head">
+                <div class="auto-card-title">
+                  <h3>Cadências de Follow-up</h3>
+                  <p>Dispara mensagens automáticas em sequência quando a última mensagem foi da Lia e o lead parou de responder.</p>
+                </div>
+                <div class="auto-card-actions">
+                  <button type="button" class="btn-handoff" id="cadence-add-btn">+ Etapa</button>
+                  <button type="button" class="btn-handoff" id="cadence-run-btn">Executar Agora</button>
+                  <button type="button" class="btn-handoff primary" id="cadence-save-btn">Salvar Cadência</button>
+                </div>
+              </div>
+
+              <div class="auto-subbar">
+                <div id="cadence-eligibility-info" class="auto-subbar-meta">Analisando leads elegíveis…</div>
+                <div class="auto-preset-group">
+                  <span class="auto-preset-label">Modelos:</span>
+                  <button type="button" class="auto-preset-btn" data-cadence-preset="commercial">Comercial 3 etapas (2h · 24h · 72h)</button>
+                  <button type="button" class="auto-preset-btn" data-cadence-preset="fast">Resposta rápida (30m · 4h)</button>
+                </div>
+              </div>
+
+              <div id="cadence-steps-list" class="auto-timeline"></div>
+            </div>
+
+            <div id="proactive-followup-panel" class="panel sub-panel auto-card">
+              <div class="auto-card-head">
+                <div class="auto-card-title">
+                  <h3>Motor de Follow-up Proativo &amp; Janela Operacional</h3>
+                  <p>Controla o reengajamento automático global, o respeito ao horário comercial e o teto diário de envios.</p>
+                </div>
+                <div class="auto-card-actions">
+                  <button type="button" class="btn-handoff primary" id="followup-publish-btn">Publicar Follow-up</button>
+                </div>
+              </div>
+
+              <div class="auto-switch-list">
+                <label class="auto-switch-row">
+                  <div class="auto-switch-copy">
+                    <strong>Motor de follow-up proativo (Operações)</strong>
+                    <span>Ativa o agendador automático de follow-ups da plataforma em segundo plano.</span>
+                  </div>
+                  <span class="auto-switch">
+                    <input data-config="automation.enableProactiveFollowUp" type="checkbox" />
+                    <span class="auto-switch-track"></span>
+                  </span>
+                </label>
+
+                <label class="auto-switch-row">
+                  <div class="auto-switch-copy">
+                    <strong>Reengajamento automático de leads inativos</strong>
+                    <span>Retoma leads que pararam de interagir dentro da janela mínima e máxima configurada.</span>
+                  </div>
+                  <span class="auto-switch">
+                    <input id="admin-followup-enabled" data-config="behavior.leadFollowUpEnabled" type="checkbox" />
+                    <span class="auto-switch-track"></span>
+                  </span>
+                </label>
+
+                <label class="auto-switch-row">
+                  <div class="auto-switch-copy">
+                    <strong>Respeitar horário comercial</strong>
+                    <span>Pausa disparos automáticos fora do expediente configurado para evitar abordagens inoportunas.</span>
+                  </div>
+                  <span class="auto-switch">
+                    <input data-config="automation.businessHoursOnly" type="checkbox" />
+                    <span class="auto-switch-track"></span>
+                  </span>
+                </label>
+              </div>
+
+              <div class="auto-divider"></div>
+
+              <div class="auto-metrics-grid">
+                <label class="auto-field">
+                  <span>Leads: Mínimo (h)</span>
+                  <input id="admin-followup-min" data-config="behavior.leadFollowUpMinHours" type="number" min="1" max="719" step="1" />
+                </label>
+                <label class="auto-field">
+                  <span>Leads: Máximo (h)</span>
+                  <input id="admin-followup-max" data-config="behavior.leadFollowUpMaxHours" type="number" min="2" max="720" step="1" />
+                </label>
+                <label class="auto-field">
+                  <span>Operacional: Mínimo (h)</span>
+                  <input data-config="automation.followUpMinHours" type="number" min="1" max="719" step="1" />
+                </label>
+                <label class="auto-field">
+                  <span>Operacional: Máximo (h)</span>
+                  <input data-config="automation.followUpMaxHours" type="number" min="2" max="720" step="1" />
+                </label>
+                <label class="auto-field">
+                  <span>Limite diário global</span>
+                  <input data-config="automation.maxDailyFollowUps" type="number" min="0" max="10000" step="1" />
+                </label>
+              </div>
+
+              <div class="auto-field auto-field-wide">
+                <div class="auto-field-head">
+                  <label for="auto-followup-template">Template padrão de follow-up proativo</label>
+                  <div class="auto-preset-group">
+                    <button type="button" class="auto-preset-btn" data-followup-tpl="cordial">Check-in cordial</button>
+                    <button type="button" class="auto-preset-btn" data-followup-tpl="proposta">Retomar proposta</button>
+                    <button type="button" class="auto-preset-btn" data-followup-tpl="agenda">Confirmar horário</button>
+                    <span id="followup-template-count" class="auto-char-count">0/2000</span>
+                  </div>
+                </div>
+                <textarea id="auto-followup-template" data-config="automation.followUpTemplate" rows="3" maxlength="2000" placeholder="Oi! Passando para saber se ficou alguma dúvida sobre o que conversamos."></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: Gatilhos de Funil & SLA -->
+          <div class="auto-tab-panel" data-auto-panel="funnel">
+            <div id="stage-automations-panel" class="panel sub-panel auto-card">
+              <div class="auto-card-head">
+                <div class="auto-card-title">
+                  <h3>Automações por Estágio do Funil CRM</h3>
+                  <p>Executa ações automáticas (tags, agendamento de follow-up e alerta ao admin) sempre que um lead muda de coluna.</p>
+                </div>
+                <div class="auto-preset-group">
+                  <span class="auto-preset-label">Atalhos:</span>
+                  <button type="button" class="auto-preset-btn" data-sa-preset="agendado">Agendado + 24h</button>
+                  <button type="button" class="auto-preset-btn" data-sa-preset="negociacao">Negociação + 48h</button>
+                  <button type="button" class="auto-preset-btn" data-sa-preset="fechado">Fechado + tag cliente</button>
+                </div>
+              </div>
+
+              <div class="auto-rule-builder">
+                <div class="auto-field">
+                  <label for="sa-stage">Quando entrar em</label>
+                  <select id="sa-stage">
+                    <option value="novo">Novo</option>
+                    <option value="em_atendimento">Em Atendimento</option>
+                    <option value="agendado">Agendado</option>
+                    <option value="negociacao">Negociação</option>
+                    <option value="fechado">Fechado</option>
+                    <option value="perdido">Perdido</option>
+                  </select>
+                </div>
+                <div class="auto-field auto-field-grow">
+                  <label for="sa-tags">Adicionar tags</label>
+                  <input type="text" id="sa-tags" placeholder="ex: vip, retorno, proposta" />
+                </div>
+                <div class="auto-field auto-field-compact">
+                  <label for="sa-followup-hours">Follow-up (h)</label>
+                  <input type="number" min="0" max="720" id="sa-followup-hours" placeholder="0" />
+                </div>
+                <label class="auto-inline-toggle">
+                  <span class="auto-switch">
+                    <input type="checkbox" id="sa-notify-admin" />
+                    <span class="auto-switch-track"></span>
+                  </span>
+                  <span>Notificar Admin</span>
+                </label>
+                <div class="auto-rule-builder-actions">
+                  <button type="button" class="btn-handoff" id="sa-cancel-edit-btn" hidden>Cancelar</button>
+                  <button type="button" class="btn-handoff primary" id="sa-add-btn">Adicionar Regra</button>
+                </div>
+              </div>
+
+              <div id="sa-rules-list" class="auto-list"></div>
+            </div>
+
+            <div id="crm-sla-fields-panel" class="panel sub-panel auto-card">
+              <div class="auto-card-head">
+                <div class="auto-card-title">
+                  <h3>SLA de Atendimento &amp; Campos Customizáveis</h3>
+                  <p>Define o tempo máximo sem interação antes de destacar leads parados e os dados extras capturados pela equipe ou pela Lia.</p>
+                </div>
+                <div class="auto-card-actions">
+                  <button type="button" class="btn-handoff primary" id="crm-sla-save-btn">Salvar SLA &amp; Campos</button>
+                </div>
+              </div>
+
+              <div class="auto-split-grid">
+                <div class="auto-split-col">
+                  <div class="auto-field">
+                    <label for="crm-sla-hours">Prazo de alerta SLA (horas)</label>
+                    <div class="auto-inline-input-row">
+                      <input type="number" min="1" max="720" id="crm-sla-hours" value="24" />
+                      <div class="auto-preset-group">
+                        <button type="button" class="auto-preset-btn" data-sla-preset="4">4h</button>
+                        <button type="button" class="auto-preset-btn" data-sla-preset="12">12h</button>
+                        <button type="button" class="auto-preset-btn" data-sla-preset="24">24h</button>
+                        <button type="button" class="auto-preset-btn" data-sla-preset="48">48h</button>
+                      </div>
+                    </div>
+                    <span class="auto-field-hint">Leads ativos sem atualização acima desse prazo recebem alerta visual de SLA no Funil e na Caixa de Entrada.</span>
+                  </div>
+                </div>
+
+                <div class="auto-split-col">
+                  <div class="auto-field">
+                    <label for="crm-custom-chip-input">Campos extras do CRM</label>
+                    <div class="auto-chip-box" id="crm-custom-chip-box">
+                      <div id="crm-custom-chips" class="auto-chip-list"></div>
+                      <input type="text" id="crm-custom-chip-input" placeholder="Digite um campo e pressione Enter…" />
+                    </div>
+                    <input type="hidden" id="crm-custom-schema" />
+                    <div class="auto-preset-group auto-suggestions-row">
+                      <span class="auto-preset-label">Sugestões:</span>
+                      <button type="button" class="auto-preset-btn" data-field-suggest="segmento">+ segmento</button>
+                      <button type="button" class="auto-preset-btn" data-field-suggest="cnpj">+ cnpj</button>
+                      <button type="button" class="auto-preset-btn" data-field-suggest="cidade">+ cidade</button>
+                      <button type="button" class="auto-preset-btn" data-field-suggest="empresa">+ empresa</button>
+                      <button type="button" class="auto-preset-btn" data-field-suggest="origem">+ origem</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: Canais, Reputação & Acesso -->
+          <div class="auto-tab-panel" data-auto-panel="channels">
+            <div id="reputation-panel" class="panel sub-panel auto-card">
+              <div class="auto-card-head">
+                <div class="auto-card-title">
+                  <h3>Pós-atendimento &amp; Reputação (Google Meu Negócio)</h3>
+                  <p>Quando o lead é movido para Fechado, envia pesquisa de satisfação de 1 a 5 e direciona clientes promotores ao link do Google.</p>
+                </div>
+                <div class="auto-card-actions">
+                  <label class="auto-inline-toggle">
+                    <span class="auto-switch">
+                      <input type="checkbox" id="rep-enabled" />
+                      <span class="auto-switch-track"></span>
+                    </span>
+                    <span id="rep-status-label">Inativo</span>
+                  </label>
+                  <button type="button" class="btn-handoff primary" id="rep-save-btn">Salvar Reputação</button>
+                </div>
+              </div>
+
+              <div class="auto-split-grid">
+                <div class="auto-split-col auto-stack">
+                  <div class="auto-field">
+                    <label for="rep-google-url">Link de avaliação do Google Meu Negócio</label>
+                    <input type="url" id="rep-google-url" placeholder="https://g.page/r/.../review" />
+                  </div>
+                  <div class="auto-field">
+                    <label for="rep-min-rating">Nota mínima para enviar o link do Google</label>
+                    <select id="rep-min-rating">
+                      <option value="5">Somente nota 5 (excelente)</option>
+                      <option value="4" selected>Nota 4 ou 5 (recomendado)</option>
+                      <option value="3">Nota 3 ou superior</option>
+                    </select>
+                  </div>
+                  <div class="auto-field">
+                    <label for="rep-survey-msg">Mensagem da pesquisa (1 a 5)</label>
+                    <textarea id="rep-survey-msg" rows="3" maxlength="1000" placeholder="Obrigado pelo contato! De 1 a 5, como você avalia nosso atendimento hoje?"></textarea>
+                  </div>
+                </div>
+
+                <div class="auto-split-col">
+                  <div class="auto-preview-box">
+                    <div class="auto-preview-head">Prévia da mensagem no WhatsApp</div>
+                    <div id="rep-preview-bubble" class="auto-wa-bubble"></div>
+                    <div id="rep-preview-route" class="auto-preview-foot"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="missed-call-panel" class="panel sub-panel auto-card">
+              <div class="auto-card-head">
+                <div class="auto-card-title">
+                  <h3>Retorno de Ligação Perdida (Missed Call Text-Back)</h3>
+                  <p>Recebe o evento de chamada perdida e inicia automaticamente o atendimento no WhatsApp após o intervalo definido.</p>
+                </div>
+                <div class="auto-card-actions">
+                  <label class="auto-inline-toggle">
+                    <span class="auto-switch">
+                      <input type="checkbox" id="mc-enabled" />
+                      <span class="auto-switch-track"></span>
+                    </span>
+                    <span id="mc-status-label">Inativo</span>
+                  </label>
+                  <button type="button" class="btn-handoff primary" id="mc-save-btn">Salvar Ligação Perdida</button>
+                </div>
+              </div>
+
+              <div class="auto-split-grid">
+                <div class="auto-split-col auto-stack">
+                  <div class="auto-field">
+                    <label for="mc-delay">Atraso antes do disparo (segundos)</label>
+                    <div class="auto-inline-input-row">
+                      <input type="number" min="5" max="3600" id="mc-delay" value="60" />
+                      <div class="auto-preset-group">
+                        <button type="button" class="auto-preset-btn" data-mc-preset="15">15s</button>
+                        <button type="button" class="auto-preset-btn" data-mc-preset="30">30s</button>
+                        <button type="button" class="auto-preset-btn" data-mc-preset="60">60s</button>
+                        <button type="button" class="auto-preset-btn" data-mc-preset="120">2 min</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="auto-field">
+                    <label for="mc-msg">Mensagem automática de retorno</label>
+                    <textarea id="mc-msg" rows="3" maxlength="1000" placeholder="Oi! Vi que você tentou ligar agora há pouco e não conseguimos atender. Como posso te ajudar por aqui?"></textarea>
+                  </div>
+                </div>
+
+                <div class="auto-split-col">
+                  <div class="auto-webhook-box">
+                    <div class="auto-preview-head">Endpoint de integração (PABX / Telefonia)</div>
+                    <div class="auto-webhook-row">
+                      <code id="mc-webhook-url">POST /webhook/missed-call</code>
+                      <button type="button" class="btn-handoff" id="mc-copy-webhook-btn">Copiar URL</button>
+                    </div>
+                    <span class="auto-field-hint">Envie <code>{"phone": "5511999999999"}</code> autenticado com seu token de webhook para disparar o retorno automático.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="access-control-panel" class="panel sub-panel auto-card">
+              <div class="auto-card-head">
+                <div class="auto-card-title">
+                  <h3>Controle de Acesso (Whitelist / Blacklist)</h3>
+                  <p>Define quem a Lia pode atender no WhatsApp antes de acionar a IA. O número do dono nunca é bloqueado.</p>
+                </div>
+                <div class="auto-card-actions">
+                  <label class="auto-inline-toggle">
+                    <span class="auto-switch">
+                      <input type="checkbox" id="ac-ignore-groups" checked />
+                      <span class="auto-switch-track"></span>
+                    </span>
+                    <span>Ignorar grupos</span>
+                  </label>
+                  <button type="button" class="btn-handoff primary" id="ac-save-btn">Salvar Acesso</button>
+                </div>
+              </div>
+
+              <div class="auto-access-mode-bar">
+                <div id="ac-mode-tabs" class="auto-segmented-inline" role="radiogroup" aria-label="Modo de acesso">
+                  <button type="button" class="auto-seg-btn active" data-ac-mode="open">Aberto</button>
+                  <button type="button" class="auto-seg-btn" data-ac-mode="whitelist">Somente Whitelist</button>
+                  <button type="button" class="auto-seg-btn" data-ac-mode="blacklist">Bloquear Blacklist</button>
+                </div>
+                <select id="ac-mode" hidden aria-hidden="true">
+                  <option value="open">Modo: Aberto</option>
+                  <option value="whitelist">Modo: Whitelist</option>
+                  <option value="blacklist">Modo: Blacklist</option>
+                </select>
+                <span id="ac-mode-hint" class="auto-field-hint">A Lia atende qualquer número privado que enviar mensagem.</span>
+              </div>
+
+              <div class="auto-split-grid">
+                <div class="auto-split-col">
+                  <div class="auto-field">
+                    <div class="auto-field-head">
+                      <label for="ac-whitelist-input">Whitelist (números permitidos)</label>
+                      <span id="ac-whitelist-count" class="auto-char-count">0 números</span>
+                    </div>
+                    <div class="auto-chip-box">
+                      <div id="ac-whitelist-chips" class="auto-chip-list"></div>
+                      <input type="text" id="ac-whitelist-input" placeholder="Ex: 5511999999999 + Enter…" />
+                    </div>
+                    <input type="hidden" id="ac-whitelist" />
+                  </div>
+                </div>
+
+                <div class="auto-split-col">
+                  <div class="auto-field">
+                    <div class="auto-field-head">
+                      <label for="ac-blacklist-input">Blacklist (números bloqueados)</label>
+                      <span id="ac-blacklist-count" class="auto-char-count">0 números</span>
+                    </div>
+                    <div class="auto-chip-box">
+                      <div id="ac-blacklist-chips" class="auto-chip-list"></div>
+                      <input type="text" id="ac-blacklist-input" placeholder="Ex: 5511988887777 + Enter…" />
+                    </div>
+                    <input type="hidden" id="ac-blacklist" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: Respostas Rápidas (/) -->
+          <div class="auto-tab-panel" data-auto-panel="macros">
+            <div id="canned-panel" class="panel sub-panel auto-card">
+              <div class="auto-card-head">
+                <div class="auto-card-title">
+                  <h3>Respostas Rápidas (Macros /)</h3>
+                  <p>Atalhos prontos para agilizar o atendimento humano com padronização de linguagem e menos retrabalho.</p>
+                </div>
+                <div class="auto-card-actions">
+                  <span id="macro-count-meta" class="sectors-count-meta">0 macros</span>
+                  <div class="auto-search-wrap">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="search" id="macro-search" placeholder="Filtrar atalho ou texto…" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="auto-macro-composer">
+                <div class="auto-macro-top-row">
+                  <div class="auto-field auto-field-shortcut">
+                    <label for="macro-shortcut">Atalho</label>
+                    <div class="auto-prefix-input">
+                      <span>/</span>
+                      <input type="text" id="macro-shortcut" placeholder="pix" maxlength="40" />
+                    </div>
+                  </div>
+                  <div class="auto-field auto-field-grow">
+                    <label for="macro-title">Título interno</label>
+                    <input type="text" id="macro-title" placeholder="Ex: Chave Pix da empresa" maxlength="80" />
+                  </div>
+                  <div class="auto-preset-group auto-macro-presets">
+                    <span class="auto-preset-label">Modelos:</span>
+                    <button type="button" class="auto-preset-btn" data-macro-preset="pix">/pix</button>
+                    <button type="button" class="auto-preset-btn" data-macro-preset="horario">/horario</button>
+                    <button type="button" class="auto-preset-btn" data-macro-preset="endereco">/endereco</button>
+                    <button type="button" class="auto-preset-btn" data-macro-preset="aguarde">/aguarde</button>
+                  </div>
+                </div>
+
+                <div class="auto-field">
+                  <div class="auto-field-head">
+                    <label for="macro-content">Texto da resposta rápida</label>
+                    <span id="macro-char-count" class="auto-char-count">0/2000</span>
+                  </div>
+                  <textarea id="macro-content" rows="2" maxlength="2000" placeholder="Digite a mensagem que será inserida ao acionar este atalho…"></textarea>
+                </div>
+
+                <div class="auto-macro-foot">
+                  <span id="macro-edit-hint" class="auto-field-hint">Use atalhos curtos e fáceis de lembrar pela equipe.</span>
+                  <div class="auto-card-actions">
+                    <button type="button" class="btn-handoff" id="macro-cancel-btn" hidden>Cancelar edição</button>
+                    <button type="button" class="btn-handoff primary" id="macro-save-btn">Salvar Macro</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="canned-list" class="auto-list"></div>
+            </div>
+          </div>
         </div>
       </section>
       <section id="prospecting-view" class="view" data-role="admin">
@@ -2789,10 +3429,9 @@
             </div>
           </div>
 
-          <div class="panel" style="margin-top:16px;padding:16px;">
-            <div style="margin-bottom:12px;">
-              <strong>Motor &amp; Janela de Disparo</strong>
-              <div class="ops-muted" style="font-size:12px;">Regras globais do motor automático de prospecção ativa.</div>
+          <div class="panel sub-panel">
+            <div class="panel-head-inline">
+              <div><strong>Motor &amp; Janela de Disparo</strong><div class="ops-muted" style="font-size:12px;">Regras globais do motor automático de prospecção ativa.</div></div>
             </div>
             <div class="admin-form-grid">
               <label class="toggle-field wide">
@@ -2822,10 +3461,9 @@
             </div>
           </div>
 
-          <div class="panel" style="margin-top:16px;padding:16px;">
-            <div style="margin-bottom:12px;">
-              <strong>Importação &amp; Listas de Leads</strong>
-              <div class="ops-muted" style="font-size:12px;">Cadastre listas CSV/JSON com base de consentimento LGPD e acompanhe os envios.</div>
+          <div class="panel sub-panel">
+            <div class="panel-head-inline">
+              <div><strong>Importação &amp; Listas de Leads</strong><div class="ops-muted" style="font-size:12px;">Cadastre listas CSV/JSON com base de consentimento LGPD e acompanhe os envios.</div></div>
             </div>
             <div class="admin-form-grid">
               <label>Nome da Nova Lista
@@ -2849,7 +3487,7 @@
               <label class="wide">Conteúdo CSV ou JSON (colunas: nome, telefone, segmento)
                 <textarea id="prospect-leads-text" rows="5" placeholder="nome,telefone,segmento&#10;Ana Silva,(85) 99999-1111,Clínica"></textarea>
               </label>
-              <div class="wide" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <div class="wide form-row-inline">
                 <button id="prospect-import-btn" type="button" class="admin-primary-btn">Importar Lista</button>
                 <button id="prospect-test-tick-btn" type="button" class="admin-ghost-btn">Testar Agora</button>
                 <button id="prospect-refresh-btn" type="button" class="icon-btn" title="Atualizar listas" aria-label="Atualizar listas">
@@ -2913,65 +3551,351 @@
   </div>
 
   <div id="agenda-modal" class="cmd-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Novo Agendamento">
-    <div class="cmd-modal-card crm-modal-card" style="max-width:480px;padding:20px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <strong style="font-size:16px;">Novo Agendamento</strong>
+    <div class="cmd-modal-card crm-modal-card modal-compact">
+      <div class="modal-head">
+        <strong>Novo Agendamento</strong>
         <button type="button" class="cmd-close-btn" id="agenda-modal-close">Fechar</button>
       </div>
-      <div class="crm-modal-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
-        <label style="font-size:12px;">Tipo<select id="agenda-form-type" class="kanban-stage-select" style="width:100%;margin-top:4px;"><option value="meeting">Reunião / Horário Marcado</option><option value="reminder">Retorno / Lembrete WhatsApp</option></select></label>
-        <label style="font-size:12px;">Duração (min)<input type="number" id="agenda-form-duration" min="5" max="480" value="30" class="kanban-stage-select" style="width:100%;margin-top:4px;" /></label>
+      <div class="crm-modal-grid">
+        <label class="modal-field"><span>Tipo</span><select id="agenda-form-type" class="kanban-stage-select"><option value="meeting">Reunião / Horário Marcado</option><option value="reminder">Retorno / Lembrete WhatsApp</option></select></label>
+        <label class="modal-field"><span>Duração (min)</span><input type="number" id="agenda-form-duration" min="5" max="480" value="30" class="kanban-stage-select" /></label>
       </div>
-      <label style="font-size:12px;display:block;margin-bottom:10px;">Título / Assunto<input type="text" id="agenda-form-title" class="kanban-stage-select" style="width:100%;margin-top:4px;" placeholder="Ex: Reunião de demonstração ou Retornar orçamento" /></label>
-      <div class="crm-modal-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
-        <label style="font-size:12px;">Data e Hora<input type="datetime-local" id="agenda-form-start" class="kanban-stage-select" style="width:100%;margin-top:4px;" /></label>
-        <label style="font-size:12px;">Telefone CRM (opcional)<input type="text" id="agenda-form-phone" class="kanban-stage-select" style="width:100%;margin-top:4px;" placeholder="5585999991111" /></label>
+      <label class="modal-field"><span>Título / Assunto</span><input type="text" id="agenda-form-title" class="kanban-stage-select" placeholder="Ex: Reunião de demonstração ou Retornar orçamento" /></label>
+      <div class="crm-modal-grid">
+        <label class="modal-field"><span>Data e Hora</span><input type="datetime-local" id="agenda-form-start" class="kanban-stage-select" /></label>
+        <label class="modal-field"><span>Telefone CRM (opcional)</span><input type="text" id="agenda-form-phone" class="kanban-stage-select" placeholder="5585999991111" /></label>
       </div>
-      <label style="font-size:12px;display:block;margin-bottom:10px;">Nome do Contato (opcional)<input type="text" id="agenda-form-client" class="kanban-stage-select" style="width:100%;margin-top:4px;" placeholder="Ex: João Silva" /></label>
-      <label class="toggle-field" id="agenda-sync-google-wrap" style="margin-bottom:10px;"><input type="checkbox" id="agenda-form-sync-google" checked /><span>Espelhar no Google Calendar (se conectado)</span></label>
-      <label style="font-size:12px;display:block;margin-bottom:12px;">Observações<textarea id="agenda-form-notes" class="kanban-stage-select" style="width:100%;min-height:64px;margin-top:4px;" placeholder="Detalhes, link ou contexto..."></textarea></label>
-      <div class="crm-modal-actions" style="display:flex;justify-content:flex-end;gap:8px;">
+      <label class="modal-field"><span>Nome do Contato (opcional)</span><input type="text" id="agenda-form-client" class="kanban-stage-select" placeholder="Ex: João Silva" /></label>
+      <label class="toggle-field modal-toggle" id="agenda-sync-google-wrap"><input type="checkbox" id="agenda-form-sync-google" checked /><span>Espelhar no Google Calendar (se conectado)</span></label>
+      <label class="modal-field"><span>Observações</span><textarea id="agenda-form-notes" class="kanban-stage-select" style="min-height:68px;" placeholder="Detalhes, link ou contexto..."></textarea></label>
+      <div class="crm-modal-actions end">
         <button type="button" class="btn-handoff primary" id="agenda-form-save">Salvar Agendamento</button>
       </div>
     </div>
   </div>
-  <div id="crm-lead-modal" class="cmd-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Ficha do Lead">
-    <div class="cmd-modal-card crm-modal-card" style="max-width:520px;padding:20px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <strong id="crm-modal-title" style="font-size:16px;">Ficha do Lead</strong>
-        <button type="button" class="cmd-close-btn" id="crm-close-btn">Fechar</button>
-      </div>
-      <input type="hidden" id="crm-phone" />
-      <input type="hidden" id="crm-mode" value="edit" />
-      <div class="crm-modal-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
-        <label style="font-size:12px;">Telefone / WhatsApp (DDI+DDD)<input type="text" id="crm-phone-input" class="kanban-stage-select" style="width:100%;margin-top:4px;" placeholder="Ex: 5585999991111" /></label>
-        <label style="font-size:12px;">Nome<input type="text" id="crm-name" class="kanban-stage-select" style="width:100%;margin-top:4px;" /></label>
-        <label style="font-size:12px;">E-mail<input type="email" id="crm-email" class="kanban-stage-select" style="width:100%;margin-top:4px;" /></label>
-        <label style="font-size:12px;">Valor (R$)<input type="number" min="0" step="0.01" id="crm-value" class="kanban-stage-select" style="width:100%;margin-top:4px;" /></label>
-        <label style="font-size:12px;">Setor<select id="crm-sector" class="kanban-stage-select" style="width:100%;margin-top:4px;"><option value="">Sem setor</option></select></label>
-        <label style="font-size:12px;">Etapa<select id="crm-stage" class="kanban-stage-select" style="width:100%;margin-top:4px;">
-          <option value="novo">Novo</option><option value="em_atendimento">Em atendimento</option><option value="agendado">Agendado</option><option value="transferido">Transferido</option><option value="fechado">Fechado</option>
-        </select></label>
-      </div>
-      <label style="font-size:12px;display:block;margin-bottom:10px;">Tags (vírgula)<input type="text" id="crm-tags" class="kanban-stage-select" style="width:100%;margin-top:4px;" placeholder="vip, retorno" /></label>
-      <label class="toggle-field" style="margin-bottom:10px;"><input type="checkbox" id="crm-not-a-lead" /><span>Não é lead (ocultar do Funil / Kanban e bloquear follow-ups automáticos)</span></label>
-      <div style="border:1px solid var(--border-hairline,rgba(255,255,255,0.1));border-radius:8px;padding:10px;margin-bottom:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-          <label class="toggle-field" style="margin:0;"><input type="checkbox" id="crm-support-mode" /><span>Atendimento próprio de Suporte (.md)</span></label>
-          <button type="button" class="btn-handoff" style="padding:3px 8px;font-size:11px;" id="crm-kb-upload-btn">+ Enviar .md</button>
-          <input type="file" id="crm-kb-file-input" accept=".md,.markdown,.txt" class="hidden" />
+  <!-- MODAL INTELIGENTE DE CONTATOS & FICHA CRM -->
+  <div id="crm-lead-modal" class="cmd-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="crm-modal-title">
+    <div class="cmd-modal-card crm-modal-card sector-modal-card contact-smart-modal-card">
+      <div class="sector-modal-head">
+        <div class="sector-modal-title-wrap">
+          <strong id="crm-modal-title">Novo Contato</strong>
+          <span id="crm-modal-subtitle">Cadastre dados principais, tags, etapa no funil e instruções personalizadas para a Lia</span>
         </div>
-        <div id="crm-kb-list" style="max-height:130px;overflow:auto;"></div>
+        <button type="button" class="cmd-close-btn" id="crm-close-btn" aria-label="Fechar modal">Esc</button>
       </div>
-      <label style="font-size:12px;display:block;margin-bottom:10px;">Contexto para a Lia (como tratar / atender este contato)<textarea id="crm-ai-context" class="kanban-stage-select" style="width:100%;min-height:68px;margin-top:4px;" maxlength="2000" placeholder="Ex.: Cliente VIP, prefere atendimento direto, já usa o plano Pro, não oferecer desconto sem falar com o gestor..."></textarea></label>
-      <label style="font-size:12px;display:block;margin-bottom:10px;">Campos Customizados (chave=valor por linha)<textarea id="crm-custom-fields" class="kanban-stage-select" style="width:100%;min-height:56px;margin-top:4px;" placeholder="segmento=barbearia&#10;cidade=Fortaleza"></textarea></label>
-      <label style="font-size:12px;display:block;margin-bottom:12px;">Notas Internas<textarea id="crm-notes" class="kanban-stage-select" style="width:100%;min-height:68px;margin-top:4px;" placeholder="Anotações da equipe..."></textarea></label>
-      <div class="crm-modal-actions" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <button type="button" class="btn-handoff" id="crm-delete-btn" style="color:var(--danger,#f87171);border-color:rgba(248,113,113,0.35);">Excluir Contato</button>
-        <button type="button" class="btn-handoff primary" id="crm-save-btn">Salvar Ficha</button>
+
+      <div class="sector-modal-tabs-bar">
+        <div class="sector-modal-tabs" id="crm-modal-tabs" role="tablist" aria-label="Seções da ficha do contato">
+          <button type="button" class="sector-tab-btn active" data-crm-tab="dados" role="tab" aria-selected="true">Dados &amp; Funil</button>
+          <button type="button" class="sector-tab-btn" data-crm-tab="ia" role="tab" aria-selected="false">IA &amp; Suporte</button>
+          <button type="button" class="sector-tab-btn" data-crm-tab="importar" role="tab" aria-selected="false">Importar</button>
+        </div>
+      </div>
+
+      <div class="sector-modal-body">
+        <input type="hidden" id="crm-phone" />
+        <input type="hidden" id="crm-mode" value="edit" />
+
+        <!-- TAB 1: DADOS & FUNIL -->
+        <div class="sector-tab-pane" data-crm-pane="dados">
+          <div class="sec-presets-wrap" id="crm-presets-wrap">
+            <span class="sec-presets-label">Perfis rápidos</span>
+            <div class="sec-presets-row" id="crm-presets-row">
+              <button type="button" class="sec-preset-btn" data-crm-preset="lead">Lead Comercial</button>
+              <button type="button" class="sec-preset-btn" data-crm-preset="cliente">Cliente Ativo</button>
+              <button type="button" class="sec-preset-btn" data-crm-preset="suporte">Suporte Dedicado</button>
+              <button type="button" class="sec-preset-btn" data-crm-preset="interno">Contato Interno</button>
+            </div>
+          </div>
+
+          <div class="crm-modal-grid">
+            <label class="modal-field">
+              <span>Telefone / WhatsApp (DDI+DDD)</span>
+              <input type="text" id="crm-phone-input" inputmode="numeric" placeholder="Ex.: 5585999991111" autocomplete="off" />
+              <small class="sec-field-hint" id="crm-phone-hint">Informe apenas dígitos com DDI e DDD</small>
+            </label>
+            <label class="modal-field">
+              <span>Nome Completo</span>
+              <input type="text" id="crm-name" maxlength="120" placeholder="Ex.: Ana Paula Silva" autocomplete="off" />
+            </label>
+            <label class="modal-field">
+              <span>E-mail</span>
+              <input type="email" id="crm-email" maxlength="160" placeholder="nome@empresa.com" autocomplete="off" />
+            </label>
+            <label class="modal-field">
+              <span>Valor Negociado (R$)</span>
+              <input type="number" min="0" step="0.01" id="crm-value" placeholder="0,00" />
+            </label>
+            <label class="modal-field">
+              <span>Setor</span>
+              <select id="crm-sector"><option value="">Sem setor</option></select>
+            </label>
+            <label class="modal-field">
+              <span>Etapa do Funil</span>
+              <select id="crm-stage">
+                <option value="novo">Novo</option>
+                <option value="em_atendimento">Em atendimento</option>
+                <option value="agendado">Agendado</option>
+                <option value="transferido">Transferido</option>
+                <option value="fechado">Fechado</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="modal-field">
+            <div class="sec-label-row">
+              <span>Tags do Contato</span>
+              <span class="sec-count-hint" id="crm-tags-count">0 tags</span>
+            </div>
+            <div class="sec-kw-input-row">
+              <input type="text" id="crm-tag-add" placeholder="Digite uma tag e pressione Enter (ex.: vip, retorno)" autocomplete="off" />
+              <button type="button" class="btn-handoff btn-sm" id="crm-tag-add-btn">Adicionar</button>
+            </div>
+            <input type="hidden" id="crm-tags" />
+            <div class="sec-kw-chips" id="crm-tags-preview"></div>
+            <div class="sec-prompt-helpers" id="crm-tag-suggestions">
+              <button type="button" class="sec-helper-chip" data-crm-tag-quick="vip">+ vip</button>
+              <button type="button" class="sec-helper-chip" data-crm-tag-quick="retorno">+ retorno</button>
+              <button type="button" class="sec-helper-chip" data-crm-tag-quick="proposta">+ proposta</button>
+              <button type="button" class="sec-helper-chip" data-crm-tag-quick="urgente">+ urgente</button>
+            </div>
+          </div>
+
+          <div class="sec-toggle-card">
+            <div class="sec-toggle-copy">
+              <strong>Marcar como não-lead</strong>
+              <span>Oculta este contato do Funil / Kanban e bloqueia follow-ups automáticos.</span>
+            </div>
+            <input type="checkbox" id="crm-not-a-lead" aria-label="Marcar contato como não é lead" />
+          </div>
+        </div>
+
+        <!-- TAB 2: IA & SUPORTE -->
+        <div class="sector-tab-pane hidden" data-crm-pane="ia">
+          <div class="crm-kb-card">
+            <div class="sec-toggle-card crm-kb-toggle-bar">
+              <div class="sec-toggle-copy">
+                <strong>Atendimento próprio de Suporte (.md)</strong>
+                <span>Vincula manuais ou bases dedicadas para a Lia responder este cliente.</span>
+              </div>
+              <input type="checkbox" id="crm-support-mode" aria-label="Ativar atendimento próprio de suporte" />
+            </div>
+            <div class="crm-kb-toolbar">
+              <span class="sec-field-hint">Bases .md vinculadas a este contato</span>
+              <button type="button" class="btn-handoff btn-sm" id="crm-kb-upload-btn">+ Enviar .md</button>
+              <input type="file" id="crm-kb-file-input" accept=".md,.markdown,.txt" class="hidden" />
+            </div>
+            <div id="crm-kb-list" class="crm-kb-list"></div>
+          </div>
+
+          <div class="modal-field">
+            <div class="sec-label-row">
+              <span>Contexto para a Lia</span>
+              <span class="sec-count-hint" id="crm-ai-context-count">0 / 2000</span>
+            </div>
+            <textarea id="crm-ai-context" maxlength="2000" rows="4" placeholder="Ex.: Cliente VIP, prefere atendimento direto, já usa o plano Pro, não oferecer desconto sem falar com o gestor…"></textarea>
+            <div class="sec-prompt-helpers" id="crm-context-helpers">
+              <button type="button" class="sec-helper-chip" data-crm-snippet="Cliente VIP — priorizar respostas rápidas e tom cordial.">+ Cliente VIP</button>
+              <button type="button" class="sec-helper-chip" data-crm-snippet="Prefere atendimento objetivo e direto ao ponto.">+ Tom direto</button>
+              <button type="button" class="sec-helper-chip" data-crm-snippet="Não oferecer descontos ou condições fora da tabela sem validação do gestor.">+ Sem desconto</button>
+            </div>
+          </div>
+
+          <label class="modal-field">
+            <span>Notas Internas da Equipe</span>
+            <textarea id="crm-notes" rows="3" placeholder="Anotações internas visíveis apenas no console…"></textarea>
+          </label>
+
+          <label class="modal-field">
+            <span>Campos Customizados</span>
+            <textarea id="crm-custom-fields" rows="3" placeholder="segmento=barbearia&#10;cidade=Fortaleza"></textarea>
+            <small class="sec-field-hint">Use um par <code>chave=valor</code> por linha.</small>
+          </label>
+        </div>
+
+        <!-- TAB 3: IMPORTAR EM LOTE -->
+        <div class="sector-tab-pane hidden" data-crm-pane="importar">
+          <div class="sec-sim-intro">
+            <strong>Importe contatos para o CRM</strong>
+            <p>Sincronize sua agenda do Google Contatos ou envie um arquivo CSV, vCard (.vcf) ou JSON para cadastrar vários contatos de uma vez.</p>
+          </div>
+
+          <div class="crm-import-grid">
+            <div class="crm-import-card">
+              <div class="crm-import-card-copy">
+                <strong>Google Contatos</strong>
+                <p>Importa automaticamente nomes, telefones e e-mails da conta Google conectada nas integrações.</p>
+              </div>
+              <button type="button" class="btn-handoff" id="contacts-google-import-btn">Sincronizar Google</button>
+            </div>
+
+            <div class="crm-import-card">
+              <div class="crm-import-card-copy">
+                <strong>Arquivo CSV, vCard ou JSON</strong>
+                <p>Compatível com exportação do Google Contatos ou planilhas com colunas <code>nome, telefone, email, contexto, notas</code>.</p>
+              </div>
+              <button type="button" class="btn-handoff primary" id="contacts-file-import-btn">Escolher Arquivo</button>
+              <input type="file" id="contacts-file-input" accept=".csv,.vcf,.json" class="hidden" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sector-modal-foot">
+        <button type="button" class="btn-handoff btn-danger-outline hidden" id="crm-delete-btn">Excluir Contato</button>
+        <div class="sector-modal-foot-right">
+          <button type="button" class="btn-handoff" id="crm-cancel-btn">Cancelar</button>
+          <button type="button" class="btn-handoff primary" id="crm-save-btn">Salvar Contato</button>
+        </div>
       </div>
     </div>
   </div>
-  <script src="/dashboard/app.js?v=20261128a"></script>
+  <!-- MODAL INTELIGENTE DE SETORES & TRIAGEM -->
+  <div id="sector-modal" class="cmd-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="sector-modal-title">
+    <div class="cmd-modal-card crm-modal-card sector-modal-card">
+      <div class="sector-modal-head">
+        <div class="sector-modal-title-wrap">
+          <strong id="sector-modal-title">Novo Setor</strong>
+          <span id="sector-modal-subtitle">Configure identidade, palavras-chave de triagem e comportamento da IA</span>
+        </div>
+        <button type="button" class="cmd-close-btn" id="sector-modal-close" aria-label="Fechar modal">Esc</button>
+      </div>
+
+      <div class="sector-modal-tabs-bar">
+        <div class="sector-modal-tabs" id="sector-modal-tabs" role="tablist" aria-label="Seções de configuração do setor">
+          <button type="button" class="sector-tab-btn active" data-sec-tab="geral" role="tab" aria-selected="true">Geral &amp; Triagem</button>
+          <button type="button" class="sector-tab-btn" data-sec-tab="atendimento" role="tab" aria-selected="false">Atendimento &amp; IA</button>
+          <button type="button" class="sector-tab-btn" data-sec-tab="simular" role="tab" aria-selected="false">Simular Triagem</button>
+        </div>
+      </div>
+
+      <div class="sector-modal-body">
+        <input type="hidden" id="sec-edit-mode" value="create" />
+
+        <!-- TAB 1: GERAL & TRIAGEM -->
+        <div class="sector-tab-pane" data-sec-pane="geral">
+          <div class="sec-presets-wrap" id="sec-presets-wrap">
+            <span class="sec-presets-label">Modelos rápidos</span>
+            <div class="sec-presets-row" id="sec-presets-row">
+              <button type="button" class="sec-preset-btn" data-sec-preset="vendas">Comercial / Vendas</button>
+              <button type="button" class="sec-preset-btn" data-sec-preset="suporte">Suporte Técnico</button>
+              <button type="button" class="sec-preset-btn" data-sec-preset="financeiro">Financeiro</button>
+              <button type="button" class="sec-preset-btn" data-sec-preset="agendamento">Agendamento</button>
+              <button type="button" class="sec-preset-btn" data-sec-preset="posvenda">Pós-venda</button>
+            </div>
+          </div>
+
+          <div class="crm-modal-grid">
+            <label class="modal-field">
+              <span>Nome do Setor</span>
+              <input type="text" id="sec-name" maxlength="120" placeholder="Ex.: Comercial / Vendas" autocomplete="off" />
+            </label>
+            <label class="modal-field">
+              <span>Identificador (ID)</span>
+              <input type="text" id="sec-id" maxlength="64" placeholder="ex: vendas (gerado automaticamente)" autocomplete="off" />
+              <small class="sec-field-hint" id="sec-id-hint">Gerado automaticamente a partir do nome</small>
+            </label>
+          </div>
+
+          <label class="modal-field">
+            <span>Descrição do Setor</span>
+            <input type="text" id="sec-description" maxlength="500" placeholder="Resumo curto do escopo (ex.: Orçamentos, planos, preços e contratação)" />
+          </label>
+
+          <div class="modal-field">
+            <div class="sec-label-row">
+              <span>Palavras-chave de Roteamento</span>
+              <span class="sec-count-hint" id="sec-kw-count">0 termos</span>
+            </div>
+            <div class="sec-kw-input-row">
+              <input type="text" id="sec-keyword-add" placeholder="Digite uma palavra-chave e pressione Enter (ou separe por vírgula)" autocomplete="off" />
+              <button type="button" class="btn-handoff btn-sm" id="sec-keyword-add-btn">Adicionar</button>
+            </div>
+            <input type="hidden" id="sec-keywords" />
+            <div class="sec-kw-chips" id="sec-keywords-preview"></div>
+          </div>
+        </div>
+
+        <!-- TAB 2: ATENDIMENTO & IA -->
+        <div class="sector-tab-pane hidden" data-sec-pane="atendimento">
+          <div class="sec-toggle-card">
+            <div class="sec-toggle-copy">
+              <strong>Setor ativo na triagem</strong>
+              <span>Quando pausado, a Lia não roteará novas conversas para este setor.</span>
+            </div>
+            <input type="checkbox" id="sec-active" checked aria-label="Setor ativo na triagem" />
+          </div>
+
+          <div class="modal-field">
+            <span>Modo de Condução</span>
+            <input type="checkbox" id="sec-handoff" class="sr-only" />
+            <div class="sec-mode-grid" role="radiogroup" aria-label="Modo de condução do setor">
+              <button type="button" class="sec-mode-card active" id="sec-mode-bot" data-sec-mode="bot" role="radio" aria-checked="true">
+                <div class="sec-mode-card-head">
+                  <span class="sec-mode-indicator is-bot" aria-hidden="true"></span>
+                  <strong>Lia IA atende</strong>
+                </div>
+                <p>A assistente conduz a conversa com as instruções abaixo e transfere somente se necessário.</p>
+              </button>
+              <button type="button" class="sec-mode-card" id="sec-mode-human" data-sec-mode="human" role="radio" aria-checked="false">
+                <div class="sec-mode-card-head">
+                  <span class="sec-mode-indicator is-human" aria-hidden="true"></span>
+                  <strong>Transferir para humano</strong>
+                </div>
+                <p>Encaminha diretamente para a fila de transbordo humano assim que o assunto for identificado.</p>
+              </button>
+            </div>
+          </div>
+
+          <label class="modal-field">
+            <span>WhatsApp do Responsável (opcional)</span>
+            <input type="text" id="sec-phone" maxlength="32" inputmode="numeric" placeholder="Ex.: 5585999991111 (DDI + DDD + Número)" />
+            <small class="sec-field-hint">Usado para notificar o responsável quando houver escalonamento ou transbordo deste setor.</small>
+          </label>
+
+          <div class="modal-field">
+            <div class="sec-label-row">
+              <span>Instruções da IA para este setor</span>
+              <span class="sec-count-hint" id="sec-prompt-count">0 / 2000</span>
+            </div>
+            <textarea id="sec-prompt" maxlength="2000" rows="4" placeholder="Descreva o tom de voz, perguntas obrigatórias e critérios de transferência para a Lia neste setor…"></textarea>
+            <div class="sec-prompt-helpers" id="sec-prompt-helpers">
+              <button type="button" class="sec-helper-chip" data-sec-snippet="Seja consultiva, acolhedora e objetiva na resposta.">+ Tom consultivo</button>
+              <button type="button" class="sec-helper-chip" data-sec-snippet="Antes de encaminhar, confirme o nome completo e o motivo principal do contato.">+ Coletar dados</button>
+              <button type="button" class="sec-helper-chip" data-sec-snippet="Se o cliente demonstrar urgência ou insatisfação, transfira imediatamente para um humano.">+ Escalar urgência</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: SIMULAR TRIAGEM -->
+        <div class="sector-tab-pane hidden" data-sec-pane="simular">
+          <div class="sec-sim-intro">
+            <strong>Teste o roteamento em tempo real</strong>
+            <p>Digite uma mensagem como se fosse um cliente. A simulação considera todos os setores ativos e também o rascunho que você está editando agora.</p>
+          </div>
+          <label class="modal-field">
+            <span>Mensagem de teste do cliente</span>
+            <input type="text" id="sec-sim-input" placeholder="Ex.: Olá, quero saber o valor do plano ou pedir a 2ª via do boleto" autocomplete="off" />
+          </label>
+          <div class="sec-sim-samples">
+            <button type="button" class="sec-helper-chip" data-sec-sample="Oi, gostaria de um orçamento para o plano">Orçamento</button>
+            <button type="button" class="sec-helper-chip" data-sec-sample="Estou com erro no login e não consigo acessar">Suporte</button>
+            <button type="button" class="sec-helper-chip" data-sec-sample="Preciso da 2a via do meu boleto e nota fiscal">Financeiro</button>
+            <button type="button" class="sec-helper-chip" data-sec-sample="Quero agendar um horário para amanhã">Agendamento</button>
+          </div>
+          <div id="sec-sim-result" class="sec-sim-result"></div>
+        </div>
+      </div>
+
+      <div class="sector-modal-foot">
+        <button type="button" class="btn-handoff btn-danger-outline hidden" id="sec-delete-btn">Remover Setor</button>
+        <div class="sector-modal-foot-right">
+          <button type="button" class="btn-handoff" id="sec-cancel-btn">Cancelar</button>
+          <button type="button" class="btn-handoff primary" id="sec-save-btn">Salvar Setor</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="/dashboard/app.js?v=20261128l"></script>
 </body>
 </html>

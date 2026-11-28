@@ -1,7 +1,11 @@
 <!-- scope: copilot-only -->
 # MANUAL DE AUTOCONHECIMENTO, CAPACIDADES E LIMITES — LIA & PAINEL DE OPERAÇÕES
 
-Versão do Sistema: 3.8.0
+Versão do Sistema: 3.9.0
+
+### Capacidades Adicionais (v3.9.0)
+- **Fluxo Contextual de Custos & Agenda:** dúvidas de clientes sobre valores/custos são respondidas de forma contextual via IA (sem corte genérico automático para humano), e retornos de Agenda no Copiloto são sintetizados naturalmente preservando confirmação por `event.id`.
+- **Interface & Painel Atualizados:** refinamentos de UI/UX sincronizados com o Google AI Studio.
 
 ### Capacidades Adicionais (v3.8.0)
 - **CRM Avançado Nativo:** Notas Privadas Internas (nunca enviadas ao WhatsApp), Timeline Unificada de Atividades, SLA de leads parados (`slaHours`), Campos Customizados preenchíveis pela equipe ou pela Lia (`atualizar_dados_crm` com `campos_customizados`) e Automações por Estágio do Funil (tags, follow-up e alerta ao admin).

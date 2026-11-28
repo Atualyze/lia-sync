@@ -2,7 +2,15 @@
 
 Bot Node 22 ESM de alta performance com motor **WhatsApp Nativo via Baileys** (WebSocket direto, baixo consumo de RAM) e suporte opcional à Evolution API v2, integrado ao Supabase CRM e ao Chatwoot Lia.
 
-**Versão atual: 3.8.0** (pacote, painel, metadata, Runtime, autoconhecimento e documentação sincronizados).
+**Versão atual: 3.9.0** (pacote, painel, metadata, Runtime, autoconhecimento e documentação sincronizados).
+
+## Novidades da Versão 3.9.0 — Sincronização AI Studio, Refinamentos de UI/UX & Fluxo Contextual de Custos/Agenda
+
+- **Interface & Painel (`public/index.html`, `public/app.js`, `public/styles.css`, `public/conectar.html`):** melhorias visuais e funcionais aplicadas via Google AI Studio, integradas aos painéis de CRM Avançado, Controle de Acesso e Cotas Free-Tier.
+- **Fluxo Contextual de Custos & Agenda (`src/flow/client.mjs`, `src/flow/owner.mjs`):** reparo contextual via IA quando o lead pergunta sobre custos/valores (sem acionar humano automaticamente) e síntese natural de resultados de Agenda no Copiloto.
+- **Módulos HTTP, IA & Infra (`src/http/*`, `src/ai/*`, `src/tools/consultar_saude_infra.mjs`, `src/tools/gerenciar_agenda_google.mjs`):** ajustes de compatibilidade com preview do AI Studio (`isAiStudioPreview`) e refinamentos de runtime.
+
+Detalhes técnicos: [`docs/release-3.9.0.md`](docs/release-3.9.0.md).
 
 ## Novidades da Versão 3.8.0 — CRM Avançado Nativo, Controle de Acesso, Safe Broadcast, Cotas Free-Tier & Áudio Ogg Opus
 

@@ -1477,8 +1477,11 @@ function renderList() {
       const timeLabel = esc(item.time || '');
       const previewText = esc(item.preview || 'Sem mensagens ainda');
       const isSelected = item.phone === state.selected ? 'selected' : '';
-      const statusLabel = item.human ? 'humano' : 'lia ativa';
+      const statusTitle = item.human ? 'Atendimento humano' : 'Lia ativa (Bot)';
       const statusClass = item.human ? 'human' : 'bot';
+      const statusIcon = item.human
+        ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>'
+        : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v3"/><rect x="4" y="7" width="16" height="12" rx="3"/><circle cx="9.5" cy="13" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="13" r="1" fill="currentColor" stroke="none"/></svg>';
       const mediaIcon = detectConversationMediaBadge(item.preview);
       const originTag = item.origin === 'simulation' ? '<span class="ops-inline-sep">· Simulador</span>' : '';
       const stageObj = FUNNEL_STAGES.find((st) => st.id === (item.funnelStage || 'novo'));
@@ -1495,7 +1498,7 @@ function renderList() {
           <div class="conversation-top"><strong title="${titleName}">${titleName}</strong><time>${timeLabel}</time></div>
           <div class="conversation-phone-tag">${phoneLabel}${originTag}${dealChip}</div>
           <p>${mediaIcon}${previewText}</p>
-          <div class="conversation-badges">${crmChip}<span class="mode-mini ${statusClass}">${statusLabel}</span></div>
+          <div class="conversation-badges">${crmChip}<span class="mode-mini ${statusClass}" title="${statusTitle}" aria-label="${statusTitle}">${statusIcon}</span></div>
         </div>
       </div>`;
     })
@@ -1603,49 +1606,46 @@ function renderChat({ forceRender = false } = {}) {
   $('#chat-phone').textContent = fPhone;
 
   const crmStrip = $('#chat-crm-strip');
+  const fichaBtn = $('#chat-open-ficha-btn');
+  const isInternalOrSim = session.origin === 'simulation' || session.isInternal;
+  if (fichaBtn) {
+    fichaBtn.classList.toggle('hidden', isInternalOrSim);
+    fichaBtn.onclick = isInternalOrSim ? null : () => openCrmModal(session.phone);
+  }
   if (crmStrip) {
-    const isInternalOrSim = session.origin === 'simulation' || session.isInternal;
-    crmStrip.classList.toggle('hidden', isInternalOrSim);
-    if (!isInternalOrSim) {
-      const stageSel = $('#chat-stage-select');
-      if (stageSel) {
-        stageSel.value = session.funnelStage || 'novo';
-        stageSel.onchange = async () => {
-          const stage = stageSel.value;
-          await api('/api/dashboard/funnel-stage', { method: 'POST', body: JSON.stringify({ phone: session.phone, stage }) });
-          session.funnelStage = stage;
-          renderList();
-          renderFunnel();
-          renderChat({ forceRender: false });
-          showToast({ title: 'Etapa Atualizada', message: FUNNEL_STAGES.find(s => s.id === stage)?.label || stage, type: 'success' });
-        };
-      }
+    if (isInternalOrSim) {
+      crmStrip.classList.add('hidden');
+    } else {
+      const hasSector = Boolean(session.sectorId);
       const secPill = $('#chat-sector-pill');
       if (secPill) {
         secPill.textContent = session.sectorId || 'Sem setor';
-        secPill.classList.toggle('hidden', !session.sectorId);
+        secPill.classList.toggle('hidden', !hasSector);
       }
+      const hasValue = Number(session.dealValue || 0) > 0;
       const valPill = $('#chat-value-pill');
       if (valPill) {
-        valPill.textContent = Number(session.dealValue || 0) > 0 ? formatBRL(session.dealValue) : '';
-        valPill.classList.toggle('hidden', !(Number(session.dealValue || 0) > 0));
+        valPill.textContent = hasValue ? formatBRL(session.dealValue) : '';
+        valPill.classList.toggle('hidden', !hasValue);
       }
+      let hasProfile = false;
       const profPill = $('#chat-profile-pill');
       if (profPill) {
         if (session.notALead) {
           profPill.textContent = 'Não é lead';
           profPill.className = 'pill mini warn';
           profPill.classList.remove('hidden');
+          hasProfile = true;
         } else if (session.supportModeEnabled || session.knowledgeBaseId || session.knowledgeBaseIds?.length) {
           profPill.textContent = 'Suporte (.md)';
           profPill.className = 'pill mini mint';
           profPill.classList.remove('hidden');
+          hasProfile = true;
         } else {
           profPill.classList.add('hidden');
         }
       }
-      const fichaBtn = $('#chat-open-ficha-btn');
-      if (fichaBtn) fichaBtn.onclick = () => openCrmModal(session.phone);
+      crmStrip.classList.toggle('hidden', !(hasSector || hasValue || hasProfile));
     }
   }
 
@@ -2033,31 +2033,6 @@ function renderChat({ forceRender = false } = {}) {
 // ============================================================================
 // AGENT ARCHITECTURE & ROUTER
 // ============================================================================
-function agentTopic(topic) {
-  for (const group of ['knowledge', 'capabilities', 'controls']) if (state.agent?.[group]?.[topic]) return state.agent[group][topic];
-  return null;
-}
-
-function formatAgentValue(value) {
-  if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) return `<ul style="margin:4px 0;padding-left:18px;">${value.map((item) => `<li>${formatAgentValue(item)}</li>`).join('')}</ul>`;
-  if (typeof value === 'object') return `<dl style="margin:4px 0;">${Object.entries(value).map(([key, item]) => `<dt style="font-weight:600;color:var(--text-secondary);">${esc(key)}</dt><dd style="margin:0 0 6px 12px;">${formatAgentValue(item)}</dd>`).join('')}</dl>`;
-  return `<span>${esc(value)}</span>`;
-}
-
-function renderAgentDrawer(topic) {
-  const item = agentTopic(topic);
-  if (!item) return;
-  $('#agent-drawer-title').textContent = item.title || 'Detalhes do módulo';
-  $('#agent-drawer-subtitle').textContent = item.description || 'Informações ativas no runtime';
-  const details = Object.entries(item).filter(([key]) => !['title', 'description'].includes(key));
-  $('#agent-drawer-content').innerHTML = details.length
-    ? details.map(([key, value]) => `<section class="detail-block"><strong>${esc(key)}</strong>${formatAgentValue(value)}</section>`).join('')
-    : '<p>Este módulo está ativo conforme a configuração publicada da Lia.</p>';
-  $('#agent-detail-drawer')?.classList.remove('hidden');
-  $('#agent-detail-drawer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-
 async function renderAgent({ force = false } = {}) {
   try {
     if (!state.agent || force) {
@@ -2065,36 +2040,6 @@ async function renderAgent({ force = false } = {}) {
     }
     const data = state.agent || {};
     const rt = data.runtime || {};
-    const voice = data.voice || {};
-    const cal = data.googleCalendar || {};
-    const toolsList = data.toolsSummary || [];
-    const activeToolsCount = toolsList.filter(t => t.enabled).length;
-
-    const strip = $('#agent-runtime-strip');
-    if (strip) {
-      strip.innerHTML = `
-        <article class="kpi-tile panel">
-          <span class="kpi-label">Modelo Principal Ativo</span>
-          <strong class="kpi-val">${esc(rt.activeModel || '-')}</strong>
-          <small class="kpi-sub">Provedor: ${esc((rt.activeProvider || 'gemini').toUpperCase())} · rev v${Number(rt.revision || 0)}</small>
-        </article>
-        <article class="kpi-tile panel">
-          <span class="kpi-label">Modo & Roteamento</span>
-          <strong class="kpi-val">${rt.agentMode === 'super_agente' ? 'Super Agente' : 'Assistente'}</strong>
-          <small class="kpi-sub">${rt.autoRouting ? 'Roteador por capacidades ativo' : 'Modelo fixo'} · ${rt.contextTurns || 24} turnos</small>
-        </article>
-        <article class="kpi-tile panel">
-          <span class="kpi-label">Ferramentas & Voz</span>
-          <strong class="kpi-val">${activeToolsCount}/${toolsList.length} ativas</strong>
-          <small class="kpi-sub">Voz: ${esc(voice.voiceName || 'Aoede')} (${voice.autoVoiceOnAudio !== false ? 'PTT auto' : 'manual'})</small>
-        </article>
-        <article class="kpi-tile panel">
-          <span class="kpi-label">Agenda & Conhecimento</span>
-          <strong class="kpi-val">${cal.enabled !== false ? 'Calendar Ativo' : 'Calendar Off'}</strong>
-          <small class="kpi-sub">${Number(data.faqCount || 0)} respostas FAQ ativas · Slots ${cal.slotDurationMinutes || 30}m</small>
-        </article>
-      `;
-    }
 
     const capTbody = $('#agent-capabilities-tbody');
     if (capTbody && data.modelCapabilities) {
@@ -2118,42 +2063,9 @@ async function renderAgent({ force = false } = {}) {
       }).join('');
     }
 
-    const modContainer = $('#agent-modules-container');
-    if (modContainer) {
-      const groups = [
-        ['capabilities', 'Capacidades & Execução'],
-        ['knowledge', 'Conhecimento & Regras'],
-        ['controls', 'Controles & Segurança']
-      ];
-      modContainer.innerHTML = groups.map(([groupKey, groupTitle]) => {
-        const items = Object.entries(data[groupKey] || {});
-        if (!items.length) return '';
-        return `<section class="panel ops-section">
-          <div class="panel-head"><div><strong>${esc(groupTitle)}</strong><span>Clique em um módulo para ver os detalhes</span></div></div>
-          <div class="ops-list">
-            ${items.map(([topicKey, item]) => `
-              <button type="button" class="ops-row agent-card-item" data-topic="${esc(topicKey)}">
-                <div class="agent-card-copy">
-                  <strong>${esc(item.title || topicKey)}</strong>
-                  <div class="ops-muted">${esc(item.description || '')}</div>
-                </div>
-                <span class="row-inspect-link">
-                  <span>Inspecionar</span>
-                  <svg class="svg-icon xs" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-                </span>
-              </button>
-            `).join('')}
-          </div>
-        </section>`;
-      }).join('');
-      modContainer.querySelectorAll('.agent-card-item[data-topic]').forEach((card) => {
-        card.onclick = () => renderAgentDrawer(card.dataset.topic);
-      });
-    }
-
   } catch (error) {
-    const modContainer = $('#agent-modules-container');
-    if (modContainer) modContainer.innerHTML = `<div class="panel">Não foi possível carregar a arquitetura do agente: ${esc(error.message)}</div>`;
+    const capTbody = $('#agent-capabilities-tbody');
+    if (capTbody) capTbody.innerHTML = `<tr><td colspan="5" class="table-empty">Não foi possível carregar a matriz de capacidades: ${esc(error.message)}</td></tr>`;
   }
 }
 
@@ -3388,8 +3300,189 @@ async function renderUsers() {
   } catch (error) { opsFeedback('users-feedback', `Falha ao carregar usuários/auditoria: ${error.message}`, 'error'); }
 }
 
+const integUiState = {
+  activeTab: 'whatsapp',
+  statusFilter: 'all',
+  eventFilter: 'all',
+  eventSearch: '',
+  statuses: [],
+  events: [],
+  webhooks: [],
+  apiKeys: [],
+  tenants: [],
+  baileys: null,
+  ledgerConfigured: false,
+};
+
+function switchIntegrationsTab(tabName) {
+  const next = ['whatsapp', 'webhooks', 'api', 'health'].includes(tabName) ? tabName : 'whatsapp';
+  integUiState.activeTab = next;
+  document.querySelectorAll('#integ-tabs [data-integ-tab]').forEach((btn) => {
+    const active = btn.dataset.integTab === next;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('#integrations-view [data-integ-panel]').forEach((panel) => {
+    panel.classList.toggle('is-active', panel.dataset.integPanel === next);
+  });
+}
+
+function hydrateIntegrationGuideUrls() {
+  const origin = (window.location?.origin || '').replace(/\/+$/, '');
+  if (!origin) return;
+  document.querySelectorAll('#integrations-view [data-origin-path]').forEach((el) => {
+    const path = el.getAttribute('data-origin-path') || '';
+    if (path) el.textContent = `${origin}${path}`;
+  });
+}
+
+function armInlineConfirm(btn, confirmLabel = 'Confirmar?', timeoutMs = 4000) {
+  if (!btn) return false;
+  if (btn.dataset.armed === '1') {
+    clearTimeout(Number(btn.dataset.armTimer || 0));
+    delete btn.dataset.armed;
+    delete btn.dataset.armTimer;
+    btn.classList.remove('is-armed');
+    if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
+    return true;
+  }
+  btn.dataset.origLabel = btn.textContent;
+  btn.dataset.armed = '1';
+  btn.textContent = confirmLabel;
+  btn.classList.add('is-armed');
+  const timer = setTimeout(() => {
+    if (btn.dataset.armed === '1') {
+      delete btn.dataset.armed;
+      btn.classList.remove('is-armed');
+      if (btn.dataset.origLabel) btn.textContent = btn.dataset.origLabel;
+    }
+  }, timeoutMs);
+  btn.dataset.armTimer = String(timer);
+  return false;
+}
+
+function updateIntegrationsKpis() {
+  const waVal = $('#integ-kpi-wa-val');
+  const waSub = $('#integ-kpi-wa-sub');
+  const b = integUiState.baileys;
+  const ev = state.integrations?.evolution;
+  const isBaileys = b?.activeEngine === 'baileys' || state.integrations?.activeWhatsappEngine === 'baileys' || ev?.isBaileysNative;
+  const waStatus = b?.status || ev?.status || 'disconnected';
+  const waConnected = /connected|open|ok/i.test(waStatus);
+  if (waVal) {
+    waVal.textContent = waConnected ? 'Conectado' : (waStatus === 'qr_ready' ? 'Aguardando QR' : (waStatus === 'connecting' ? 'Conectando…' : 'Desconectado'));
+    waVal.classList.toggle('is-accent', waConnected);
+  }
+  if (waSub) {
+    const engineLabel = isBaileys ? 'Baileys Nativo' : 'Evolution API';
+    const phone = b?.phone || (ev?.instance && ev.instance !== '-' ? ev.instance : '');
+    waSub.textContent = phone ? `${engineLabel} · +${String(phone).replace(/^\+/, '')}` : engineLabel;
+  }
+
+  const activeWh = (integUiState.webhooks || []).filter((w) => w.enabled !== false).length;
+  const totalWh = (integUiState.webhooks || []).length;
+  const totalEvents = (integUiState.events || []).length;
+  const whVal = $('#integ-kpi-wh-val');
+  const whSub = $('#integ-kpi-wh-sub');
+  if (whVal) whVal.textContent = `${activeWh} webhook${activeWh === 1 ? '' : 's'} ativo${activeWh === 1 ? '' : 's'}`;
+  if (whSub) whSub.textContent = `${totalWh} cadastrado${totalWh === 1 ? '' : 's'} · ${totalEvents} evento${totalEvents === 1 ? '' : 's'} recente${totalEvents === 1 ? '' : 's'}`;
+
+  const activeKeys = (integUiState.apiKeys || []).filter((k) => !k.revokedAt).length;
+  const tenantCount = (integUiState.tenants || []).length;
+  const apiVal = $('#integ-kpi-api-val');
+  const apiSub = $('#integ-kpi-api-sub');
+  if (apiVal) apiVal.textContent = `${activeKeys} chave${activeKeys === 1 ? '' : 's'} ativa${activeKeys === 1 ? '' : 's'}`;
+  if (apiSub) apiSub.textContent = `${tenantCount} subconta${tenantCount === 1 ? '' : 's'} configurada${tenantCount === 1 ? '' : 's'}`;
+
+  const allServices = integUiState.statuses || [];
+  const okCount = allServices.filter((s) => s.tone === 'ok').length;
+  const issueCount = allServices.length - okCount;
+  const healthVal = $('#integ-kpi-health-val');
+  const healthSub = $('#integ-kpi-health-sub');
+  const headerSum = $('#integ-health-summary');
+  if (healthVal) healthVal.textContent = allServices.length ? `${okCount}/${allServices.length} operacionais` : '—';
+  if (healthSub) {
+    healthSub.textContent = !allServices.length
+      ? 'Consultando provedores…'
+      : (issueCount === 0 ? 'Todos os serviços estáveis' : `${issueCount} serviço${issueCount === 1 ? '' : 's'} requer${issueCount === 1 ? '' : 'em'} atenção`);
+  }
+  if (headerSum && allServices.length) {
+    headerSum.textContent = `${okCount}/${allServices.length} serviços ativos`;
+  }
+}
+
+function renderIntegrationsStatusTable() {
+  const tbody = $('#integrations-status');
+  if (!tbody) return;
+  const list = integUiState.statuses || [];
+  const filtered = list.filter((item) => {
+    if (integUiState.statusFilter === 'ok') return item.tone === 'ok';
+    if (integUiState.statusFilter === 'issue') return item.tone !== 'ok';
+    return true;
+  });
+  const countBadge = $('#integrations-status-count');
+  if (countBadge) countBadge.textContent = `${filtered.length} de ${list.length} itens`;
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="table-empty">Nenhum serviço corresponde ao filtro selecionado.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = filtered.map((item) => `<tr>
+    <td><strong>${esc(item.name)}</strong></td>
+    <td><span class="integ-cat-text">${esc(item.category)}</span></td>
+    <td><span class="status-text ${item.tone}">${esc(item.status)}</span></td>
+    <td class="integrations-detail-cell">
+      <div class="integrations-detail">${esc(item.detail)}</div>
+      ${item.extra ? `<div class="ops-muted">${esc(item.extra)}</div>` : ''}
+    </td>
+  </tr>`).join('');
+}
+
+function renderWebhookEventsTable() {
+  const tbody = $('#webhook-events');
+  if (!tbody) return;
+  const all = integUiState.events || [];
+  const q = integUiState.eventSearch.trim().toLowerCase();
+  const filtered = all.filter((event) => {
+    const statusStr = String(event.status || '').toLowerCase();
+    const isErr = Boolean(event.errorCode) || /err|fail|reject|denied|timeout|4\d\d|5\d\d/i.test(statusStr);
+    if (integUiState.eventFilter === 'ok' && isErr) return false;
+    if (integUiState.eventFilter === 'err' && !isErr) return false;
+    if (q) {
+      const hay = `${event.eventType || ''} ${event.instance || ''} ${event.status || ''} ${event.errorCode || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const summary = $('#webhook-summary');
+  if (summary) {
+    summary.textContent = `${filtered.length} de ${all.length} evento${all.length === 1 ? '' : 's'} recente${all.length === 1 ? '' : 's'} · ${integUiState.ledgerConfigured ? 'ledger persistente' : 'ledger indisponível'}`;
+  }
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="table-empty">${all.length ? 'Nenhum evento encontrado para o filtro aplicado.' : 'Nenhum evento recente ou ledger não aplicado.'}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = filtered.map((event) => {
+    const statusStr = String(event.status || '');
+    const isErr = Boolean(event.errorCode) || /err|fail|reject|denied|timeout/i.test(statusStr);
+    const tone = isErr ? 'err' : (/ok|processed|done|sent|received|ignored|dup/i.test(statusStr) ? 'ok' : 'warn');
+    const when = event.receivedAt && !Number.isNaN(Date.parse(event.receivedAt))
+      ? new Date(event.receivedAt).toLocaleString('pt-BR')
+      : (event.receivedAt || '-');
+    return `<tr>
+      <td class="integ-mono">${esc(when)}</td>
+      <td><code>${esc(event.eventType || '-')}</code></td>
+      <td>${esc(event.instance || '-')}</td>
+      <td><span class="status-text ${tone}">${esc(statusStr || '-')}</span></td>
+      <td class="is-right integ-mono">${Number(event.attempts || 1)}</td>
+      <td class="integ-mono">${esc(event.errorCode || '—')}</td>
+    </tr>`;
+  }).join('');
+}
+
 async function renderIntegrations() {
   try {
+    hydrateIntegrationGuideUrls();
     const data = await api('/api/dashboard/integrations');
     state.integrations = data;
     updateSidebarConnection({ integrations: data });
@@ -3413,7 +3506,7 @@ async function renderIntegrations() {
           `Host ${data.evolution.apiHost || '-'} · instância ${data.evolution.instance || '-'} · latência ${data.evolution.latencyMs ?? '-'} ms`,
           data.evolution.ownerLinked ? 'Instância vinculada a um telefone' : 'Telefone proprietário não vinculado'
         ];
-    const statuses = [
+    const rawStatuses = [
       ['Ponte Chatwoot Lia', 'Ponte Chatwoot', data.chatwootBridge?.status || 'unknown', `Revisão ${data.chatwootBridge?.revision ?? '-'} · última leitura ${data.chatwootBridge?.lastReadAt ? new Date(data.chatwootBridge.lastReadAt).toLocaleString('pt-BR') : 'aguardando primeira leitura'}`],
       ['Expediente da Lia', 'Operação', !hours.enabled ? '24 horas' : (hours.isOpenNow ? 'aberto' : 'fechado'), hoursDetail],
       ['Setores do Chatwoot', 'Ponte Chatwoot', sectors.synced ? 'sincronizado' : 'aguardando sincronização', sectorsDetail],
@@ -3422,33 +3515,27 @@ async function renderIntegrations() {
       ['Eventos & Ledger WhatsApp', 'Canal & Webhook', data.webhook.authenticated ? 'token configurado' : 'ativo', `Transporte ${data.webhook.route} · ledger ${data.webhook.ledgerConfigured ? 'ativo' : 'indisponível'}`],
       ...(data.providers || []).map(item => [item.name, 'Provedor IA', item.state, `${item.configured ? 'configurado' : 'não configurado'} · ${item.failures} falhas · quarentena ${item.quarantineSeconds}s`])
     ];
-    const countBadge = $('#integrations-status-count');
-    if (countBadge) countBadge.textContent = `${statuses.length} itens`;
-    $('#integrations-status').innerHTML = statuses.map(([name, category, status, detail, extra]) => {
-      const tone = /connected|ok|configured|token configured|token configurado|operacional|aberto|24 horas|sincronizado|configurado/i.test(status)
+    integUiState.statuses = rawStatuses.map(([name, category, status, detail, extra]) => {
+      const tone = /connected|ok|configured|token configured|token configurado|operacional|aberto|24 horas|sincronizado|configurado|ativo/i.test(status)
         ? 'ok'
         : /not_configured|não configurado|nao_configurado|disconnected|unreachable|timeout|awaiting_first_read|stale|unknown|fechado|aguardando/i.test(status)
           ? 'warn'
           : 'err';
-      return `<tr>
-        <td><strong>${esc(name)}</strong></td>
-        <td><span class="badge-mini">${esc(category)}</span></td>
-        <td><span class="status-text ${tone}">${esc(status)}</span></td>
-        <td class="integrations-detail-cell">
-          <div class="integrations-detail">${esc(detail)}</div>
-          ${extra ? `<div class="ops-muted">${esc(extra)}</div>` : ''}
-        </td>
-      </tr>`;
-    }).join('');
-    const events = data.webhook.recentEvents || [];
-    $('#webhook-summary').textContent = `${events.length} eventos recentes · ${data.webhook.ledgerConfigured ? 'ledger persistente' : 'ledger não disponível'}`;
-    $('#webhook-events').innerHTML = events.map(event => `<tr><td>${esc(event.receivedAt || '')}</td><td>${esc(event.eventType)}</td><td>${esc(event.instance || '-')}</td><td>${esc(event.status)}</td><td>${Number(event.attempts || 1)}</td><td>${esc(event.errorCode || '-')}</td></tr>`).join('') || '<tr><td colspan="6" class="table-empty">Nenhum evento recente ou ledger não aplicado.</td></tr>';
+      return { name, category, status, detail, extra, tone };
+    });
+    renderIntegrationsStatusTable();
+
+    integUiState.events = data.webhook.recentEvents || [];
+    integUiState.ledgerConfigured = Boolean(data.webhook.ledgerConfigured);
+    renderWebhookEventsTable();
+
     if (state.role === 'admin') {
       await loadApiIntegrationsPanel();
     }
     if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator && typeof window.loadBaileysPanel === 'function') {
       await window.loadBaileysPanel();
     }
+    updateIntegrationsKpis();
     decorateTechnicalTerms($('#integrations-view'));
   } catch (error) { opsFeedback('integrations-feedback', `Falha ao consultar integrações: ${error.message}`, 'error'); }
 }
@@ -3468,6 +3555,7 @@ function render({ background = false } = {}) {
   try { renderHandoff(); } catch (e) { console.error('[renderHandoff]', e); }
   try { renderFunnel(); } catch (e) { console.error('[renderFunnel]', e); }
   try { renderContacts(); } catch (e) { console.error('[renderContacts]', e); }
+  if (state.view === 'inicio') { try { renderInicio(); } catch (e) { console.error('[renderInicio]', e); } }
   if (!background) {
     if (state.view === 'admin') { try { renderAdmin(); } catch (e) { console.error('[renderAdmin]', e); } }
     if (state.view === 'agent') { try { renderAgent(); } catch (e) { console.error('[renderAgent]', e); } }
@@ -3615,6 +3703,7 @@ async function clearSession() {
 }
 
 const VIEW_TITLES = {
+  inicio: 'Início',
   overview: 'Saúde & Operação',
   inbox: 'Conversas',
   handoff: 'Fila Humana',
@@ -3672,6 +3761,12 @@ function showView(view, opts = {}) {
   }
   syncModeSelectorVisibility();
 
+  if (view === 'inicio') {
+    renderInicio();
+    api('/api/dashboard/sectors-custom').then((d) => { syncSectorDropdowns(d?.sectors || []); renderInicio(); }).catch(() => {});
+    loadAgendaView().then(() => { if (state.view === 'inicio') renderInicio(); }).catch(() => {});
+    if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator) refresh({ background: true }).catch(() => {});
+  }
   if (view === 'inbox') {
     renderList();
     renderChat();
@@ -3682,11 +3777,16 @@ function showView(view, opts = {}) {
   }
   if (view === 'automations') {
     renderAdminData();
-    loadCadence().catch(() => {});
-    loadReputation().catch(() => {});
-    loadAccessAndStageAutomations().catch(() => {});
-    loadMissedCall().catch(() => {});
-    loadCannedResponses().catch(() => {});
+    Promise.allSettled([
+      loadCadence(),
+      loadReputation(),
+      loadAccessAndStageAutomations(),
+      loadMissedCall(),
+      loadCannedResponses(),
+    ]).then(() => updateAutomationsKpis());
+    if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator) {
+      refresh({ background: true }).then(() => updateAutomationsKpis()).catch(() => {});
+    }
   }
   if (view === 'prospecting') {
     renderAdminData();
@@ -3741,6 +3841,7 @@ function setupCommandPalette() {
   if (!modal || !input || !list) return;
 
   const commands = [
+    { title: 'Atendimento: Início (CRM)', sub: 'Indicadores, funil interativo, gráficos e prioridades do CRM', role: 'operator', action: () => showView('inicio') },
     { title: 'Saúde & Operação', sub: 'Visão geral, liveness e readiness', action: () => showView('overview') },
     { title: 'Monitoramento & Custos', sub: 'Telemetria, latência e circuit breakers', action: () => showView('metrics') },
     { title: 'Monitor VPS (Somente Leitura)', sub: 'CPU, RAM, Swap/ZRAM, Docker e processos em tempo real', action: () => showView('vps') },
@@ -3886,7 +3987,9 @@ function setupCommandPalette() {
 }
 
 function openAdminSection(accId) {
-  showView('admin');
+  const target = document.getElementById(accId);
+  const ownerView = target?.closest('.view')?.id?.replace(/-view$/, '') || 'admin';
+  showView(ownerView);
   setTimeout(() => {
     const el = document.getElementById(accId);
     if (el) {
@@ -4340,7 +4443,6 @@ function startDashboard() {
       }
     }
   });
-  $('#agent-drawer-close')?.addEventListener('click', () => $('#agent-detail-drawer')?.classList.add('hidden'));
 
   // Collapsible Settings Accordion Toolbar
   $('#admin-expand-all')?.addEventListener('click', () => {
@@ -5267,6 +5369,11 @@ async function loadApiIntegrationsPanel() {
     const data = await api('/api/admin/integrations/keys');
     const webhooks = Array.isArray(data?.webhooks) ? data.webhooks : [];
     const keys = Array.isArray(data?.apiKeys) ? data.apiKeys : [];
+    integUiState.webhooks = webhooks;
+    integUiState.apiKeys = keys;
+
+    const whCount = $('#outbound-webhooks-count');
+    if (whCount) whCount.textContent = `${webhooks.length} cadastrado${webhooks.length === 1 ? '' : 's'}`;
 
     const whBody = $('#outbound-webhooks-list');
     if (whBody) {
@@ -5274,45 +5381,54 @@ async function loadApiIntegrationsPanel() {
         ? webhooks.map((w) => {
             const statusLabel = w.lastStatus ? `HTTP ${w.lastStatus}` : (w.lastError || 'aguardando');
             const badgeTone = !w.enabled ? 'warn' : (w.lastStatus >= 200 && w.lastStatus < 300 ? 'ok' : (w.lastError ? 'err' : 'ok'));
+            const evList = (w.events || []).join(' · ') || '—';
             return `<tr>
               <td><strong>${esc(w.name)}</strong></td>
-              <td><code>${esc(w.url)}</code></td>
-              <td>${(w.events || []).map((ev) => `<span class="badge-mini">${esc(ev)}</span>`).join(' ')}</td>
-              <td>${w.lastTriggeredAt ? esc(new Date(w.lastTriggeredAt).toLocaleString('pt-BR')) : '<span class="ops-muted">Nunca</span>'}</td>
+              <td><code class="integ-url-code" title="${esc(w.url)}">${esc(w.url)}</code></td>
+              <td><span class="integ-meta-inline">${esc(evList)}</span></td>
+              <td class="integ-mono">${w.lastTriggeredAt ? esc(new Date(w.lastTriggeredAt).toLocaleString('pt-BR')) : '<span class="ops-muted">Nunca</span>'}</td>
               <td><span class="status-text ${badgeTone}">${esc(w.enabled ? statusLabel : 'pausado')}</span></td>
-              <td class="ops-actions-cell">
-                <button type="button" class="btn-secondary" data-wh-test="${esc(w.id)}">Testar</button>
-                <button type="button" class="btn-secondary" data-wh-toggle="${esc(w.id)}" data-enabled="${w.enabled ? '1' : '0'}">${w.enabled ? 'Pausar' : 'Ativar'}</button>
-                <button type="button" class="btn-danger-ghost" data-wh-del="${esc(w.id)}">Excluir</button>
+              <td class="is-right">
+                <div class="integ-row-actions">
+                  <button type="button" class="btn-handoff integ-row-btn" data-wh-test="${esc(w.id)}">Testar</button>
+                  <button type="button" class="btn-handoff integ-row-btn" data-wh-toggle="${esc(w.id)}" data-enabled="${w.enabled ? '1' : '0'}">${w.enabled ? 'Pausar' : 'Ativar'}</button>
+                  <button type="button" class="btn-handoff integ-row-btn is-danger" data-wh-del="${esc(w.id)}">Excluir</button>
+                </div>
               </td>
             </tr>`;
           }).join('')
         : '<tr><td colspan="6" class="table-empty">Nenhum webhook de saída cadastrado.</td></tr>';
     }
 
+    const keysCount = $('#api-keys-count');
+    const activeKeyCount = keys.filter((k) => !k.revokedAt).length;
+    if (keysCount) keysCount.textContent = `${activeKeyCount} ativa${activeKeyCount === 1 ? '' : 's'} · ${keys.length} total`;
+
     const keysBody = $('#api-keys-list');
     if (keysBody) {
       keysBody.innerHTML = keys.length
         ? keys.map((k) => {
             const revoked = Boolean(k.revokedAt);
+            const scopeList = (k.scopes || []).join(' · ') || '—';
             return `<tr>
               <td><strong>${esc(k.name)}</strong></td>
-              <td><code>${esc(k.prefix)}</code></td>
-              <td>${(k.scopes || []).map((s) => `<span class="badge-mini">${esc(s)}</span>`).join(' ')}</td>
-              <td>${k.lastUsedAt ? esc(new Date(k.lastUsedAt).toLocaleString('pt-BR')) : '<span class="ops-muted">Nunca</span>'}</td>
+              <td><code class="integ-url-code">${esc(k.prefix)}</code></td>
+              <td><span class="integ-meta-inline">${esc(scopeList)}</span></td>
+              <td class="integ-mono">${k.lastUsedAt ? esc(new Date(k.lastUsedAt).toLocaleString('pt-BR')) : '<span class="ops-muted">Nunca</span>'}</td>
               <td><span class="status-text ${revoked ? 'err' : 'ok'}">${revoked ? 'revogada' : 'ativa'}</span></td>
-              <td class="ops-actions-cell">
-                ${revoked ? '<span class="ops-muted">—</span>' : `<button type="button" class="btn-danger-ghost" data-key-revoke="${esc(k.id)}">Revogar</button>`}
+              <td class="is-right">
+                <div class="integ-row-actions">
+                  ${revoked ? '<span class="ops-muted">—</span>' : `<button type="button" class="btn-handoff integ-row-btn is-danger" data-key-revoke="${esc(k.id)}">Revogar</button>`}
+                </div>
               </td>
             </tr>`;
           }).join('')
         : '<tr><td colspan="6" class="table-empty">Nenhuma chave gerada pelo painel.</td></tr>';
     }
+    updateIntegrationsKpis();
   } catch (err) {
     const detail = err?.message || String(err);
     console.warn('[api-integrations]', detail);
-    // Falha de leitura precisa ser visível: sem isso as tabelas mostravam
-    // "nenhum cadastrado" e o admin podia recriar webhooks/chaves já existentes.
     const whBody = $('#outbound-webhooks-list');
     if (whBody) whBody.innerHTML = `<tr><td colspan="6" class="table-empty">Não foi possível carregar os webhooks de saída. ${esc(detail)}</td></tr>`;
     const keysBody = $('#api-keys-list');
@@ -5325,9 +5441,51 @@ async function loadApiIntegrationsPanel() {
   const whForm = $('#outbound-webhook-form');
   const keyForm = $('#api-key-form');
 
-  $('#btn-toggle-webhook-form')?.addEventListener('click', () => whForm?.classList.toggle('hidden'));
+  // Tabs & KPI quick jumps
+  document.querySelectorAll('#integ-tabs [data-integ-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchIntegrationsTab(btn.dataset.integTab));
+  });
+  document.querySelectorAll('#integrations-view [data-integ-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => switchIntegrationsTab(btn.dataset.integJump));
+  });
+
+  // Service status filter
+  document.querySelectorAll('#integ-status-filter [data-st-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      integUiState.statusFilter = btn.dataset.stFilter || 'all';
+      document.querySelectorAll('#integ-status-filter [data-st-filter]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderIntegrationsStatusTable();
+    });
+  });
+
+  // Webhook event ledger filters
+  document.querySelectorAll('#webhook-events-filter [data-ev-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      integUiState.eventFilter = btn.dataset.evFilter || 'all';
+      document.querySelectorAll('#webhook-events-filter [data-ev-filter]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderWebhookEventsTable();
+    });
+  });
+  $('#webhook-events-search')?.addEventListener('input', (e) => {
+    integUiState.eventSearch = e.target.value || '';
+    renderWebhookEventsTable();
+  });
+
+  hydrateIntegrationGuideUrls();
+
+  $('#btn-toggle-webhook-form')?.addEventListener('click', () => {
+    whForm?.classList.toggle('hidden');
+    if (whForm && !whForm.classList.contains('hidden')) $('#wh-name')?.focus();
+  });
   $('#btn-cancel-webhook-form')?.addEventListener('click', () => whForm?.classList.add('hidden'));
-  $('#btn-toggle-apikey-form')?.addEventListener('click', () => keyForm?.classList.toggle('hidden'));
+  $('#btn-toggle-apikey-form')?.addEventListener('click', () => {
+    keyForm?.classList.toggle('hidden');
+    if (keyForm && !keyForm.classList.contains('hidden')) $('#apikey-name')?.focus();
+  });
   $('#btn-cancel-apikey-form')?.addEventListener('click', () => keyForm?.classList.add('hidden'));
 
   whForm?.addEventListener('submit', async (e) => {
@@ -5335,6 +5493,10 @@ async function loadApiIntegrationsPanel() {
     const name = $('#wh-name')?.value.trim() || '';
     const url = $('#wh-url')?.value.trim() || '';
     const events = [...whForm.querySelectorAll('input[name="wh-event"]:checked')].map((el) => el.value);
+    if (!events.length) {
+      showToast({ title: 'Selecione ao menos um evento', message: 'Escolha quais eventos devem disparar este webhook.', type: 'error' });
+      return;
+    }
     try {
       const res = await api('/api/admin/integrations/webhooks', {
         method: 'POST',
@@ -5345,9 +5507,10 @@ async function loadApiIntegrationsPanel() {
       const banner = $('#wh-secret-banner');
       if (banner && res?.secret) {
         banner.className = 'ping-banner';
-        banner.innerHTML = `Webhook criado! Segredo HMAC (<code>x-lia-signature</code>): <code id="wh-once-secret">${esc(res.secret)}</code> <button type="button" class="btn-secondary" id="btn-copy-wh-secret">Copiar</button>`;
+        banner.innerHTML = `Webhook criado! Segredo HMAC (<code>x-lia-signature</code>): <code id="wh-once-secret">${esc(res.secret)}</code> <button type="button" class="btn-handoff integ-row-btn" id="btn-copy-wh-secret">Copiar</button>`;
         $('#btn-copy-wh-secret')?.addEventListener('click', (ev) => copyTextWithFeedback(res.secret, ev.currentTarget));
       }
+      showToast({ title: 'Webhook criado', message: `Destino ${name} cadastrado com assinatura HMAC.`, type: 'success' });
       await loadApiIntegrationsPanel();
     } catch (err) {
       opsFeedback('integrations-feedback', err?.message || 'Erro ao criar webhook.', 'error');
@@ -5358,6 +5521,10 @@ async function loadApiIntegrationsPanel() {
     e.preventDefault();
     const name = $('#apikey-name')?.value.trim() || '';
     const scopes = [...keyForm.querySelectorAll('input[name="apikey-scope"]:checked')].map((el) => el.value);
+    if (!scopes.length) {
+      showToast({ title: 'Selecione ao menos uma permissão', message: 'Defina os escopos de acesso da chave.', type: 'error' });
+      return;
+    }
     try {
       const res = await api('/api/admin/integrations/keys', {
         method: 'POST',
@@ -5368,9 +5535,10 @@ async function loadApiIntegrationsPanel() {
       const banner = $('#apikey-created-banner');
       if (banner && res?.plainKey) {
         banner.className = 'ping-banner';
-        banner.innerHTML = `Chave gerada (copie agora, não será exibida novamente): <code>${esc(res.plainKey)}</code> <button type="button" class="btn-secondary" id="btn-copy-new-apikey">Copiar</button>`;
+        banner.innerHTML = `Chave gerada (copie agora, não será exibida novamente): <code>${esc(res.plainKey)}</code> <button type="button" class="btn-handoff integ-row-btn" id="btn-copy-new-apikey">Copiar</button>`;
         $('#btn-copy-new-apikey')?.addEventListener('click', (ev) => copyTextWithFeedback(res.plainKey, ev.currentTarget));
       }
+      showToast({ title: 'Chave de API gerada', message: `Chave "${name}" pronta para uso.`, type: 'success' });
       await loadApiIntegrationsPanel();
     } catch (err) {
       opsFeedback('integrations-feedback', err?.message || 'Erro ao gerar chave.', 'error');
@@ -5384,7 +5552,7 @@ async function loadApiIntegrationsPanel() {
       testBtn.disabled = true;
       try {
         const res = await api(`/api/admin/integrations/webhooks/${encodeURIComponent(id)}/test`, { method: 'POST' });
-        showToast({ title: 'Teste de Webhook', message: res?.ok ? `Entregue (HTTP ${res.status})` : `Falhou (${res?.error || res?.status})`, type: res?.ok ? 'info' : 'error' });
+        showToast({ title: 'Teste de Webhook', message: res?.ok ? `Entregue (HTTP ${res.status})` : `Falhou (${res?.error || res?.status})`, type: res?.ok ? 'success' : 'error' });
         await loadApiIntegrationsPanel();
       } catch (err) {
         showToast({ title: 'Teste de Webhook', message: err?.message || 'Falha ao testar', type: 'error' });
@@ -5401,14 +5569,16 @@ async function loadApiIntegrationsPanel() {
         method: 'PATCH',
         body: JSON.stringify({ enabled: !currentlyEnabled })
       });
+      showToast({ title: currentlyEnabled ? 'Webhook pausado' : 'Webhook ativado', message: 'Status atualizado.', type: 'info' });
       await loadApiIntegrationsPanel();
       return;
     }
     const delBtn = e.target.closest('[data-wh-del]');
     if (delBtn) {
-      if (!window.confirm('Excluir este webhook de saída?')) return;
+      if (!armInlineConfirm(delBtn, 'Confirmar?')) return;
       const id = delBtn.getAttribute('data-wh-del');
       await api(`/api/admin/integrations/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      showToast({ title: 'Webhook excluído', message: 'Integração de saída removida.', type: 'info' });
       await loadApiIntegrationsPanel();
     }
   });
@@ -5416,9 +5586,10 @@ async function loadApiIntegrationsPanel() {
   $('#api-keys-list')?.addEventListener('click', async (e) => {
     const revokeBtn = e.target.closest('[data-key-revoke]');
     if (!revokeBtn) return;
-    if (!window.confirm('Revogar esta chave de API? Integrações usando ela deixarão de funcionar imediatamente.')) return;
+    if (!armInlineConfirm(revokeBtn, 'Confirmar?')) return;
     const id = revokeBtn.getAttribute('data-key-revoke');
     await api(`/api/admin/integrations/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    showToast({ title: 'Chave revogada', message: 'Acesso bloqueado imediatamente.', type: 'info' });
     await loadApiIntegrationsPanel();
   });
 
@@ -6077,7 +6248,10 @@ async function loadApiIntegrationsPanel() {
     await loadGoogleOAuthStatus();
   });
   $('#integrations-api-save')?.addEventListener('click', (ev) => {
+    ev.preventDefault();
     ev.stopPropagation();
+    const panel = $('#integrations-api-panel');
+    if (panel && !panel.open) panel.open = true;
     void saveApiSettingsFromContainer('#integrations-api-grid', '#integrations-api-feedback');
   });
 
@@ -6123,11 +6297,6 @@ async function loadApiIntegrationsPanel() {
   };
 
   $('#overview-providers-toggle')?.addEventListener('click', () => {
-    showView('ai-hub');
-  });
-
-
-  $('#admin-go-ai-hub')?.addEventListener('click', () => {
     showView('ai-hub');
   });
 
@@ -6185,23 +6354,33 @@ async function loadApiIntegrationsPanel() {
   let baileysPollTimer = null;
 
   function renderBaileysState(data = {}) {
+    integUiState.baileys = data;
     const status = data.status || 'disconnected';
     const badge = $('#baileys-status-badge');
     if (badge) {
       const labelMap = {
-        connected: '🟢 Conectado',
-        qr_ready: '🟡 Aguardando leitura do QR Code',
-        connecting: '🟡 Conectando ao WhatsApp…',
-        logged_out: '🔴 Desconectado (Sessão encerrada)',
-        error: '🔴 Erro de conexão',
-        disconnected: '⚪ Desconectado'
+        connected: 'Conectado',
+        qr_ready: 'Aguardando leitura do QR Code',
+        connecting: 'Conectando ao WhatsApp…',
+        logged_out: 'Sessão encerrada',
+        error: 'Erro de conexão',
+        disconnected: 'Desconectado'
+      };
+      const toneMap = {
+        connected: 'ok',
+        qr_ready: 'warn',
+        connecting: 'warn',
+        logged_out: 'err',
+        error: 'err',
+        disconnected: 'muted'
       };
       badge.textContent = labelMap[status] || status;
+      badge.className = `integ-status-label is-${toneMap[status] || 'muted'}`;
     }
     if ($('#baileys-active-engine')) {
       $('#baileys-active-engine').textContent = data.activeEngine === 'baileys'
-        ? 'Baileys Nativo (WebSocket direto na Lia)'
-        : 'Evolution API (Container externo)';
+        ? 'Baileys Nativo (WebSocket)'
+        : 'Evolution API (Externo)';
     }
     if ($('#baileys-engine-select') && data.activeEngine) {
       $('#baileys-engine-select').value = data.activeEngine;
@@ -6228,15 +6407,21 @@ async function loadApiIntegrationsPanel() {
     const qrBox = $('#baileys-qr-container');
     if (qrBox) {
       if (status === 'connected') {
-        qrBox.innerHTML = `<div style="padding:18px;color:#10b981;font-weight:600">✅ WhatsApp conectado via Baileys Nativo!<br><span class="muted" style="font-size:12px;font-weight:400">+${runtimeEscape(data.phone || '')} · Eventos em tempo real ativos</span></div>`;
+        qrBox.innerHTML = `<div class="integ-qr-connected">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <strong>WhatsApp conectado via Baileys Nativo</strong>
+          <span>+${runtimeEscape(data.phone || '')} · Eventos em tempo real ativos</span>
+        </div>`;
       } else if (status === 'qr_ready' && data.qrDataUrl) {
-        qrBox.innerHTML = `<img src="${runtimeEscape(data.qrDataUrl)}" alt="QR Code WhatsApp Baileys" style="width:230px;height:230px;border-radius:10px;background:#fff;padding:8px" />`;
+        qrBox.innerHTML = `<img src="${runtimeEscape(data.qrDataUrl)}" alt="QR Code WhatsApp Baileys" class="integ-qr-img" />`;
       } else if (status === 'connecting') {
         qrBox.innerHTML = `<p class="muted">Negociando WebSocket com o WhatsApp… O QR Code aparecerá em instantes.</p>`;
       } else {
-        qrBox.innerHTML = `<p class="muted" style="max-width:260px">Clique em <strong>Conectar / Gerar QR Code</strong> para iniciar uma sessão Baileys diretamente na Lia.</p>`;
+        qrBox.innerHTML = `<p class="muted">Clique em <strong>Conectar / QR Code</strong> para iniciar uma sessão Baileys diretamente na Lia.</p>`;
       }
     }
+
+    updateIntegrationsKpis();
 
     if (state.view === 'integrations' && !baileysPollTimer) {
       baileysPollTimer = setInterval(() => {
@@ -6267,7 +6452,7 @@ async function loadApiIntegrationsPanel() {
         body: JSON.stringify({ engine })
       });
       renderBaileysState(res);
-      setRuntimeFeedback('#baileys-feedback', `Motor WhatsApp alterado para: ${engine === 'baileys' ? 'Baileys Nativo' : 'Evolution API'}.`);
+      showToast({ title: 'Motor atualizado', message: `Motor WhatsApp alterado para ${engine === 'baileys' ? 'Baileys Nativo' : 'Evolution API'}.`, type: 'success' });
     } catch (err) {
       setRuntimeFeedback('#baileys-feedback', `Erro ao alternar motor: ${err.message}`, true);
     }
@@ -6283,15 +6468,15 @@ async function loadApiIntegrationsPanel() {
     }
   });
 
-  $('#baileys-disconnect-btn')?.addEventListener('click', async () => {
-    if (!window.confirm('Desconectar a sessão do Baileys Nativo?')) return;
+  $('#baileys-disconnect-btn')?.addEventListener('click', async (e) => {
+    if (!armInlineConfirm(e.currentTarget, 'Confirmar?')) return;
     try {
       const res = await api('/api/dashboard/whatsapp/baileys/disconnect', {
         method: 'POST',
         body: JSON.stringify({ logout: true })
       });
       renderBaileysState(res);
-      setRuntimeFeedback('#baileys-feedback', 'Sessão Baileys desconectada com sucesso.');
+      showToast({ title: 'Sessão encerrada', message: 'Baileys Nativo desconectado com sucesso.', type: 'info' });
     } catch (err) {
       setRuntimeFeedback('#baileys-feedback', `Erro ao desconectar: ${err.message}`, true);
     }
@@ -6300,7 +6485,7 @@ async function loadApiIntegrationsPanel() {
   $('#baileys-pair-btn')?.addEventListener('click', async () => {
     const phone = $('#baileys-pair-phone')?.value?.trim();
     if (!phone) {
-      setRuntimeFeedback('#baileys-feedback', 'Informe o número com DDI + DDD (ex: 5588999999999).', true);
+      showToast({ title: 'Número obrigatório', message: 'Informe o número com DDI + DDD (ex: 5588999999999).', type: 'error' });
       return;
     }
     try {
@@ -6309,7 +6494,7 @@ async function loadApiIntegrationsPanel() {
         body: JSON.stringify({ phone })
       });
       renderBaileysState(res);
-      setRuntimeFeedback('#baileys-feedback', `Código gerado: ${res.pairingCode}. Digite no seu WhatsApp em Aparelhos Conectados → Conectar com número de telefone.`);
+      showToast({ title: 'Código gerado', message: `Digite ${res.pairingCode} em Aparelhos Conectados no WhatsApp.`, type: 'success' });
     } catch (err) {
       setRuntimeFeedback('#baileys-feedback', `Erro ao gerar código: ${err.message}`, true);
     }
@@ -6345,18 +6530,104 @@ function playHandoffChime() {
 }
 
 function syncSectorDropdowns(sectors = []) {
-  const filterEls = [$('#crm-sector-filter'), $('#contacts-sector-filter')].filter(Boolean);
+  state.customSectors = Array.isArray(sectors) ? sectors : [];
+  const filterEls = [$('#crm-sector-filter'), $('#contacts-sector-filter'), $('#inicio-sector-filter')].filter(Boolean);
   const modalEl = $('#crm-sector');
   filterEls.forEach((filterEl) => {
     const cur = filterEl.value;
-    filterEl.innerHTML = '<option value="">Todos os setores</option>' + sectors.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+    filterEl.innerHTML = '<option value="">Todos os setores</option>' + state.customSectors.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
     filterEl.value = cur;
   });
   if (modalEl) {
     const cur = modalEl.value;
-    modalEl.innerHTML = '<option value="">Sem setor</option>' + sectors.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+    modalEl.innerHTML = '<option value="">Sem setor</option>' + state.customSectors.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
     modalEl.value = cur;
   }
+}
+
+const funnelUiState = {
+  filter: 'all',
+  sort: 'recent',
+  viewMode: 'board',
+  draggingPhone: null,
+};
+
+const FUNNEL_STAGE_COLORS = {
+  novo: '#64748b',
+  em_atendimento: '#3b82f6',
+  agendado: '#8b5cf6',
+  transferido: '#f97316',
+  fechado: '#22c55e',
+};
+
+async function moveLeadToStage(phone, stage) {
+  if (!phone || !stage) return;
+  const target = (state.sessions || []).find((s) => s.phone === phone);
+  const prevStage = target?.funnelStage || 'novo';
+  if (prevStage === stage) return;
+  if (target) target.funnelStage = stage;
+  renderFunnel();
+  try {
+    await api('/api/dashboard/funnel-stage', { method: 'POST', body: JSON.stringify({ phone, stage }) });
+    const stLabel = FUNNEL_STAGES.find((s) => s.id === stage)?.label || stage;
+    const nameLabel = target?.displayName || target?.clientName || target?.phoneFormatted || phone;
+    showToast({ title: 'Etapa atualizada', message: `${nameLabel} movido para ${stLabel}.`, type: 'success' });
+    renderContacts();
+    try { if (typeof renderInicio === 'function') renderInicio(); } catch {}
+  } catch (err) {
+    if (target) target.funnelStage = prevStage;
+    renderFunnel();
+    showToast({ title: 'Erro ao mover lead', message: err?.message || 'Não foi possível atualizar a etapa.', type: 'error' });
+  }
+}
+
+function renderFunnelSummary(leads) {
+  const strip = $('#funnel-summary-strip');
+  if (!strip) return;
+  const totalLeads = leads.length;
+  const closedLeads = leads.filter((s) => (s.funnelStage || 'novo') === 'fechado');
+  const openLeads = leads.filter((s) => (s.funnelStage || 'novo') !== 'fechado');
+  const openVal = openLeads.reduce((acc, s) => acc + Number(s.dealValue || 0), 0);
+  const closedVal = closedLeads.reduce((acc, s) => acc + Number(s.dealValue || 0), 0);
+  const totalVal = openVal + closedVal;
+  const convRate = totalLeads > 0 ? Math.round((closedLeads.length / totalLeads) * 100) : 0;
+  const valuedCount = leads.filter((s) => Number(s.dealValue || 0) > 0).length;
+  const avgTicket = valuedCount > 0 ? totalVal / valuedCount : 0;
+
+  const segmentsHtml = totalLeads > 0
+    ? FUNNEL_STAGES.map((st) => {
+        const count = leads.filter((s) => (s.funnelStage || 'novo') === st.id).length;
+        if (!count) return '';
+        const pct = (count / totalLeads) * 100;
+        return `<span class="funnel-bar-seg" style="width:${pct.toFixed(2)}%;background:${FUNNEL_STAGE_COLORS[st.id] || '#64748b'};" title="${esc(st.label)}: ${count} (${Math.round(pct)}%)"></span>`;
+      }).join('')
+    : '<span class="funnel-bar-empty"></span>';
+
+  strip.innerHTML = `
+    <div class="funnel-kpi-row">
+      <div class="funnel-kpi-item">
+        <span class="funnel-kpi-label">Leads no Funil</span>
+        <strong class="funnel-kpi-value">${totalLeads}</strong>
+        <span class="funnel-kpi-sub">${openLeads.length} em andamento</span>
+      </div>
+      <div class="funnel-kpi-item">
+        <span class="funnel-kpi-label">Pipeline Ativo</span>
+        <strong class="funnel-kpi-value">${esc(formatBRL(openVal))}</strong>
+        <span class="funnel-kpi-sub">${valuedCount} ${valuedCount === 1 ? 'oportunidade valorada' : 'oportunidades valoradas'}</span>
+      </div>
+      <div class="funnel-kpi-item">
+        <span class="funnel-kpi-label">Fechados</span>
+        <strong class="funnel-kpi-value is-accent">${esc(formatBRL(closedVal))}</strong>
+        <span class="funnel-kpi-sub">${closedLeads.length} ${closedLeads.length === 1 ? 'negócio ganho' : 'negócios ganhos'}</span>
+      </div>
+      <div class="funnel-kpi-item">
+        <span class="funnel-kpi-label">Conversão</span>
+        <strong class="funnel-kpi-value">${convRate}%</strong>
+        <span class="funnel-kpi-sub">${avgTicket > 0 ? `Ticket médio ${esc(formatBRL(avgTicket))}` : 'Sem valores definidos'}</span>
+      </div>
+    </div>
+    <div class="funnel-progress-bar" aria-hidden="true">${segmentsHtml}</div>
+  `;
 }
 
 function renderFunnel() {
@@ -6365,6 +6636,8 @@ function renderFunnel() {
   const instDigits = String(state.activeInstancePhone || '').replace(/\D/g, '');
   const query = String($('#crm-search')?.value || '').trim().toLowerCase();
   const secFilter = String($('#crm-sector-filter')?.value || '').trim();
+  const quickFilter = funnelUiState.filter || 'all';
+  const sortMode = funnelUiState.sort || 'recent';
 
   const leads = (state.sessions || []).filter((s) => {
     if (s.origin === 'simulation' || s.isInternal || s.archived || s.notALead) return false;
@@ -6374,63 +6647,228 @@ function renderFunnel() {
     const digits = rawP.replace(/\D/g, '');
     if (instDigits && digits && digits === instDigits) return false;
     if (secFilter && (s.sectorId || '') !== secFilter) return false;
+    if (quickFilter === 'valued' && !(Number(s.dealValue || 0) > 0)) return false;
+    if (quickFilter === 'human' && !s.human) return false;
+    if (quickFilter === 'bot' && s.human) return false;
     if (query) {
-      const hay = [s.displayName, s.name, s.phoneFormatted, s.phone, ...(s.tags || [])].join(' ').toLowerCase();
+      const hay = [s.displayName, s.clientName, s.name, s.phoneFormatted, s.phone, s.preview, s.sectorId, ...(s.tags || [])].join(' ').toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
+  });
+
+  const sortedLeads = [...leads].sort((a, b) => {
+    if (sortMode === 'value_desc') {
+      return Number(b.dealValue || 0) - Number(a.dealValue || 0);
+    }
+    if (sortMode === 'name_asc') {
+      const na = String(a.displayName || a.clientName || a.name || a.phone || '');
+      const nb = String(b.displayName || b.clientName || b.name || b.phone || '');
+      return na.localeCompare(nb, 'pt-BR');
+    }
+    return (Number(b.lastMessageAt || 0) - Number(a.lastMessageAt || 0));
   });
 
   const counter = $('#funnel-count');
   if (counter) counter.textContent = leads.length;
   const totalVal = leads.reduce((acc, s) => acc + Number(s.dealValue || 0), 0);
   const totalEl = $('#crm-total-value');
-  if (totalEl) totalEl.textContent = `Pipeline: ${formatBRL(totalVal)}`;
+  if (totalEl) {
+    const lbl = `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'}`;
+    totalEl.textContent = `${lbl} · ${formatBRL(totalVal)}`;
+  }
+
+  renderFunnelSummary(leads);
 
   const handoffTotal = (state.sessions || []).filter(s => s.human).length;
   if (lastHandoffAlertCount >= 0 && handoffTotal > lastHandoffAlertCount) playHandoffChime();
   lastHandoffAlertCount = handoffTotal;
 
-  board.innerHTML = FUNNEL_STAGES.map((col) => {
-    const items = leads.filter((s) => (s.funnelStage || 'novo') === col.id);
-    const colSum = items.reduce((acc, s) => acc + Number(s.dealValue || 0), 0);
-    const cardsHtml = items.length ? items.map((item) => {
-      const dName = esc(item.displayName || item.name || item.phoneFormatted || 'Contato');
-      const preview = esc(item.preview || '');
-      const valBadge = Number(item.dealValue || 0) > 0 ? `<span class="pill mini mint">${formatBRL(item.dealValue)}</span>` : '';
-      const secBadge = item.sectorId ? `<span class="pill mini">${esc(item.sectorId)}</span>` : '';
-      const tagsHtml = (item.tags || []).slice(0, 3).map(t => `<span class="pill mini amber">${esc(t)}</span>`).join(' ');
-      const opts = FUNNEL_STAGES.map((st) => `<option value="${st.id}"${st.id === col.id ? ' selected' : ''}>${st.label}</option>`).join('');
-      return `<div class="kanban-card">
-        <div class="kanban-card-title" style="display:flex;justify-content:space-between;gap:6px;align-items:center;"><span>${dName}</span>${valBadge}</div>
-        <div class="kanban-card-preview">${preview}</div>
-        ${(secBadge || tagsHtml) ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">${secBadge}${tagsHtml}</div>` : ''}
-        <div class="kanban-card-actions">
-          <select class="kanban-stage-select" data-funnel-phone="${esc(item.phone)}">${opts}</select>
-          <button class="btn-handoff" style="padding:4px 8px;font-size:11px;" data-crm-edit="${esc(item.phone)}">Ficha</button>
-          <button class="btn-handoff primary" style="padding:4px 8px;font-size:11px;" data-open-chat="${esc(item.phone)}">Chat</button>
-        </div>
+  // Table list mode
+  if (funnelUiState.viewMode === 'table') {
+    board.classList.add('is-table-mode');
+    if (!sortedLeads.length) {
+      board.innerHTML = `<div class="panel sectors-empty-state">
+        <strong>Nenhum lead encontrado no funil</strong>
+        <p>Cadastre um novo lead ou ajuste os filtros para visualizar suas oportunidades.</p>
+        <button type="button" class="btn-handoff primary" id="funnel-empty-new-btn">Novo Lead</button>
       </div>`;
-    }).join('') : '<div class="ops-muted" style="font-size:12px;">Sem contatos</div>';
+      $('#funnel-empty-new-btn')?.addEventListener('click', () => openCrmModal(null, { tab: 'dados' }));
+      return;
+    }
 
-    return `<div class="kanban-col">
-      <div class="kanban-col-head"><span>${col.label}</span><span class="pill mini">${items.length}${colSum > 0 ? ' · ' + formatBRL(colSum) : ''}</span></div>
-      <div class="kanban-cards">${cardsHtml}</div>
+    board.innerHTML = `<div class="panel funnel-table-wrap">
+      <table class="funnel-table">
+        <thead>
+          <tr>
+            <th>Lead</th>
+            <th>Etapa</th>
+            <th>Setor</th>
+            <th>Atendimento</th>
+            <th class="is-right">Valor</th>
+            <th>Atividade</th>
+            <th class="is-right">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${sortedLeads.map((item) => {
+            const dName = item.displayName || item.clientName || item.name || item.phoneFormatted || 'Contato';
+            const fPhone = item.phoneFormatted || item.phone || '';
+            const curStage = item.funnelStage || 'novo';
+            const dealVal = Number(item.dealValue || 0);
+            const opts = FUNNEL_STAGES.map((st) => `<option value="${st.id}"${st.id === curStage ? ' selected' : ''}>${st.label}</option>`).join('');
+            return `<tr data-funnel-row="${esc(item.phone)}">
+              <td>
+                <div class="funnel-table-lead">
+                  ${avatarHtml(item.phone, dName)}
+                  <div class="funnel-table-lead-copy">
+                    <strong>${esc(dName)}</strong>
+                    <span>${esc(fPhone)}</span>
+                  </div>
+                </div>
+              </td>
+              <td><select class="kanban-stage-select funnel-inline-stage" data-funnel-phone="${esc(item.phone)}" aria-label="Etapa de ${esc(dName)}">${opts}</select></td>
+              <td><span class="funnel-table-muted">${esc(item.sectorId || 'Geral')}</span></td>
+              <td><span class="sec-card-mode ${item.human ? 'is-human' : 'is-bot'}">${item.human ? 'Humano' : 'Lia IA'}</span></td>
+              <td class="is-right"><strong class="funnel-table-value${dealVal > 0 ? '' : ' is-empty'}">${dealVal > 0 ? esc(formatBRL(dealVal)) : '—'}</strong></td>
+              <td><span class="funnel-table-muted">${esc(item.time || 'agora')}</span></td>
+              <td class="is-right">
+                <div class="funnel-table-actions">
+                  <button type="button" class="btn-handoff btn-sm" data-crm-edit="${esc(item.phone)}">Ficha</button>
+                  <button type="button" class="btn-handoff btn-sm" data-open-chat="${esc(item.phone)}">Chat</button>
+                </div>
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
     </div>`;
-  }).join('');
+  } else {
+    board.classList.remove('is-table-mode');
+    board.innerHTML = FUNNEL_STAGES.map((col) => {
+      const items = sortedLeads.filter((s) => (s.funnelStage || 'novo') === col.id);
+      const colSum = items.reduce((acc, s) => acc + Number(s.dealValue || 0), 0);
+      const colAccent = FUNNEL_STAGE_COLORS[col.id] || '#64748b';
+      const cardsHtml = items.length ? items.map((item) => {
+        const dName = item.displayName || item.clientName || item.name || item.phoneFormatted || 'Contato';
+        const fPhone = item.phoneFormatted || item.phone || '';
+        const preview = item.preview || '';
+        const dealVal = Number(item.dealValue || 0);
+        const tags = (item.tags || []).slice(0, 3);
+        const metaItems = [
+          `<span class="kanban-meta-mono">${esc(fPhone)}</span>`,
+          item.sectorId ? `<span>${esc(item.sectorId)}</span>` : '',
+          item.time ? `<span>${esc(item.time)}</span>` : '',
+        ].filter(Boolean);
+        const opts = FUNNEL_STAGES.map((st) => `<option value="${st.id}"${st.id === col.id ? ' selected' : ''}>${st.label}</option>`).join('');
+        return `<article class="kanban-card" draggable="true" data-kanban-phone="${esc(item.phone)}" data-kanban-stage="${esc(col.id)}">
+          <div class="kanban-card-top">
+            <div class="kanban-card-identity">
+              ${avatarHtml(item.phone, dName)}
+              <strong class="kanban-card-name" title="${esc(dName)}">${esc(dName)}</strong>
+            </div>
+            <span class="kanban-mode-dot ${item.human ? 'is-human' : 'is-bot'}" title="${item.human ? 'Atendimento Humano' : 'Lia IA (Automático)'}" aria-label="${item.human ? 'Atendimento Humano' : 'Lia IA'}"></span>
+          </div>
+          <div class="kanban-card-meta">${metaItems.join('<span class="kanban-meta-sep" aria-hidden="true">·</span>')}</div>
+          ${preview ? `<div class="kanban-card-preview">${esc(preview)}</div>` : ''}
+          ${(dealVal > 0 || tags.length) ? `<div class="kanban-card-signals">
+            ${dealVal > 0 ? `<strong class="kanban-card-value">${esc(formatBRL(dealVal))}</strong>` : ''}
+            ${tags.length ? `<span class="kanban-card-tags">${tags.map((t) => `#${esc(t)}`).join(' · ')}</span>` : ''}
+          </div>` : ''}
+          <div class="kanban-card-actions">
+            <select class="kanban-stage-select" data-funnel-phone="${esc(item.phone)}" aria-label="Mover ${esc(dName)} de etapa">${opts}</select>
+            <button type="button" class="btn-handoff btn-sm kanban-card-btn" data-crm-edit="${esc(item.phone)}">Ficha</button>
+            <button type="button" class="btn-handoff btn-sm kanban-card-btn is-chat" data-open-chat="${esc(item.phone)}">Chat</button>
+          </div>
+        </article>`;
+      }).join('') : `<div class="kanban-col-empty"><span>Arraste um lead para cá</span></div>`;
+
+      return `<section class="kanban-col" data-kanban-col="${esc(col.id)}">
+        <div class="kanban-col-bar" style="background:${colAccent};" aria-hidden="true"></div>
+        <div class="kanban-col-head">
+          <div class="kanban-col-title-group">
+            <span class="kanban-col-title">${col.label}</span>
+            <span class="kanban-col-count">${items.length}</span>
+          </div>
+          <div class="kanban-col-head-right">
+            ${colSum > 0 ? `<span class="kanban-col-sum">${esc(formatBRL(colSum))}</span>` : ''}
+            <button type="button" class="kanban-col-add" data-col-add="${esc(col.id)}" title="Adicionar lead em ${col.label}" aria-label="Adicionar lead em ${col.label}">+</button>
+          </div>
+        </div>
+        <div class="kanban-cards" data-kanban-dropzone="${esc(col.id)}">${cardsHtml}</div>
+      </section>`;
+    }).join('');
+
+    // Drag-and-drop handlers
+    board.querySelectorAll('.kanban-card[draggable="true"]').forEach((card) => {
+      const phone = card.getAttribute('data-kanban-phone');
+      const item = sortedLeads.find((s) => s.phone === phone);
+
+      card.addEventListener('dragstart', (e) => {
+        funnelUiState.draggingPhone = phone;
+        card.classList.add('is-dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', phone || '');
+        }
+      });
+
+      card.addEventListener('dragend', () => {
+        funnelUiState.draggingPhone = null;
+        card.classList.remove('is-dragging');
+        board.querySelectorAll('.kanban-col.is-drop-target').forEach((c) => c.classList.remove('is-drop-target'));
+      });
+
+      card.addEventListener('dblclick', (e) => {
+        if (e.target.closest('button, select')) return;
+        if (phone) openCrmModal(phone, { tab: 'dados' });
+      });
+
+      card.addEventListener('contextmenu', (e) => {
+        if (!item) return;
+        e.preventDefault();
+        openContactContextMenu(item, e.clientX, e.clientY);
+      });
+    });
+
+    board.querySelectorAll('.kanban-col[data-kanban-col]').forEach((colEl) => {
+      const targetStage = colEl.getAttribute('data-kanban-col');
+      colEl.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        colEl.classList.add('is-drop-target');
+      });
+      colEl.addEventListener('dragleave', (e) => {
+        if (!colEl.contains(e.relatedTarget)) {
+          colEl.classList.remove('is-drop-target');
+        }
+      });
+      colEl.addEventListener('drop', (e) => {
+        e.preventDefault();
+        colEl.classList.remove('is-drop-target');
+        const phone = e.dataTransfer?.getData('text/plain') || funnelUiState.draggingPhone;
+        funnelUiState.draggingPhone = null;
+        if (phone && targetStage) {
+          moveLeadToStage(phone, targetStage);
+        }
+      });
+    });
+
+    board.querySelectorAll('[data-col-add]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openCrmModal(null, { tab: 'dados', initialStage: btn.getAttribute('data-col-add') || 'novo' });
+      });
+    });
+  }
 
   board.querySelectorAll('[data-funnel-phone]').forEach((sel) => {
-    sel.onchange = async () => {
+    sel.onchange = () => {
       const phone = sel.getAttribute('data-funnel-phone');
-      const stage = sel.value;
-      await api('/api/dashboard/funnel-stage', { method: 'POST', body: JSON.stringify({ phone, stage }) });
-      const target = state.sessions.find((s) => s.phone === phone);
-      if (target) target.funnelStage = stage;
-      renderFunnel();
+      moveLeadToStage(phone, sel.value);
     };
   });
   board.querySelectorAll('[data-crm-edit]').forEach((btn) => {
-    btn.onclick = () => openCrmModal(btn.getAttribute('data-crm-edit'));
+    btn.onclick = () => openCrmModal(btn.getAttribute('data-crm-edit'), { tab: 'dados' });
   });
   board.querySelectorAll('[data-open-chat]').forEach((btn) => {
     btn.onclick = () => {
@@ -6439,6 +6877,30 @@ function renderFunnel() {
     };
   });
 }
+
+$('#funnel-new-lead-btn')?.addEventListener('click', () => openCrmModal(null, { tab: 'dados' }));
+$('#funnel-filter-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.funnel-filter-btn');
+  if (!btn) return;
+  funnelUiState.filter = btn.dataset.funnelFilter || 'all';
+  document.querySelectorAll('#funnel-filter-tabs .funnel-filter-btn').forEach((b) => {
+    b.classList.toggle('active', b === btn);
+  });
+  renderFunnel();
+});
+$('#funnel-sort-select')?.addEventListener('change', (e) => {
+  funnelUiState.sort = e.currentTarget.value || 'recent';
+  renderFunnel();
+});
+$('#funnel-view-mode')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.funnel-filter-btn');
+  if (!btn) return;
+  funnelUiState.viewMode = btn.dataset.funnelView || 'board';
+  document.querySelectorAll('#funnel-view-mode .funnel-filter-btn').forEach((b) => {
+    b.classList.toggle('active', b === btn);
+  });
+  renderFunnel();
+});
 
 async function loadKnowledgeBasesList(force = false) {
   if (!force && Array.isArray(state.knowledgeBases) && state.knowledgeBases.length) return state.knowledgeBases;
@@ -6472,26 +6934,165 @@ function renderCrmKbList(selectedIds = []) {
   });
 }
 
-async function openCrmModal(phone) {
+const crmUiState = {
+  activeTab: 'dados',
+  tags: [],
+  deleteArmed: false,
+  quickFilter: 'all',
+  fichaDeleteArmedPhone: null,
+};
+
+const CRM_CONTACT_PRESETS = {
+  lead: {
+    funnelStage: 'novo',
+    notALead: false,
+    supportModeEnabled: false,
+    tags: ['lead'],
+    aiContext: 'Qualifique a necessidade do cliente e conduza para proposta ou agendamento.',
+  },
+  cliente: {
+    funnelStage: 'fechado',
+    notALead: false,
+    supportModeEnabled: false,
+    tags: ['cliente'],
+    aiContext: 'Cliente ativo — priorize respostas rápidas e acompanhamento consultivo.',
+  },
+  suporte: {
+    funnelStage: 'em_atendimento',
+    notALead: false,
+    supportModeEnabled: true,
+    tags: ['suporte'],
+    aiContext: 'Consulte a base de suporte vinculada para orientar o cliente com precisão passo a passo.',
+  },
+  interno: {
+    funnelStage: 'novo',
+    notALead: true,
+    supportModeEnabled: false,
+    tags: ['interno'],
+    aiContext: 'Contato interno ou parceiro — não aplicar fluxo comercial nem follow-ups automáticos.',
+  },
+};
+
+function renderCrmTagChips() {
+  const preview = $('#crm-tags-preview');
+  const hidden = $('#crm-tags');
+  const countEl = $('#crm-tags-count');
+  const list = crmUiState.tags;
+  if (hidden) hidden.value = list.join(', ');
+  if (countEl) countEl.textContent = `${list.length} ${list.length === 1 ? 'tag' : 'tags'}`;
+  if (!preview) return;
+  if (!list.length) {
+    preview.innerHTML = '<span class="sec-kw-empty">Nenhuma tag adicionada ainda</span>';
+    return;
+  }
+  preview.innerHTML = list.map((tag, idx) => `<span class="sec-kw-chip"><span>${esc(tag)}</span><button type="button" class="sec-kw-remove" data-crm-tag-del="${idx}" aria-label="Remover tag ${esc(tag)}">×</button></span>`).join('');
+  preview.querySelectorAll('[data-crm-tag-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.crmTagDel);
+      if (Number.isInteger(idx) && idx >= 0) {
+        crmUiState.tags.splice(idx, 1);
+        renderCrmTagChips();
+      }
+    });
+  });
+}
+
+function addCrmTagsFromInput(raw) {
+  const parts = String(raw || '').split(',').map((s) => s.trim().slice(0, 40)).filter(Boolean);
+  if (!parts.length) return;
+  const existing = new Set(crmUiState.tags.map((t) => t.toLowerCase()));
+  for (const part of parts) {
+    if (crmUiState.tags.length >= 30) break;
+    if (!existing.has(part.toLowerCase())) {
+      crmUiState.tags.push(part);
+      existing.add(part.toLowerCase());
+    }
+  }
+  renderCrmTagChips();
+}
+
+function updateCrmAiContextCounter() {
+  const el = $('#crm-ai-context');
+  const counter = $('#crm-ai-context-count');
+  if (el && counter) {
+    counter.textContent = `${el.value.length} / 2000`;
+  }
+}
+
+function setCrmModalTab(tabName) {
+  crmUiState.activeTab = tabName || 'dados';
+  document.querySelectorAll('#crm-modal-tabs .sector-tab-btn').forEach((btn) => {
+    const isAct = btn.dataset.crmTab === crmUiState.activeTab;
+    btn.classList.toggle('active', isAct);
+    btn.setAttribute('aria-selected', String(isAct));
+  });
+  document.querySelectorAll('#crm-lead-modal .sector-tab-pane').forEach((pane) => {
+    pane.classList.toggle('hidden', pane.dataset.crmPane !== crmUiState.activeTab);
+  });
+  const isImportTab = crmUiState.activeTab === 'importar';
+  const saveBtn = $('#crm-save-btn');
+  const cancelBtn = $('#crm-cancel-btn');
+  if (saveBtn) saveBtn.classList.toggle('hidden', isImportTab);
+  if (cancelBtn) cancelBtn.textContent = isImportTab ? 'Fechar' : 'Cancelar';
+}
+
+function closeCrmModal() {
+  $('#crm-lead-modal')?.classList.add('hidden');
+  crmUiState.deleteArmed = false;
+  const delBtn = $('#crm-delete-btn');
+  if (delBtn) delBtn.textContent = 'Excluir Contato';
+}
+
+async function openCrmModal(phone, { tab = 'dados', initialStage = '' } = {}) {
   const isCreate = !phone;
   const item = isCreate ? {} : ((state.sessions || []).find((s) => s.phone === phone) || {});
   if (!isCreate && !item.phone) return;
+
+  crmUiState.deleteArmed = false;
   if ($('#crm-mode')) $('#crm-mode').value = isCreate ? 'create' : 'edit';
   if ($('#crm-phone')) $('#crm-phone').value = item.phone || '';
   if ($('#crm-phone-input')) {
     $('#crm-phone-input').value = item.phone || '';
     $('#crm-phone-input').readOnly = !isCreate;
-    $('#crm-phone-input').style.opacity = isCreate ? '1' : '0.7';
   }
-  if ($('#crm-delete-btn')) $('#crm-delete-btn').classList.toggle('hidden', isCreate);
-  if ($('#crm-modal-title')) $('#crm-modal-title').textContent = isCreate ? 'Novo Contato' : `Ficha · ${item.displayName || item.phoneFormatted || item.phone}`;
+  if ($('#crm-phone-hint')) {
+    $('#crm-phone-hint').textContent = isCreate
+      ? 'Informe apenas dígitos com DDI e DDD (ex.: 5585999991111)'
+      : 'Telefone fixo para manter vínculo com o histórico de conversas';
+  }
+  if ($('#crm-presets-wrap')) $('#crm-presets-wrap').classList.toggle('hidden', !isCreate);
+  if ($('#crm-delete-btn')) {
+    $('#crm-delete-btn').classList.toggle('hidden', isCreate);
+    $('#crm-delete-btn').textContent = 'Excluir Contato';
+  }
+  if ($('#crm-save-btn')) {
+    $('#crm-save-btn').textContent = isCreate ? 'Cadastrar Contato' : 'Salvar Alterações';
+  }
+  const titleLabel = item.displayName || item.clientName || item.phoneFormatted || item.phone;
+  if ($('#crm-modal-title')) {
+    $('#crm-modal-title').textContent = tab === 'importar'
+      ? 'Importar Contatos'
+      : (isCreate ? 'Novo Contato' : `Configurar Contato · ${titleLabel}`);
+  }
+  if ($('#crm-modal-subtitle')) {
+    $('#crm-modal-subtitle').textContent = tab === 'importar'
+      ? 'Sincronize via Google Contatos ou importe arquivos CSV, vCard (.vcf) e JSON'
+      : (isCreate
+        ? 'Cadastre dados principais, tags, etapa no funil e instruções personalizadas para a Lia'
+        : `${item.phoneFormatted || item.phone} · Ajuste ficha, tags, suporte (.md) e contexto da IA`);
+  }
+
   if ($('#crm-name')) $('#crm-name').value = item.clientName || item.name || '';
   if ($('#crm-email')) $('#crm-email').value = item.email || '';
   if ($('#crm-value')) $('#crm-value').value = item.dealValue || '';
   if ($('#crm-sector')) $('#crm-sector').value = item.sectorId || '';
-  if ($('#crm-stage')) $('#crm-stage').value = item.funnelStage || 'novo';
-  if ($('#crm-tags')) $('#crm-tags').value = (item.tags || []).join(', ');
+  if ($('#crm-stage')) $('#crm-stage').value = item.funnelStage || initialStage || 'novo';
+  if ($('#crm-tag-add')) $('#crm-tag-add').value = '';
+  crmUiState.tags = Array.isArray(item.tags) ? [...item.tags] : [];
+  renderCrmTagChips();
+
   if ($('#crm-ai-context')) $('#crm-ai-context').value = item.aiContext || '';
+  updateCrmAiContextCounter();
   if ($('#crm-not-a-lead')) $('#crm-not-a-lead').checked = Boolean(item.notALead);
   const initialKbIds = [...new Set([
     ...(Array.isArray(item.knowledgeBaseIds) ? item.knowledgeBaseIds : []),
@@ -6499,10 +7100,79 @@ async function openCrmModal(phone) {
   ].filter(Boolean))];
   if ($('#crm-support-mode')) $('#crm-support-mode').checked = Boolean(item.supportModeEnabled || initialKbIds.length);
   if ($('#crm-notes')) $('#crm-notes').value = item.notes || '';
+  if ($('#crm-custom-fields')) {
+    const cf = item.customFields && typeof item.customFields === 'object' ? item.customFields : {};
+    $('#crm-custom-fields').value = Object.entries(cf).map(([k, v]) => `${k}=${v}`).join('\n');
+  }
+
+  setCrmModalTab(tab);
   $('#crm-lead-modal')?.classList.remove('hidden');
+  if (tab === 'dados') {
+    setTimeout(() => (isCreate ? $('#crm-phone-input') : $('#crm-name'))?.focus(), 40);
+  }
   await loadKnowledgeBasesList();
   renderCrmKbList(initialKbIds);
 }
+
+$('#crm-modal-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.sector-tab-btn');
+  if (!btn) return;
+  setCrmModalTab(btn.dataset.crmTab);
+});
+
+$('#crm-presets-row')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-crm-preset]');
+  if (!btn) return;
+  const preset = CRM_CONTACT_PRESETS[btn.dataset.crmPreset];
+  if (!preset) return;
+  if ($('#crm-stage')) $('#crm-stage').value = preset.funnelStage;
+  if ($('#crm-not-a-lead')) $('#crm-not-a-lead').checked = Boolean(preset.notALead);
+  if ($('#crm-support-mode')) $('#crm-support-mode').checked = Boolean(preset.supportModeEnabled);
+  if ($('#crm-ai-context') && !$('#crm-ai-context').value.trim()) {
+    $('#crm-ai-context').value = preset.aiContext;
+    updateCrmAiContextCounter();
+  }
+  addCrmTagsFromInput((preset.tags || []).join(','));
+  showToast({ title: 'Perfil aplicado', message: 'Ajuste os campos e clique em Cadastrar Contato.', type: 'success' });
+});
+
+$('#crm-tag-add-btn')?.addEventListener('click', () => {
+  const inp = $('#crm-tag-add');
+  if (!inp) return;
+  addCrmTagsFromInput(inp.value);
+  inp.value = '';
+  inp.focus();
+});
+
+$('#crm-tag-add')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ',') {
+    e.preventDefault();
+    const inp = e.currentTarget;
+    addCrmTagsFromInput(inp.value);
+    inp.value = '';
+  }
+});
+
+$('#crm-tag-suggestions')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-crm-tag-quick]');
+  if (!btn) return;
+  addCrmTagsFromInput(btn.dataset.crmTagQuick);
+});
+
+$('#crm-ai-context')?.addEventListener('input', updateCrmAiContextCounter);
+
+$('#crm-context-helpers')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-crm-snippet]');
+  const ta = $('#crm-ai-context');
+  if (!btn || !ta) return;
+  const snippet = btn.dataset.crmSnippet || '';
+  if (!snippet) return;
+  const cur = ta.value.trim();
+  ta.value = cur ? `${cur}\n${snippet}` : snippet;
+  updateCrmAiContextCounter();
+  ta.focus();
+});
+
 $('#crm-kb-upload-btn')?.addEventListener('click', () => $('#crm-kb-file-input')?.click());
 $('#crm-kb-file-input')?.addEventListener('change', async (e) => {
   const file = e.target.files?.[0];
@@ -6522,14 +7192,30 @@ $('#crm-kb-file-input')?.addEventListener('change', async (e) => {
     showToast({ title: 'Erro ao enviar .md', message: err.message, type: 'error' });
   }
 });
-$('#crm-close-btn')?.addEventListener('click', () => $('#crm-lead-modal')?.classList.add('hidden'));
+$('#crm-close-btn')?.addEventListener('click', closeCrmModal);
+$('#crm-cancel-btn')?.addEventListener('click', closeCrmModal);
+$('#crm-lead-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'crm-lead-modal') closeCrmModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#crm-lead-modal')?.classList.contains('hidden')) {
+    closeCrmModal();
+  }
+});
 $('#crm-search')?.addEventListener('input', () => renderFunnel());
 $('#crm-sector-filter')?.addEventListener('change', () => renderFunnel());
 $('#crm-save-btn')?.addEventListener('click', async () => {
   const btn = $('#crm-save-btn');
+  const pendingTag = $('#crm-tag-add')?.value?.trim();
+  if (pendingTag) {
+    addCrmTagsFromInput(pendingTag);
+    $('#crm-tag-add').value = '';
+  }
   const isCreate = $('#crm-mode')?.value === 'create';
   const phone = (isCreate ? $('#crm-phone-input')?.value : $('#crm-phone')?.value)?.trim();
   if (!phone) {
+    setCrmModalTab('dados');
+    $('#crm-phone-input')?.focus();
     showToast({ title: 'Telefone obrigatório', message: 'Informe o número com DDI+DDD (ex: 5585999991111).', type: 'error' });
     return;
   }
@@ -6542,7 +7228,7 @@ $('#crm-save-btn')?.addEventListener('click', async () => {
     dealValue: $('#crm-value')?.value || 0,
     sectorId: $('#crm-sector')?.value || '',
     funnelStage: $('#crm-stage')?.value || 'novo',
-    tags: $('#crm-tags')?.value || '',
+    tags: crmUiState.tags.join(', '),
     aiContext: $('#crm-ai-context')?.value || '',
     notALead: Boolean($('#crm-not-a-lead')?.checked),
     knowledgeBaseIds: selectedKbIds,
@@ -6556,8 +7242,8 @@ $('#crm-save-btn')?.addEventListener('click', async () => {
         .map(([k, ...v]) => [k.trim(), v.join('=').trim()])
     ),
   };
-  const origLabel = btn?.textContent || 'Salvar Ficha';
-  if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+  const origLabel = btn?.textContent || 'Salvar Alterações';
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
   try {
     const res = await api('/api/dashboard/crm-contact', { method: 'POST', body: JSON.stringify(payload) });
     const savedPhone = res?.phone || phone;
@@ -6570,7 +7256,7 @@ $('#crm-save-btn')?.addEventListener('click', async () => {
         phone: savedPhone,
         displayName: payload.clientName || target.displayName,
         dealValue: Number(payload.dealValue || 0),
-        tags: String(payload.tags).split(',').map(x => x.trim()).filter(Boolean)
+        tags: [...crmUiState.tags]
       });
     } else if (savedSession) {
       state.sessions.unshift(savedSession);
@@ -6578,7 +7264,7 @@ $('#crm-save-btn')?.addEventListener('click', async () => {
       await refresh({ background: true }).catch(() => {});
     }
     selectedContactPhone = savedPhone;
-    $('#crm-lead-modal')?.classList.add('hidden');
+    closeCrmModal();
     renderList();
     renderFunnel();
     renderContacts();
@@ -6589,22 +7275,40 @@ $('#crm-save-btn')?.addEventListener('click', async () => {
     if (btn) { btn.disabled = false; btn.textContent = origLabel; }
   }
 });
-async function deleteContactByPhone(phone) {
+async function deleteContactByPhone(phone, { skipConfirm = false } = {}) {
   if (!phone) return;
   const item = (state.sessions || []).find((s) => s.phone === phone);
   const label = item?.displayName || item?.clientName || item?.phoneFormatted || phone;
-  if (!window.confirm(`Excluir o contato "${label}" do CRM?`)) return;
+  if (!skipConfirm && !window.confirm(`Excluir o contato "${label}" do CRM?`)) return;
   await api(`/api/dashboard/crm-contact?phone=${encodeURIComponent(phone)}`, { method: 'DELETE' });
   state.sessions = (state.sessions || []).filter((s) => s.phone !== phone);
   if (selectedContactPhone === phone) selectedContactPhone = null;
-  $('#crm-lead-modal')?.classList.add('hidden');
+  crmUiState.fichaDeleteArmedPhone = null;
+  closeCrmModal();
   renderFunnel();
   renderContacts();
   showToast({ title: 'Contato Excluído', message: label, type: 'success' });
 }
-$('#crm-delete-btn')?.addEventListener('click', () => {
+$('#crm-delete-btn')?.addEventListener('click', async () => {
+  const btn = $('#crm-delete-btn');
   const phone = $('#crm-phone')?.value;
-  deleteContactByPhone(phone).catch((e) => showToast({ title: 'Erro ao excluir', message: e.message, type: 'error' }));
+  if (!phone) return;
+  if (!crmUiState.deleteArmed) {
+    crmUiState.deleteArmed = true;
+    if (btn) btn.textContent = 'Confirmar exclusão?';
+    setTimeout(() => {
+      if (crmUiState.deleteArmed) {
+        crmUiState.deleteArmed = false;
+        if (btn) btn.textContent = 'Excluir Contato';
+      }
+    }, 4500);
+    return;
+  }
+  try {
+    await deleteContactByPhone(phone, { skipConfirm: true });
+  } catch (e) {
+    showToast({ title: 'Erro ao excluir', message: e.message, type: 'error' });
+  }
 });
 $('#refresh-funnel')?.addEventListener('click', () => refresh().catch(() => {}));
 
@@ -6688,62 +7392,140 @@ function renderContactFicha(item) {
   const panel = $('#contact-detail-panel');
   if (!panel) return;
   if (!item) {
-    panel.innerHTML = '<div class="detail-placeholder">Selecione um contato na lista para visualizar a ficha técnica completa ou clique com o botão direito para abrir o menu de contexto.</div>';
+    panel.innerHTML = `
+      <div class="cdf-empty">
+        <div class="cdf-empty-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+            <circle cx="9" cy="10" r="2"/>
+            <path d="M6.5 16a3.5 3.5 0 0 1 5 0"/>
+            <line x1="14" y1="9" x2="18" y2="9"/>
+            <line x1="14" y1="13" x2="18" y2="13"/>
+          </svg>
+        </div>
+        <strong class="cdf-empty-title">Nenhum contato selecionado</strong>
+        <p class="cdf-empty-text">Selecione um contato na lista ao lado para visualizar a ficha técnica completa ou clique com o botão direito para abrir as ações rápidas.</p>
+      </div>
+    `;
     return;
   }
+
   const dName = item.displayName || item.clientName || item.name || 'Contato';
   const fPhone = item.phoneFormatted || item.phone || '';
   const cleanNum = String(item.phone || '').replace(/\D/g, '');
   const stageObj = FUNNEL_STAGES.find((st) => st.id === (item.funnelStage || 'novo'));
   const stageLabel = stageObj ? stageObj.label : (item.funnelStage || 'Novo');
+  const dealVal = Number(item.dealValue || 0);
+  const kbList = item.knowledgeBaseIds?.length
+    ? item.knowledgeBaseIds
+    : (item.knowledgeBaseId ? [item.knowledgeBaseId] : []);
+  const supportLabel = kbList.length
+    ? kbList.map((id) => `${id}.md`).join(', ')
+    : (item.supportModeEnabled ? 'Ativo (sem base)' : 'Desativado');
+
   const tagsHtml = (item.tags || []).length
-    ? (item.tags || []).map((t) => `<span class="pill mini amber">${esc(t)}</span>`).join(' ')
-    : '<span class="ops-muted" style="font-size:12px;">Sem tags</span>';
+    ? (item.tags || []).map((t) => `<span class="cdf-tag-chip">${esc(t)}</span>`).join('')
+    : '<span class="cdf-muted-inline">Nenhuma tag atribuída</span>';
+
+  const hasAiContext = Boolean((item.aiContext || '').trim());
+  const hasNotes = Boolean((item.notes || '').trim());
+
+  const specRow = (label, value, extraClass = '') => {
+    const isEmpty = !value || value === '—';
+    return `
+      <div class="cdf-spec-row">
+        <span class="cdf-spec-label">${label}</span>
+        <strong class="cdf-spec-value${isEmpty ? ' is-empty' : ''}${extraClass ? ` ${extraClass}` : ''}">${esc(value || '—')}</strong>
+      </div>
+    `;
+  };
 
   panel.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:14px;">
-      <div>
-        <strong style="font-size:16px;display:block;">${esc(dName)}</strong>
-        <span style="font-family:var(--font-mono);font-size:12px;color:var(--text-secondary);">${esc(fPhone)}</span>
+    <div class="cdf-header">
+      <div class="cdf-header-top">
+        <div class="cdf-identity">
+          ${avatarHtml(item.phone, dName)}
+          <div class="cdf-identity-copy">
+            <h3 class="cdf-name" title="${esc(dName)}">${esc(dName)}</h3>
+            <span class="cdf-phone">${esc(fPhone)}</span>
+          </div>
+        </div>
+        <div class="cdf-header-actions">
+          <button type="button" class="btn-handoff primary cdf-edit-btn" id="ficha-edit-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            <span>Editar</span>
+          </button>
+          <button type="button" class="icon-btn cdf-ctx-btn" id="ficha-ctx-btn" title="Menu de contexto" aria-label="Menu de contexto">⋮</button>
+        </div>
       </div>
-      <div style="display:flex;gap:6px;">
-        <button type="button" class="btn-handoff primary" id="ficha-edit-btn">Editar Ficha</button>
-        <button type="button" class="icon-btn" id="ficha-ctx-btn" title="Menu de contexto" aria-label="Menu de contexto">⋮</button>
+      ${dealVal > 0 ? `<div class="cdf-status-strip"><span class="cdf-chip is-value">${esc(formatBRL(dealVal))}</span></div>` : ''}
+    </div>
+
+    <div class="cdf-body">
+      <section class="cdf-section">
+        <h4 class="cdf-section-title">Ficha Técnica</h4>
+        <div class="cdf-specs-card">
+          ${specRow('Nome Completo', item.clientName || item.displayName || '')}
+          ${specRow('E-mail', item.email || '')}
+          ${specRow('Etapa do Funil', stageLabel)}
+          ${specRow('Setor', item.sectorId || 'Geral')}
+          ${specRow('Valor Negociado', dealVal > 0 ? formatBRL(dealVal) : '', dealVal > 0 ? 'is-accent' : '')}
+          ${specRow('Modo', item.human ? 'Atendimento Humano' : 'Lia (Automático)')}
+          ${specRow('Classificação', item.notALead ? 'Não é lead' : 'Lead / Cliente')}
+          ${specRow('Suporte (.md)', supportLabel)}
+          ${specRow('Origem', item.origin === 'simulation' ? 'Simulador' : 'WhatsApp Real')}
+          ${specRow('Última Atividade', item.time || 'agora')}
+        </div>
+      </section>
+
+      <section class="cdf-section">
+        <h4 class="cdf-section-title">Tags</h4>
+        <div class="cdf-tags">${tagsHtml}</div>
+      </section>
+
+      <section class="cdf-section">
+        <h4 class="cdf-section-title">Contexto para a Lia</h4>
+        <div class="cdf-note-box${hasAiContext ? '' : ' is-placeholder'}">${esc(hasAiContext ? item.aiContext : 'Nenhum contexto específico definido. Clique em "Editar" para orientar a Lia sobre como atender este contato.')}</div>
+      </section>
+
+      <section class="cdf-section">
+        <h4 class="cdf-section-title">Observações</h4>
+        <div class="cdf-note-box${hasNotes ? '' : ' is-placeholder'}">${esc(hasNotes ? item.notes : 'Nenhuma observação registrada.')}</div>
+      </section>
+    </div>
+
+    <div class="cdf-footer">
+      <button type="button" class="btn-handoff primary cdf-btn-primary" id="ficha-open-inbox-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Abrir Conversa</span>
+      </button>
+      <div class="cdf-footer-secondary">
+        ${cleanNum ? `<a href="https://wa.me/${cleanNum}" target="_blank" rel="noopener" class="btn-handoff cdf-btn-wa">WhatsApp ↗</a>` : ''}
+        <button type="button" class="btn-handoff cdf-btn-danger" id="ficha-delete-btn" title="Excluir contato">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+          <span>Excluir</span>
+        </button>
       </div>
-    </div>
-    <div class="detail-block">
-      <h3>Ficha Técnica</h3>
-      <div class="detail-row"><span>Nome Completo</span><b>${esc(item.clientName || item.displayName || '—')}</b></div>
-      <div class="detail-row"><span>E-mail</span><b>${esc(item.email || '—')}</b></div>
-      <div class="detail-row"><span>Etapa do Funil</span><b>${esc(stageLabel)}</b></div>
-      <div class="detail-row"><span>Setor</span><b>${esc(item.sectorId || 'Geral')}</b></div>
-      <div class="detail-row"><span>Valor Negociado</span><b>${Number(item.dealValue || 0) > 0 ? formatBRL(item.dealValue) : '—'}</b></div>
-      <div class="detail-row"><span>Modo</span><b>${item.human ? 'Atendimento Humano' : 'Lia (Automático)'}</b></div>
-      <div class="detail-row"><span>Classificação</span><b>${item.notALead ? 'Não é lead' : 'Lead / Cliente'}</b></div>
-      <div class="detail-row"><span>Suporte (.md)</span><b>${(item.knowledgeBaseIds?.length ? item.knowledgeBaseIds : (item.knowledgeBaseId ? [item.knowledgeBaseId] : [])).map(id => `${esc(id)}.md`).join(', ') || (item.supportModeEnabled ? 'Ativo (sem base)' : 'Desativado')}</b></div>
-      <div class="detail-row"><span>Origem</span><b>${item.origin === 'simulation' ? 'Simulador' : 'WhatsApp Real'}</b></div>
-      <div class="detail-row"><span>Última Atividade</span><b>${esc(item.time || 'agora')}</b></div>
-    </div>
-    <div class="detail-block">
-      <h3>Tags</h3>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${tagsHtml}</div>
-    </div>
-    <div class="detail-block">
-      <h3>Contexto para a Lia</h3>
-      <p class="ops-muted" style="font-size:12.5px;white-space:pre-wrap;margin:6px 0 0;">${esc(item.aiContext || 'Nenhum contexto específico definido. Clique em "Editar Ficha" para orientar a Lia sobre como atender este contato.')}</p>
-    </div>
-    <div class="detail-block">
-      <h3>Observações</h3>
-      <p class="ops-muted" style="font-size:12.5px;white-space:pre-wrap;margin:6px 0 0;">${esc(item.notes || 'Nenhuma observação registrada.')}</p>
-    </div>
-    <div class="detail-actions" style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
-      <button type="button" class="detail-action primary" id="ficha-open-inbox-btn">Abrir Conversa</button>
-      ${cleanNum ? `<a href="https://wa.me/${cleanNum}" target="_blank" rel="noopener" class="btn-handoff" style="text-decoration:none;">WhatsApp ↗</a>` : ''}
-      <button type="button" class="btn-handoff" id="ficha-delete-btn" style="color:var(--danger,#f87171);">Excluir</button>
     </div>
   `;
-  $('#ficha-edit-btn')?.addEventListener('click', () => openCrmModal(item.phone));
-  $('#ficha-delete-btn')?.addEventListener('click', () => deleteContactByPhone(item.phone).catch((e) => showToast({ title: 'Erro ao excluir', message: e.message, type: 'error' })));
+  $('#ficha-edit-btn')?.addEventListener('click', () => openCrmModal(item.phone, { tab: 'dados' }));
+  $('#ficha-delete-btn')?.addEventListener('click', () => {
+    const delBtn = $('#ficha-delete-btn');
+    if (crmUiState.fichaDeleteArmedPhone !== item.phone) {
+      crmUiState.fichaDeleteArmedPhone = item.phone;
+      if (delBtn) delBtn.innerHTML = '<span>Confirmar?</span>';
+      setTimeout(() => {
+        if (crmUiState.fichaDeleteArmedPhone === item.phone) {
+          crmUiState.fichaDeleteArmedPhone = null;
+          if (delBtn && document.body.contains(delBtn)) {
+            delBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Excluir</span>';
+          }
+        }
+      }, 4500);
+      return;
+    }
+    deleteContactByPhone(item.phone, { skipConfirm: true }).catch((e) => showToast({ title: 'Erro ao excluir', message: e.message, type: 'error' }));
+  });
   $('#ficha-open-inbox-btn')?.addEventListener('click', () => {
     state.selected = item.phone;
     showView('inbox');
@@ -6761,7 +7543,7 @@ function renderContacts() {
   const q = ($('#contacts-search')?.value || '').trim().toLowerCase();
   const stageFilter = $('#contacts-stage-filter')?.value || '';
   const secFilter = $('#contacts-sector-filter')?.value || '';
-  const modeFilter = $('#contacts-mode-filter')?.value || '';
+  const quickFilter = crmUiState.quickFilter || 'all';
 
   const allContacts = (state.sessions || []).filter((s) => {
     if (instDigits && String(s.phone || '').replace(/\D/g, '') === instDigits) return false;
@@ -6775,8 +7557,10 @@ function renderContacts() {
   const filtered = allContacts.filter((s) => {
     if (stageFilter && (s.funnelStage || 'novo') !== stageFilter) return false;
     if (secFilter && (s.sectorId || '') !== secFilter) return false;
-    if (modeFilter === 'human' && !s.human) return false;
-    if (modeFilter === 'bot' && s.human) return false;
+    if (quickFilter === 'leads' && s.notALead) return false;
+    if (quickFilter === 'human' && !s.human) return false;
+    if (quickFilter === 'bot' && s.human) return false;
+    if (quickFilter === 'support' && !(s.supportModeEnabled || s.knowledgeBaseId || s.knowledgeBaseIds?.length)) return false;
     if (q) {
       const hay = `${s.displayName || ''} ${s.clientName || ''} ${s.name || ''} ${s.phone || ''} ${s.phoneFormatted || ''} ${s.email || ''} ${(s.tags || []).join(' ')} ${s.notes || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -6787,7 +7571,8 @@ function renderContacts() {
   const totalPill = $('#contacts-total-pill');
   if (totalPill) {
     const pipelineVal = filtered.reduce((acc, s) => acc + Number(s.dealValue || 0), 0);
-    totalPill.textContent = `${filtered.length} contato(s)${pipelineVal > 0 ? ' · ' + formatBRL(pipelineVal) : ''}`;
+    const countLabel = `${filtered.length} ${filtered.length === 1 ? 'contato' : 'contatos'}`;
+    totalPill.textContent = `${countLabel}${pipelineVal > 0 ? ' · ' + formatBRL(pipelineVal) : ''}`;
   }
 
   if (!selectedContactPhone || !filtered.some((s) => s.phone === selectedContactPhone)) {
@@ -6795,7 +7580,13 @@ function renderContacts() {
   }
 
   if (!filtered.length) {
-    listEl.innerHTML = '<div class="detail-placeholder">Nenhum contato encontrado com os filtros atuais.</div>';
+    listEl.innerHTML = `<div class="panel sectors-empty-state">
+      <strong>${allContacts.length ? 'Nenhum contato encontrado neste filtro' : 'Nenhum contato cadastrado'}</strong>
+      <p>${allContacts.length ? 'Tente ajustar a busca ou limpar os filtros selecionados.' : 'Cadastre um novo contato ou importe sua base do Google, CSV ou vCard.'}</p>
+      ${allContacts.length ? '' : '<div class="contacts-empty-actions"><button type="button" class="btn-handoff primary" id="contacts-empty-new-btn">Cadastrar Contato</button><button type="button" class="btn-handoff" id="contacts-empty-import-btn">Importar Base</button></div>'}
+    </div>`;
+    $('#contacts-empty-new-btn')?.addEventListener('click', () => openCrmModal(null, { tab: 'dados' }));
+    $('#contacts-empty-import-btn')?.addEventListener('click', () => openCrmModal(null, { tab: 'importar' }));
     renderContactFicha(null);
     return;
   }
@@ -6803,28 +7594,33 @@ function renderContacts() {
   listEl.innerHTML = filtered.map((item) => {
     const dName = item.displayName || item.clientName || item.name || item.phoneFormatted || 'Contato';
     const fPhone = item.phoneFormatted || item.phone || '';
-    const stageObj = FUNNEL_STAGES.find((st) => st.id === (item.funnelStage || 'novo'));
-    const stageLabel = stageObj ? stageObj.label : (item.funnelStage || 'Novo');
     const isSelected = item.phone === selectedContactPhone;
-    const valBadge = Number(item.dealValue || 0) > 0 ? `<span class="pill mini mint">${formatBRL(item.dealValue)}</span>` : '';
-    const modeBadge = item.human ? '<span class="pill mini warn">Humano</span>' : '<span class="pill mini ok">Lia</span>';
-    return `<div class="panel contact-row${isSelected ? ' active' : ''}" data-contact-phone="${esc(item.phone)}" style="padding:12px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;border:${isSelected ? '1px solid var(--accent, #10b981)' : '1px solid var(--border-hairline, rgba(255,255,255,0.08))'};">
-      <div style="min-width:0;flex:1;">
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <strong style="font-size:14px;">${esc(dName)}</strong>
-          ${modeBadge}
-          ${item.notALead ? '<span class="pill mini warn">Não é lead</span>' : `<span class="pill mini">${esc(stageLabel)}</span>`}
-          ${(item.supportModeEnabled || item.knowledgeBaseId || item.knowledgeBaseIds?.length) ? '<span class="pill mini mint">Suporte</span>' : ''}
-          ${item.sectorId ? `<span class="pill mini">${esc(item.sectorId)}</span>` : ''}
-          ${valBadge}
+    const hasSupport = Boolean(item.supportModeEnabled || item.knowledgeBaseId || item.knowledgeBaseIds?.length);
+    const dealVal = Number(item.dealValue || 0);
+    const metaParts = [
+      `<span class="contact-row-phone">${esc(fPhone)}</span>`,
+      item.email ? `<span>${esc(item.email)}</span>` : '',
+      item.sectorId ? `<span>${esc(item.sectorId)}</span>` : '',
+      hasSupport ? `<span class="contact-row-support">Suporte .md</span>` : '',
+      dealVal > 0 ? `<span class="contact-row-value">${esc(formatBRL(dealVal))}</span>` : '',
+    ].filter(Boolean);
+
+    return `<article class="panel contact-row-card${isSelected ? ' active' : ''}" data-contact-phone="${esc(item.phone)}">
+      <div class="contact-row-left">
+        ${avatarHtml(item.phone, dName)}
+        <div class="contact-row-main">
+          <div class="contact-row-top">
+            <strong class="contact-row-name">${esc(dName)}</strong>
+            ${item.notALead ? '<span class="contact-row-muted-tag">Não-lead</span>' : ''}
+          </div>
+          <div class="contact-row-meta">${metaParts.join('<span class="contact-row-sep" aria-hidden="true">·</span>')}</div>
         </div>
-        <div class="ops-muted" style="font-size:12px;margin-top:3px;font-family:var(--font-mono);">${esc(fPhone)}${item.email ? ' · ' + esc(item.email) : ''}</div>
       </div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <button type="button" class="btn-handoff" style="padding:4px 8px;font-size:11px;" data-contact-ficha="${esc(item.phone)}">Ficha</button>
+      <div class="contact-row-actions">
+        <button type="button" class="btn-handoff btn-sm" data-contact-ficha="${esc(item.phone)}">Configurar</button>
         <button type="button" class="icon-btn" data-contact-ctx="${esc(item.phone)}" title="Menu de contexto" aria-label="Menu de contexto">⋮</button>
       </div>
-    </div>`;
+    </article>`;
   }).join('');
 
   listEl.querySelectorAll('[data-contact-phone]').forEach((row) => {
@@ -6846,7 +7642,7 @@ function renderContacts() {
   listEl.querySelectorAll('[data-contact-ficha]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      openCrmModal(btn.getAttribute('data-contact-ficha'));
+      openCrmModal(btn.getAttribute('data-contact-ficha'), { tab: 'dados' });
     });
   });
 
@@ -6866,19 +7662,29 @@ function renderContacts() {
 $('#contacts-search')?.addEventListener('input', () => renderContacts());
 $('#contacts-stage-filter')?.addEventListener('change', () => renderContacts());
 $('#contacts-sector-filter')?.addEventListener('change', () => renderContacts());
-$('#contacts-mode-filter')?.addEventListener('change', () => renderContacts());
+$('#contacts-filter-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.contacts-filter-btn');
+  if (!btn) return;
+  crmUiState.quickFilter = btn.dataset.contactFilter || 'all';
+  document.querySelectorAll('#contacts-filter-tabs .contacts-filter-btn').forEach((b) => {
+    b.classList.toggle('active', b === btn);
+  });
+  renderContacts();
+});
 $('#contacts-refresh-btn')?.addEventListener('click', () => refresh().catch(() => {}));
 $('#inbox-stage-filter')?.addEventListener('change', () => renderList());
-$('#contacts-new-btn')?.addEventListener('click', () => openCrmModal(null));
+$('#contacts-new-btn')?.addEventListener('click', () => openCrmModal(null, { tab: 'dados' }));
+$('#contacts-import-open-btn')?.addEventListener('click', () => openCrmModal(null, { tab: 'importar' }));
 $('#contacts-google-import-btn')?.addEventListener('click', async () => {
   const btn = $('#contacts-google-import-btn');
   setButtonLoading(btn, true, 'Importando…');
   try {
     const res = await api('/api/dashboard/contacts/import-google', { method: 'POST', body: '{}' });
     await refresh().catch(() => {});
+    closeCrmModal();
     showToast({ title: 'Google Contatos Importados', message: `${res.imported || 0} importado(s), ${res.skipped || 0} ignorado(s) sem telefone válido.`, type: 'success' });
   } catch (err) {
-    showToast({ title: 'Importação Google', message: err.message || 'Use "Importar CSV / vCard" com o arquivo exportado de contacts.google.com.', type: 'warn', duration: 7000 });
+    showToast({ title: 'Importação Google', message: err.message || 'Use "Escolher Arquivo" com o arquivo exportado de contacts.google.com.', type: 'warn', duration: 7000 });
   } finally {
     setButtonLoading(btn, false);
   }
@@ -6948,126 +7754,930 @@ $('#contacts-file-input')?.addEventListener('change', async (e) => {
     }
     const res = await api('/api/dashboard/contacts/import', { method: 'POST', body: JSON.stringify({ contacts }) });
     await refresh().catch(() => {});
+    closeCrmModal();
     showToast({ title: 'Contatos Importados', message: `${res.imported || 0} importado(s), ${res.skipped || 0} ignorado(s).`, type: 'success' });
   } catch (err) {
     showToast({ title: 'Falha ao importar', message: err.message, type: 'error' });
   }
 });
 
-let cannedCache = [];
-async function loadCannedResponses() {
-  const data = await api('/api/dashboard/canned-responses');
-  cannedCache = Array.isArray(data?.items) ? data.items : [];
-  const listEl = $('#canned-list');
-  if (!listEl) return;
-  listEl.innerHTML = cannedCache.length ? cannedCache.map(m => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border:1px solid var(--border,rgba(255,255,255,0.08));border-radius:8px;">
-    <div><strong>/${esc(m.shortcut)}</strong> · ${esc(m.title)} <div class="ops-muted" style="font-size:12px;">${esc(m.content)}</div></div>
-    <button type="button" class="btn-handoff" data-macro-del="${esc(m.shortcut)}">Remover</button>
-  </div>`).join('') : '<div class="ops-muted" style="font-size:12px;">Nenhuma macro cadastrada.</div>';
-  listEl.querySelectorAll('[data-macro-del]').forEach(btn => {
-    btn.onclick = async () => {
-      await api(`/api/dashboard/canned-responses?shortcut=${encodeURIComponent(btn.dataset.macroDel)}`, { method: 'DELETE' });
-      loadCannedResponses().catch(() => {});
-    };
+/* ==========================================================================
+   AUTOMAÇÕES & RÉGUAS — CENTRAL INTELIGENTE
+   ========================================================================== */
+const AUTO_STAGE_LABELS = {
+  novo: 'Novo',
+  em_atendimento: 'Em Atendimento',
+  agendado: 'Agendado',
+  negociacao: 'Negociação',
+  fechado: 'Fechado',
+  perdido: 'Perdido',
+};
+
+const AUTO_CADENCE_PRESETS = {
+  commercial: [
+    { delayMinutes: 120, stageFilter: 'all', message: 'Oi! Passando para saber se ficou alguma dúvida sobre o que conversamos.' },
+    { delayMinutes: 1440, stageFilter: 'em_atendimento', message: 'Olá! Conseguiu avaliar as opções que te passei? Se quiser, posso montar um resumo rapidinho.' },
+    { delayMinutes: 4320, stageFilter: 'negociacao', message: 'Oi! Ainda faz sentido seguirmos com a sua proposta nesta semana? Fico à disposição por aqui.' },
+  ],
+  fast: [
+    { delayMinutes: 30, stageFilter: 'novo', message: 'Oi! Ainda está por aí? Posso te ajudar com algum detalhe agora mesmo.' },
+    { delayMinutes: 240, stageFilter: 'all', message: 'Passando rapidinho para retomar nosso atendimento quando ficar melhor para você.' },
+  ],
+};
+
+const AUTO_FOLLOWUP_TEMPLATES = {
+  cordial: 'Oi! Passando para saber se ficou alguma dúvida sobre o que conversamos. Quando puder, me chama por aqui.',
+  proposta: 'Olá! Conseguiu dar uma olhada na proposta que te enviei? Se precisar ajustar algum ponto, me avisa.',
+  agenda: 'Oi! Quer que eu já deixe um horário reservado para seguirmos com o seu atendimento?',
+};
+
+const AUTO_SA_PRESETS = {
+  agendado: { stage: 'agendado', addTags: ['agendado', 'confirmar'], followUpHours: 24, notifyAdmin: false },
+  negociacao: { stage: 'negociacao', addTags: ['proposta', 'quente'], followUpHours: 48, notifyAdmin: true },
+  fechado: { stage: 'fechado', addTags: ['cliente'], followUpHours: 0, notifyAdmin: true },
+};
+
+const AUTO_MACRO_PRESETS = {
+  pix: { shortcut: 'pix', title: 'Dados para pagamento Pix', content: 'Segue nossa chave Pix para pagamento: [informe sua chave aqui]. Assim que concluir, pode me enviar o comprovante por aqui!' },
+  horario: { shortcut: 'horario', title: 'Horário de atendimento', content: 'Nosso horário de atendimento é de segunda a sexta, das 08h às 18h, e aos sábados das 08h às 12h.' },
+  endereco: { shortcut: 'endereco', title: 'Endereço e localização', content: 'Estamos localizados em [endereço completo]. Se preferir, posso te enviar o pin de localização!' },
+  aguarde: { shortcut: 'aguarde', title: 'Aguarde um instante', content: 'Só um instante, por favor! Já estou verificando essa informação para te responder com precisão.' },
+};
+
+const autoUiState = {
+  activeTab: 'followup',
+  macroSearch: '',
+  editingMacroShortcut: null,
+  editingSaIndex: null,
+  customFields: [],
+  whitelist: [],
+  blacklist: [],
+  reputation: { enabled: false, googleReviewUrl: '', minPositiveRating: 4, surveyMessage: '' },
+  missedCall: { enabled: false, delaySeconds: 60, message: '' },
+  accessMode: 'open',
+};
+
+function switchAutomationsTab(tabName) {
+  const next = ['followup', 'funnel', 'channels', 'macros'].includes(tabName) ? tabName : 'followup';
+  autoUiState.activeTab = next;
+  document.querySelectorAll('#auto-tabs [data-auto-tab]').forEach((btn) => {
+    const active = btn.dataset.autoTab === next;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('#automations-view [data-auto-panel]').forEach((panel) => {
+    panel.classList.toggle('is-active', panel.dataset.autoPanel === next);
   });
 }
-$('#macro-save-btn')?.addEventListener('click', async () => {
-  const shortcut = $('#macro-shortcut')?.value?.trim();
-  const title = $('#macro-title')?.value?.trim();
-  const content = $('#macro-content')?.value?.trim();
-  if (!shortcut || !content) return;
-  await api('/api/dashboard/canned-responses', { method: 'POST', body: JSON.stringify({ shortcut, title, content }) });
+
+document.querySelectorAll('#auto-tabs [data-auto-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => switchAutomationsTab(btn.dataset.autoTab));
+});
+
+document.querySelectorAll('#automations-view [data-auto-jump]').forEach((btn) => {
+  btn.addEventListener('click', () => switchAutomationsTab(btn.dataset.autoJump));
+});
+
+function decomposeDelayMinutes(totalMinutes) {
+  const mins = Math.max(1, Math.round(Number(totalMinutes) || 60));
+  if (mins % 1440 === 0 && mins >= 1440) return { amount: mins / 1440, unit: 'days' };
+  if (mins % 60 === 0 && mins >= 60) return { amount: mins / 60, unit: 'hours' };
+  return { amount: mins, unit: 'minutes' };
+}
+
+function composeDelayMinutes(amount, unit) {
+  const num = Math.max(1, Math.round(Number(amount) || 1));
+  if (unit === 'days') return num * 1440;
+  if (unit === 'hours') return num * 60;
+  return num;
+}
+
+function formatDelayHuman(totalMinutes) {
+  const mins = Math.max(1, Math.round(Number(totalMinutes) || 60));
+  if (mins >= 1440) {
+    const d = Math.floor(mins / 1440);
+    const remH = Math.round((mins % 1440) / 60);
+    return remH > 0 ? `${d}d ${remH}h` : `${d} dia${d > 1 ? 's' : ''}`;
+  }
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const remM = mins % 60;
+    return remM > 0 ? `${h}h ${remM}min` : `${h} hora${h > 1 ? 's' : ''}`;
+  }
+  return `${mins} min`;
+}
+
+function computeCadenceEligibility() {
+  const steps = (Array.isArray(cadenceSteps) ? cadenceSteps : [])
+    .filter((s) => Number(s?.delayMinutes) > 0 && String(s?.message || '').trim())
+    .sort((a, b) => Number(a.delayMinutes) - Number(b.delayMinutes));
+  const sessions = Array.isArray(state.sessions) ? state.sessions : [];
+  if (!steps.length) return { eligible: 0, tracked: sessions.filter((s) => s && !s.notALead && !String(s.phone || '').startsWith('sim:')).length };
+
+  const skipStages = new Set(['transferido', 'fechado']);
+  const now = Date.now();
+  let eligible = 0;
+  let tracked = 0;
+
+  for (const s of sessions) {
+    const key = String(s?.phone || '');
+    if (!s || key.startsWith('sim:') || s.origin === 'simulation' || s.notALead) continue;
+    tracked++;
+    if (s.human) continue;
+    const stage = s.funnelStage || 'novo';
+    if (skipStages.has(stage)) continue;
+    const history = Array.isArray(s.history) ? s.history : [];
+    const lastMsg = history.length ? history[history.length - 1] : null;
+    if (lastMsg) {
+      const lastRole = lastMsg.role || (lastMsg.fromMe ? 'assistant' : 'user');
+      if (lastRole === 'user') continue;
+    } else if (s.lastMessageRole === 'user') {
+      continue;
+    }
+    const lastAt = Date.parse(s.updatedAt || lastMsg?.timestamp || '');
+    if (!Number.isFinite(lastAt)) continue;
+    const idleMinutes = (now - lastAt) / 60000;
+    const stepIdx = Number(s.cadenceStep || 0);
+    const nextStep = steps[stepIdx];
+    if (!nextStep) continue;
+    if (nextStep.stageFilter && nextStep.stageFilter !== 'all' && nextStep.stageFilter !== stage) continue;
+    if (idleMinutes >= Number(nextStep.delayMinutes)) eligible++;
+  }
+
+  return { eligible, tracked };
+}
+
+function updateAutomationsKpis() {
+  const validSteps = (cadenceSteps || []).filter((s) => Number(s?.delayMinutes) > 0 && String(s?.message || '').trim());
+  const { eligible, tracked } = computeCadenceEligibility();
+
+  const cadVal = $('#auto-kpi-cadence-val');
+  const cadSub = $('#auto-kpi-cadence-sub');
+  if (cadVal) cadVal.textContent = `${validSteps.length} etapa${validSteps.length === 1 ? '' : 's'}`;
+  if (cadSub) {
+    cadSub.textContent = validSteps.length
+      ? `${eligible} lead${eligible === 1 ? '' : 's'} elegível${eligible === 1 ? '' : 'is'} agora`
+      : 'Adicione etapas para ativar a régua';
+  }
+
+  const eligEl = $('#cadence-eligibility-info');
+  if (eligEl) {
+    if (!validSteps.length) {
+      eligEl.textContent = 'Nenhuma etapa ativa na cadência. Use um modelo pronto ou adicione sua primeira etapa.';
+    } else {
+      eligEl.textContent = `${eligible} lead${eligible === 1 ? '' : 's'} pronto${eligible === 1 ? '' : 's'} para disparo agora · ${tracked} conversa${tracked === 1 ? '' : 's'} monitorada${tracked === 1 ? '' : 's'}`;
+    }
+  }
+
+  const activeSa = (cachedStageAutomations || []).filter((r) => r && r.enabled !== false);
+  const coveredStages = new Set(activeSa.map((r) => r.stage)).size;
+  const stageVal = $('#auto-kpi-stage-val');
+  const stageSub = $('#auto-kpi-stage-sub');
+  if (stageVal) stageVal.textContent = `${activeSa.length} ativa${activeSa.length === 1 ? '' : 's'}`;
+  if (stageSub) {
+    stageSub.textContent = coveredStages
+      ? `${coveredStages} estágio${coveredStages === 1 ? '' : 's'} automatizado${coveredStages === 1 ? '' : 's'}`
+      : 'Nenhum estágio automatizado';
+  }
+
+  const proactiveOn = Boolean(document.querySelector('#proactive-followup-panel [data-config="automation.enableProactiveFollowUp"]')?.checked)
+    || Boolean($('#admin-followup-enabled')?.checked);
+  const repOn = Boolean($('#rep-enabled')?.checked);
+  const mcOn = Boolean($('#mc-enabled')?.checked);
+  const activeChannels = [proactiveOn, repOn, mcOn].filter(Boolean).length;
+
+  const chVal = $('#auto-kpi-channels-val');
+  const chSub = $('#auto-kpi-channels-sub');
+  if (chVal) chVal.textContent = `${activeChannels} de 3 ativos`;
+  if (chSub) {
+    const activeNames = [
+      proactiveOn ? 'Proativo' : null,
+      repOn ? 'Reputação' : null,
+      mcOn ? 'Lig. Perdida' : null,
+    ].filter(Boolean);
+    chSub.textContent = activeNames.length ? activeNames.join(' · ') : 'Nenhum gatilho de canal ativo';
+  }
+
+  const slaHours = Math.max(1, Number($('#crm-sla-hours')?.value) || 24);
+  const macroCount = (cannedCache || []).length;
+  const fieldCount = autoUiState.customFields.length;
+  const opsVal = $('#auto-kpi-ops-val');
+  const opsSub = $('#auto-kpi-ops-sub');
+  if (opsVal) opsVal.textContent = `SLA ${slaHours}h`;
+  if (opsSub) opsSub.textContent = `${macroCount} macro${macroCount === 1 ? '' : 's'} · ${fieldCount} campo${fieldCount === 1 ? '' : 's'} extra${fieldCount === 1 ? '' : 's'}`;
+
+  const totalEngines = (validSteps.length > 0 ? 1 : 0) + (activeSa.length > 0 ? 1 : 0) + activeChannels;
+  const summaryEl = $('#auto-active-summary');
+  if (summaryEl) {
+    summaryEl.textContent = `${totalEngines} ${totalEngines === 1 ? 'motor ativo' : 'motores ativos'}`;
+  }
+
+  // Sync template char count
+  const tpl = $('#auto-followup-template');
+  const tplCount = $('#followup-template-count');
+  if (tpl && tplCount) tplCount.textContent = `${tpl.value.length}/2000`;
+}
+
+// Refresh all automations
+$('#auto-refresh-btn')?.addEventListener('click', async () => {
+  const btn = $('#auto-refresh-btn');
+  if (btn) btn.disabled = true;
+  try {
+    renderAdminData();
+    await Promise.allSettled([
+      loadCadence(),
+      loadReputation(),
+      loadAccessAndStageAutomations(),
+      loadMissedCall(),
+      loadCannedResponses(),
+    ]);
+    updateAutomationsKpis();
+    showToast({ title: 'Automações atualizadas', message: 'Todas as regras e réguas foram sincronizadas.', type: 'success' });
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+/* --- 1. RESPOSTAS RÁPIDAS (MACROS /) --- */
+let cannedCache = [];
+
+function updateMacroComposerUi() {
+  const content = $('#macro-content');
+  const countEl = $('#macro-char-count');
+  if (content && countEl) countEl.textContent = `${content.value.length}/2000`;
+  const saveBtn = $('#macro-save-btn');
+  const cancelBtn = $('#macro-cancel-btn');
+  const hint = $('#macro-edit-hint');
+  if (autoUiState.editingMacroShortcut) {
+    if (saveBtn) saveBtn.textContent = 'Atualizar Macro';
+    if (cancelBtn) cancelBtn.hidden = false;
+    if (hint) hint.textContent = `Editando o atalho /${autoUiState.editingMacroShortcut}.`;
+  } else {
+    if (saveBtn) saveBtn.textContent = 'Salvar Macro';
+    if (cancelBtn) cancelBtn.hidden = true;
+    if (hint) hint.textContent = 'Use atalhos curtos e fáceis de lembrar pela equipe.';
+  }
+}
+
+function resetMacroComposer() {
+  autoUiState.editingMacroShortcut = null;
   if ($('#macro-shortcut')) $('#macro-shortcut').value = '';
   if ($('#macro-title')) $('#macro-title').value = '';
   if ($('#macro-content')) $('#macro-content').value = '';
-  loadCannedResponses().catch(() => {});
+  updateMacroComposerUi();
+}
+
+function renderCannedResponses() {
+  const listEl = $('#canned-list');
+  const countMeta = $('#macro-count-meta');
+  if (countMeta) countMeta.textContent = `${cannedCache.length} macro${cannedCache.length === 1 ? '' : 's'}`;
+  if (!listEl) return;
+
+  const q = autoUiState.macroSearch.trim().toLowerCase();
+  const filtered = q
+    ? cannedCache.filter((m) =>
+        String(m.shortcut || '').toLowerCase().includes(q)
+        || String(m.title || '').toLowerCase().includes(q)
+        || String(m.content || '').toLowerCase().includes(q)
+      )
+    : cannedCache;
+
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="auto-empty">${
+      cannedCache.length
+        ? 'Nenhuma macro encontrada para o filtro informado.'
+        : 'Nenhuma resposta rápida cadastrada. Use um dos modelos acima (/pix, /horario) ou crie sua primeira macro.'
+    }</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map((m) => `<div class="auto-list-row">
+    <div class="auto-list-main">
+      <div class="auto-list-head">
+        <code class="auto-shortcut-code">/${esc(m.shortcut)}</code>
+        <strong class="auto-list-title">${esc(m.title || m.shortcut)}</strong>
+      </div>
+      <div class="auto-list-desc">${esc(m.content)}</div>
+    </div>
+    <div class="auto-row-actions">
+      <button type="button" class="btn-handoff auto-row-btn" data-macro-copy="${esc(m.shortcut)}">Copiar</button>
+      <button type="button" class="btn-handoff auto-row-btn" data-macro-edit="${esc(m.shortcut)}">Editar</button>
+      <button type="button" class="btn-handoff auto-row-btn is-danger" data-macro-del="${esc(m.shortcut)}">Remover</button>
+    </div>
+  </div>`).join('');
+
+  listEl.querySelectorAll('[data-macro-copy]').forEach((btn) => {
+    btn.onclick = async () => {
+      const item = cannedCache.find((x) => x.shortcut === btn.dataset.macroCopy);
+      if (!item) return;
+      try {
+        await navigator.clipboard.writeText(item.content || '');
+        showToast({ title: 'Texto copiado', message: `Conteúdo da macro /${item.shortcut} copiado.`, type: 'success' });
+      } catch {
+        showToast({ title: 'Não foi possível copiar', message: 'Copie manualmente o texto da macro.', type: 'error' });
+      }
+    };
+  });
+
+  listEl.querySelectorAll('[data-macro-edit]').forEach((btn) => {
+    btn.onclick = () => {
+      const item = cannedCache.find((x) => x.shortcut === btn.dataset.macroEdit);
+      if (!item) return;
+      autoUiState.editingMacroShortcut = item.shortcut;
+      if ($('#macro-shortcut')) $('#macro-shortcut').value = item.shortcut;
+      if ($('#macro-title')) $('#macro-title').value = item.title || '';
+      if ($('#macro-content')) $('#macro-content').value = item.content || '';
+      updateMacroComposerUi();
+      $('#macro-content')?.focus();
+    };
+  });
+
+  listEl.querySelectorAll('[data-macro-del]').forEach((btn) => {
+    btn.onclick = async () => {
+      const shortcut = btn.dataset.macroDel;
+      try {
+        await api(`/api/dashboard/canned-responses?shortcut=${encodeURIComponent(shortcut)}`, { method: 'DELETE' });
+        if (autoUiState.editingMacroShortcut === shortcut) resetMacroComposer();
+        await loadCannedResponses();
+        showToast({ title: 'Macro removida', message: `Atalho /${shortcut} excluído.`, type: 'info' });
+      } catch (err) {
+        showToast({ title: 'Erro ao remover macro', message: err.message, type: 'error' });
+      }
+    };
+  });
+}
+
+async function loadCannedResponses() {
+  const data = await api('/api/dashboard/canned-responses');
+  cannedCache = Array.isArray(data?.items) ? data.items : [];
+  renderCannedResponses();
+  updateAutomationsKpis();
+}
+
+$('#macro-search')?.addEventListener('input', (e) => {
+  autoUiState.macroSearch = e.target.value || '';
+  renderCannedResponses();
 });
+
+$('#macro-content')?.addEventListener('input', updateMacroComposerUi);
+$('#macro-cancel-btn')?.addEventListener('click', resetMacroComposer);
+
+document.querySelectorAll('#canned-panel [data-macro-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const preset = AUTO_MACRO_PRESETS[btn.dataset.macroPreset];
+    if (!preset) return;
+    autoUiState.editingMacroShortcut = null;
+    if ($('#macro-shortcut')) $('#macro-shortcut').value = preset.shortcut;
+    if ($('#macro-title')) $('#macro-title').value = preset.title;
+    if ($('#macro-content')) $('#macro-content').value = preset.content;
+    updateMacroComposerUi();
+    $('#macro-content')?.focus();
+  });
+});
+
+$('#macro-save-btn')?.addEventListener('click', async () => {
+  const rawShortcut = $('#macro-shortcut')?.value?.trim() || '';
+  const shortcut = rawShortcut.replace(/^\/+/, '').toLowerCase();
+  const title = $('#macro-title')?.value?.trim() || '';
+  const content = $('#macro-content')?.value?.trim() || '';
+  if (!shortcut || !content) {
+    showToast({ title: 'Campos obrigatórios', message: 'Preencha o atalho e o texto da resposta rápida.', type: 'error' });
+    return;
+  }
+  const btn = $('#macro-save-btn');
+  setButtonLoading(btn, true, 'Salvando…');
+  try {
+    if (autoUiState.editingMacroShortcut && autoUiState.editingMacroShortcut !== shortcut) {
+      await api(`/api/dashboard/canned-responses?shortcut=${encodeURIComponent(autoUiState.editingMacroShortcut)}`, { method: 'DELETE' });
+    }
+    await api('/api/dashboard/canned-responses', { method: 'POST', body: JSON.stringify({ shortcut, title, content }) });
+    resetMacroComposer();
+    await loadCannedResponses();
+    showToast({ title: 'Macro salva', message: `Atalho /${shortcut} pronto para uso no atendimento.`, type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Falha ao salvar macro', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+    updateMacroComposerUi();
+  }
+});
+
+/* --- 2. CADÊNCIAS DE FOLLOW-UP --- */
 let cadenceSteps = [];
+
 async function loadCadence() {
   const data = await api('/api/dashboard/cadence');
   cadenceSteps = Array.isArray(data?.cadence) ? data.cadence : [];
   renderCadence();
 }
+
 function renderCadence() {
   const list = $('#cadence-steps-list');
   if (!list) return;
   if (!cadenceSteps.length) {
-    list.innerHTML = '<div class="ops-muted" style="font-size:12px;">Nenhuma etapa configurada. Clique em "+ Etapa" para criar uma régua (ex.: 120 min).</div>';
+    list.innerHTML = '<div class="auto-empty">Nenhuma etapa configurada. Clique em <strong>+ Etapa</strong> ou escolha um modelo pronto acima para montar sua régua de follow-up.</div>';
+    updateAutomationsKpis();
     return;
   }
-  list.innerHTML = cadenceSteps.map((st, idx) => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-    <input type="number" min="1" class="kanban-stage-select" style="max-width:100px;" data-cad-delay="${idx}" value="${Number(st.delayMinutes || 120)}" title="Minutos sem resposta" />
-    <span class="ops-muted" style="font-size:12px;">min</span>
-    <select class="kanban-stage-select" style="max-width:150px;" data-cad-stage="${idx}">
-      <option value="all"${st.stageFilter === 'all' ? ' selected' : ''}>Todas as etapas</option>
-      <option value="novo"${st.stageFilter === 'novo' ? ' selected' : ''}>Novo</option>
-      <option value="em_atendimento"${st.stageFilter === 'em_atendimento' ? ' selected' : ''}>Em atendimento</option>
-      <option value="agendado"${st.stageFilter === 'agendado' ? ' selected' : ''}>Agendado</option>
-    </select>
-    <input type="text" class="kanban-stage-select" style="flex:1;min-width:220px;" data-cad-msg="${idx}" value="${esc(st.message || '')}" placeholder="Mensagem de follow-up..." />
-    <button type="button" class="btn-handoff" data-cad-del="${idx}">Remover</button>
-  </div>`).join('');
-  list.querySelectorAll('[data-cad-delay]').forEach((el) => { el.onchange = () => { cadenceSteps[Number(el.dataset.cadDelay)].delayMinutes = Number(el.value || 60); }; });
-  list.querySelectorAll('[data-cad-stage]').forEach((el) => { el.onchange = () => { cadenceSteps[Number(el.dataset.cadStage)].stageFilter = el.value; }; });
-  list.querySelectorAll('[data-cad-msg]').forEach((el) => { el.oninput = () => { cadenceSteps[Number(el.dataset.cadMsg)].message = el.value; }; });
-  list.querySelectorAll('[data-cad-del]').forEach((el) => { el.onclick = () => { cadenceSteps.splice(Number(el.dataset.cadDel), 1); renderCadence(); }; });
+  list.innerHTML = cadenceSteps.map((st, idx) => {
+    const { amount, unit } = decomposeDelayMinutes(st.delayMinutes || 120);
+    const stepNum = String(idx + 1).padStart(2, '0');
+    const msgVal = String(st.message || '');
+    return `<div class="auto-step-card" data-step-index="${idx}">
+      <div class="auto-step-rail">
+        <span class="auto-step-num">${stepNum}</span>
+        ${idx < cadenceSteps.length - 1 ? '<span class="auto-step-line" aria-hidden="true"></span>' : ''}
+      </div>
+      <div class="auto-step-body">
+        <div class="auto-step-top">
+          <div class="auto-step-controls">
+            <span class="auto-step-label">Aguardar</span>
+            <input type="number" min="1" max="10080" class="auto-step-amount" data-cad-amount="${idx}" value="${amount}" aria-label="Tempo de espera da etapa ${idx + 1}" />
+            <select class="auto-step-unit" data-cad-unit="${idx}" aria-label="Unidade de tempo da etapa ${idx + 1}">
+              <option value="minutes"${unit === 'minutes' ? ' selected' : ''}>min</option>
+              <option value="hours"${unit === 'hours' ? ' selected' : ''}>horas</option>
+              <option value="days"${unit === 'days' ? ' selected' : ''}>dias</option>
+            </select>
+            <span class="auto-step-sep" aria-hidden="true">·</span>
+            <select class="auto-step-stage" data-cad-stage="${idx}" aria-label="Filtro de estágio da etapa ${idx + 1}">
+              <option value="all"${st.stageFilter === 'all' || !st.stageFilter ? ' selected' : ''}>Todas as etapas</option>
+              <option value="novo"${st.stageFilter === 'novo' ? ' selected' : ''}>Estágio: Novo</option>
+              <option value="em_atendimento"${st.stageFilter === 'em_atendimento' ? ' selected' : ''}>Estágio: Em atendimento</option>
+              <option value="agendado"${st.stageFilter === 'agendado' ? ' selected' : ''}>Estágio: Agendado</option>
+              <option value="negociacao"${st.stageFilter === 'negociacao' ? ' selected' : ''}>Estágio: Negociação</option>
+            </select>
+            <span class="auto-step-delay-summary" data-cad-summary="${idx}">Após ${formatDelayHuman(st.delayMinutes || 120)} sem resposta</span>
+          </div>
+          <div class="auto-step-actions">
+            <span class="auto-char-count" data-cad-count="${idx}">${msgVal.length}/2000</span>
+            <button type="button" class="btn-handoff auto-row-btn is-danger" data-cad-del="${idx}">Remover</button>
+          </div>
+        </div>
+        <textarea rows="2" maxlength="2000" class="auto-step-msg" data-cad-msg="${idx}" placeholder="Mensagem automática desta etapa de follow-up…">${esc(msgVal)}</textarea>
+      </div>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('[data-cad-amount]').forEach((el) => {
+    el.onchange = el.oninput = () => {
+      const idx = Number(el.dataset.cadAmount);
+      const unitEl = list.querySelector(`[data-cad-unit="${idx}"]`);
+      const nextMins = composeDelayMinutes(el.value, unitEl?.value || 'minutes');
+      cadenceSteps[idx].delayMinutes = nextMins;
+      const sumEl = list.querySelector(`[data-cad-summary="${idx}"]`);
+      if (sumEl) sumEl.textContent = `Após ${formatDelayHuman(nextMins)} sem resposta`;
+      updateAutomationsKpis();
+    };
+  });
+  list.querySelectorAll('[data-cad-unit]').forEach((el) => {
+    el.onchange = () => {
+      const idx = Number(el.dataset.cadUnit);
+      const amtEl = list.querySelector(`[data-cad-amount="${idx}"]`);
+      const nextMins = composeDelayMinutes(amtEl?.value || 1, el.value);
+      cadenceSteps[idx].delayMinutes = nextMins;
+      const sumEl = list.querySelector(`[data-cad-summary="${idx}"]`);
+      if (sumEl) sumEl.textContent = `Após ${formatDelayHuman(nextMins)} sem resposta`;
+      updateAutomationsKpis();
+    };
+  });
+  list.querySelectorAll('[data-cad-stage]').forEach((el) => {
+    el.onchange = () => {
+      cadenceSteps[Number(el.dataset.cadStage)].stageFilter = el.value;
+      updateAutomationsKpis();
+    };
+  });
+  list.querySelectorAll('[data-cad-msg]').forEach((el) => {
+    el.oninput = () => {
+      const idx = Number(el.dataset.cadMsg);
+      cadenceSteps[idx].message = el.value;
+      const cnt = list.querySelector(`[data-cad-count="${idx}"]`);
+      if (cnt) cnt.textContent = `${el.value.length}/2000`;
+      updateAutomationsKpis();
+    };
+  });
+  list.querySelectorAll('[data-cad-del]').forEach((el) => {
+    el.onclick = () => {
+      cadenceSteps.splice(Number(el.dataset.cadDel), 1);
+      renderCadence();
+    };
+  });
+  updateAutomationsKpis();
 }
+
 $('#cadence-add-btn')?.addEventListener('click', () => {
-  cadenceSteps.push({ delayMinutes: 120, stageFilter: 'all', message: 'Oi! Ficou alguma dúvida sobre o que conversamos?' });
+  const lastDelay = cadenceSteps.length ? Number(cadenceSteps[cadenceSteps.length - 1].delayMinutes || 120) : 0;
+  const nextDelay = lastDelay === 0 ? 120 : (lastDelay < 1440 ? 1440 : lastDelay + 1440);
+  cadenceSteps.push({ delayMinutes: nextDelay, stageFilter: 'all', message: 'Oi! Ficou alguma dúvida sobre o que conversamos?' });
   renderCadence();
 });
+
+document.querySelectorAll('#cadence-panel [data-cadence-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const preset = AUTO_CADENCE_PRESETS[btn.dataset.cadencePreset];
+    if (!preset) return;
+    cadenceSteps = preset.map((st, idx) => ({ id: `step_${idx + 1}`, ...st }));
+    renderCadence();
+    showToast({ title: 'Modelo aplicado', message: 'Revise as mensagens e clique em "Salvar Cadência" para ativar.', type: 'info' });
+  });
+});
+
 $('#cadence-save-btn')?.addEventListener('click', async () => {
-  const res = await api('/api/dashboard/cadence', { method: 'PUT', body: JSON.stringify({ cadence: cadenceSteps }) });
-  cadenceSteps = res?.cadence || cadenceSteps;
-  renderCadence();
+  const btn = $('#cadence-save-btn');
+  setButtonLoading(btn, true, 'Salvando…');
+  try {
+    const sorted = [...cadenceSteps].sort((a, b) => Number(a.delayMinutes || 0) - Number(b.delayMinutes || 0));
+    const res = await api('/api/dashboard/cadence', { method: 'PUT', body: JSON.stringify({ cadence: sorted }) });
+    cadenceSteps = res?.cadence || sorted;
+    renderCadence();
+    showToast({ title: 'Cadência salva', message: `${cadenceSteps.length} etapa(s) ordenada(s) e ativa(s).`, type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Erro ao salvar cadência', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
+
 $('#cadence-run-btn')?.addEventListener('click', async () => {
-  const res = await api('/api/dashboard/cadence/run', { method: 'POST', body: '{}' });
-  alert(`Cadência executada: ${res?.sent || 0} enviada(s), ${res?.skipped || 0} ignorada(s).`);
+  const btn = $('#cadence-run-btn');
+  setButtonLoading(btn, true, 'Executando…');
+  try {
+    const res = await api('/api/dashboard/cadence/run', { method: 'POST', body: '{}' });
+    const sent = Number(res?.sent || 0);
+    const skipped = Number(res?.skipped || 0);
+    showToast({
+      title: 'Cadência executada',
+      message: `${sent} mensagem(ns) enviada(s), ${skipped} conversa(s) ignorada(s).`,
+      type: sent > 0 ? 'success' : 'info',
+    });
+    updateAutomationsKpis();
+  } catch (err) {
+    showToast({ title: 'Falha ao executar cadência', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
+
 $('#followup-publish-btn')?.addEventListener('click', () => {
   publishAdminChanges();
 });
+
+$('#auto-followup-template')?.addEventListener('input', () => {
+  const tpl = $('#auto-followup-template');
+  const cnt = $('#followup-template-count');
+  if (tpl && cnt) cnt.textContent = `${tpl.value.length}/2000`;
+});
+
+document.querySelectorAll('#proactive-followup-panel [data-followup-tpl]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const text = AUTO_FOLLOWUP_TEMPLATES[btn.dataset.followupTpl];
+    const tpl = $('#auto-followup-template');
+    if (!text || !tpl) return;
+    tpl.value = text;
+    tpl.dispatchEvent(new Event('input', { bubbles: true }));
+    tpl.dispatchEvent(new Event('change', { bubbles: true }));
+    tpl.focus();
+  });
+});
+
+document.querySelectorAll('#proactive-followup-panel input[type="checkbox"]').forEach((el) => {
+  el.addEventListener('change', updateAutomationsKpis);
+});
+
+/* --- 3. PÓS-ATENDIMENTO & REPUTAÇÃO --- */
+function updateReputationPreview() {
+  const enabled = Boolean($('#rep-enabled')?.checked);
+  const url = ($('#rep-google-url')?.value || '').trim();
+  const minRating = Number($('#rep-min-rating')?.value || 4);
+  const msg = ($('#rep-survey-msg')?.value || '').trim()
+    || 'Obrigado pelo contato! De 1 a 5, como você avalia nosso atendimento hoje?';
+
+  const statusLabel = $('#rep-status-label');
+  if (statusLabel) statusLabel.textContent = enabled ? 'Ativo' : 'Inativo';
+
+  const bubble = $('#rep-preview-bubble');
+  if (bubble) bubble.textContent = msg;
+
+  const routeEl = $('#rep-preview-route');
+  if (routeEl) {
+    routeEl.textContent = url
+      ? `Notas ≥ ${minRating} recebem o link ${url.slice(0, 48)}${url.length > 48 ? '…' : ''}`
+      : `Notas ≥ ${minRating} serão direcionadas ao Google assim que o link for preenchido.`;
+  }
+  updateAutomationsKpis();
+}
+
 async function loadReputation() {
   const data = await api('/api/dashboard/reputation');
   const rep = data?.reputation || {};
+  autoUiState.reputation = rep;
   const en = $('#rep-enabled'); if (en) en.checked = Boolean(rep.enabled);
   const url = $('#rep-google-url'); if (url) url.value = rep.googleReviewUrl || '';
+  const rating = $('#rep-min-rating'); if (rating) rating.value = String(rep.minPositiveRating || 4);
   const msg = $('#rep-survey-msg'); if (msg) msg.value = rep.surveyMessage || '';
+  updateReputationPreview();
 }
-$('#rep-save-btn')?.addEventListener('click', async () => {
-  await api('/api/dashboard/reputation', {
-    method: 'PUT',
-    body: JSON.stringify({
-      enabled: Boolean($('#rep-enabled')?.checked),
-      googleReviewUrl: $('#rep-google-url')?.value || '',
-      surveyMessage: $('#rep-survey-msg')?.value || '',
-    }),
-  });
-  alert('Configuração de Reputação salva!');
+
+['#rep-enabled', '#rep-google-url', '#rep-min-rating', '#rep-survey-msg'].forEach((sel) => {
+  $(sel)?.addEventListener('input', updateReputationPreview);
+  $(sel)?.addEventListener('change', updateReputationPreview);
 });
 
+$('#rep-save-btn')?.addEventListener('click', async () => {
+  const btn = $('#rep-save-btn');
+  setButtonLoading(btn, true, 'Salvando…');
+  try {
+    await api('/api/dashboard/reputation', {
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled: Boolean($('#rep-enabled')?.checked),
+        googleReviewUrl: $('#rep-google-url')?.value || '',
+        minPositiveRating: Number($('#rep-min-rating')?.value || 4),
+        surveyMessage: $('#rep-survey-msg')?.value || '',
+      }),
+    });
+    updateReputationPreview();
+    showToast({ title: 'Reputação salva', message: 'Pesquisa de pós-atendimento atualizada.', type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Erro ao salvar reputação', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+  }
+});
+
+/* --- 4. AUTOMAÇÕES POR ESTÁGIO, SLA, CAMPOS EXTRAS & CONTROLE DE ACESSO --- */
 let cachedStageAutomations = [];
+
+function resetStageRuleBuilder() {
+  autoUiState.editingSaIndex = null;
+  if ($('#sa-stage')) $('#sa-stage').value = 'agendado';
+  if ($('#sa-tags')) $('#sa-tags').value = '';
+  if ($('#sa-followup-hours')) $('#sa-followup-hours').value = '';
+  if ($('#sa-notify-admin')) $('#sa-notify-admin').checked = false;
+  if ($('#sa-add-btn')) $('#sa-add-btn').textContent = 'Adicionar Regra';
+  if ($('#sa-cancel-edit-btn')) $('#sa-cancel-edit-btn').hidden = true;
+}
+
 function renderStageAutomationsList() {
   const listEl = $('#sa-rules-list');
   if (!listEl) return;
   if (!cachedStageAutomations.length) {
-    listEl.innerHTML = 'Nenhuma automação configurada.';
+    listEl.innerHTML = '<div class="auto-empty">Nenhuma regra por estágio configurada. Use os atalhos acima ou adicione uma regra para automatizar tags e follow-ups.</div>';
+    updateAutomationsKpis();
     return;
   }
-  listEl.innerHTML = cachedStageAutomations.map((r, idx) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;margin-top:6px;border:1px solid var(--border,rgba(255,255,255,0.08));border-radius:6px;">
-    <div><strong>${esc(r.stage)}</strong> · Tags: ${esc((r.addTags || []).join(', ') || 'nenhuma')} · Follow-up: ${Number(r.followUpHours) || 0}h ${r.notifyAdmin ? '· 🔔 Notifica Admin' : ''}</div>
-    <button type="button" class="btn-handoff" data-sa-del="${idx}">Remover</button>
-  </div>`).join('');
-  listEl.querySelectorAll('[data-sa-del]').forEach(btn => {
+  listEl.innerHTML = cachedStageAutomations.map((r, idx) => {
+    const active = r.enabled !== false;
+    const stageName = AUTO_STAGE_LABELS[r.stage] || r.stage;
+    const actions = [];
+    if (Array.isArray(r.addTags) && r.addTags.length) actions.push(`Tags: ${r.addTags.join(', ')}`);
+    if (Number(r.followUpHours) > 0) actions.push(`Follow-up em ${Number(r.followUpHours)}h`);
+    if (r.notifyAdmin) actions.push('Notifica admin');
+    const summaryText = actions.length ? actions.join(' · ') : 'Sem ações definidas';
+    return `<div class="auto-list-row${active ? '' : ' is-paused'}">
+      <div class="auto-list-main">
+        <div class="auto-list-head">
+          <strong class="auto-list-title">Quando entrar em ${esc(stageName)}</strong>
+          <span class="auto-inline-state${active ? ' is-on' : ''}">${active ? 'Ativa' : 'Pausada'}</span>
+        </div>
+        <div class="auto-list-desc">${esc(summaryText)}</div>
+      </div>
+      <div class="auto-row-actions">
+        <label class="auto-switch" title="${active ? 'Pausar regra' : 'Ativar regra'}">
+          <input type="checkbox" data-sa-toggle="${idx}"${active ? ' checked' : ''} />
+          <span class="auto-switch-track"></span>
+        </label>
+        <button type="button" class="btn-handoff auto-row-btn" data-sa-edit="${idx}">Editar</button>
+        <button type="button" class="btn-handoff auto-row-btn is-danger" data-sa-del="${idx}">Remover</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  listEl.querySelectorAll('[data-sa-toggle]').forEach((input) => {
+    input.onchange = async () => {
+      const idx = Number(input.dataset.saToggle);
+      if (!cachedStageAutomations[idx]) return;
+      cachedStageAutomations[idx] = { ...cachedStageAutomations[idx], enabled: Boolean(input.checked) };
+      try {
+        await saveCrmDraftAndPublish({ crm: { stageAutomations: cachedStageAutomations } });
+        renderStageAutomationsList();
+      } catch (err) {
+        showToast({ title: 'Falha ao atualizar regra', message: err.message, type: 'error' });
+      }
+    };
+  });
+
+  listEl.querySelectorAll('[data-sa-edit]').forEach((btn) => {
+    btn.onclick = () => {
+      const idx = Number(btn.dataset.saEdit);
+      const r = cachedStageAutomations[idx];
+      if (!r) return;
+      autoUiState.editingSaIndex = idx;
+      if ($('#sa-stage')) $('#sa-stage').value = r.stage || 'agendado';
+      if ($('#sa-tags')) $('#sa-tags').value = Array.isArray(r.addTags) ? r.addTags.join(', ') : '';
+      if ($('#sa-followup-hours')) $('#sa-followup-hours').value = Number(r.followUpHours) || '';
+      if ($('#sa-notify-admin')) $('#sa-notify-admin').checked = Boolean(r.notifyAdmin);
+      if ($('#sa-add-btn')) $('#sa-add-btn').textContent = 'Atualizar Regra';
+      if ($('#sa-cancel-edit-btn')) $('#sa-cancel-edit-btn').hidden = false;
+      $('#sa-tags')?.focus();
+    };
+  });
+
+  listEl.querySelectorAll('[data-sa-del]').forEach((btn) => {
     btn.onclick = async () => {
       const idx = Number(btn.dataset.saDel);
       cachedStageAutomations = cachedStageAutomations.filter((_, i) => i !== idx);
-      await saveCrmDraftAndPublish({ crm: { stageAutomations: cachedStageAutomations } });
-      renderStageAutomationsList();
+      if (autoUiState.editingSaIndex === idx) resetStageRuleBuilder();
+      try {
+        await saveCrmDraftAndPublish({ crm: { stageAutomations: cachedStageAutomations } });
+        renderStageAutomationsList();
+        showToast({ title: 'Regra removida', message: 'Automação de estágio excluída.', type: 'info' });
+      } catch (err) {
+        showToast({ title: 'Falha ao remover regra', message: err.message, type: 'error' });
+      }
+    };
+  });
+
+  updateAutomationsKpis();
+}
+
+$('#sa-cancel-edit-btn')?.addEventListener('click', resetStageRuleBuilder);
+
+document.querySelectorAll('#stage-automations-panel [data-sa-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const preset = AUTO_SA_PRESETS[btn.dataset.saPreset];
+    if (!preset) return;
+    autoUiState.editingSaIndex = null;
+    if ($('#sa-stage')) $('#sa-stage').value = preset.stage;
+    if ($('#sa-tags')) $('#sa-tags').value = preset.addTags.join(', ');
+    if ($('#sa-followup-hours')) $('#sa-followup-hours').value = preset.followUpHours || '';
+    if ($('#sa-notify-admin')) $('#sa-notify-admin').checked = Boolean(preset.notifyAdmin);
+    if ($('#sa-add-btn')) $('#sa-add-btn').textContent = 'Adicionar Regra';
+    if ($('#sa-cancel-edit-btn')) $('#sa-cancel-edit-btn').hidden = true;
+  });
+});
+
+// Interactive chip lists for Custom Fields, Whitelist, Blacklist
+function renderChipEditor({ list, containerSel, hiddenSel, countSel, isPhone = false, onChange }) {
+  const box = $(containerSel);
+  const hidden = $(hiddenSel);
+  if (hidden) hidden.value = list.join(', ');
+  if (countSel && $(countSel)) {
+    $(countSel).textContent = `${list.length} ${isPhone ? (list.length === 1 ? 'número' : 'números') : (list.length === 1 ? 'campo' : 'campos')}`;
+  }
+  if (!box) return;
+  box.innerHTML = list.map((item, idx) => `<span class="auto-chip">
+    <span>${esc(item)}</span>
+    <button type="button" class="auto-chip-remove" data-chip-idx="${idx}" aria-label="Remover ${esc(item)}">×</button>
+  </span>`).join('');
+  box.querySelectorAll('[data-chip-idx]').forEach((btn) => {
+    btn.onclick = () => {
+      list.splice(Number(btn.dataset.chipIdx), 1);
+      renderChipEditor({ list, containerSel, hiddenSel, countSel, isPhone, onChange });
+      onChange?.();
     };
   });
 }
+
+function bindChipInput({ inputSel, getList, setList, containerSel, hiddenSel, countSel, isPhone = false, onChange }) {
+  const input = $(inputSel);
+  if (!input) return;
+  const commit = (raw) => {
+    const parts = String(raw || '').split(/[,\n;]+/).map((s) => s.trim()).filter(Boolean);
+    if (!parts.length) return;
+    const next = [...getList()];
+    for (const p of parts) {
+      const cleaned = isPhone ? p.replace(/[^\d+@a-zA-Z._-]/g, '').slice(0, 40) : p.slice(0, 40);
+      if (cleaned && !next.includes(cleaned)) next.push(cleaned);
+    }
+    setList(next);
+    renderChipEditor({ list: getList(), containerSel, hiddenSel, countSel, isPhone, onChange });
+    onChange?.();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      if (input.value.trim()) {
+        commit(input.value);
+        input.value = '';
+      }
+    } else if (e.key === 'Backspace' && !input.value) {
+      const list = getList();
+      if (list.length) {
+        list.pop();
+        renderChipEditor({ list, containerSel, hiddenSel, countSel, isPhone, onChange });
+        onChange?.();
+      }
+    }
+  });
+  input.addEventListener('blur', () => {
+    if (input.value.trim()) {
+      commit(input.value);
+      input.value = '';
+    }
+  });
+}
+
+function renderCustomFieldsChips() {
+  renderChipEditor({
+    list: autoUiState.customFields,
+    containerSel: '#crm-custom-chips',
+    hiddenSel: '#crm-custom-schema',
+    isPhone: false,
+    onChange: updateAutomationsKpis,
+  });
+}
+
+function renderAccessChips() {
+  renderChipEditor({
+    list: autoUiState.whitelist,
+    containerSel: '#ac-whitelist-chips',
+    hiddenSel: '#ac-whitelist',
+    countSel: '#ac-whitelist-count',
+    isPhone: true,
+  });
+  renderChipEditor({
+    list: autoUiState.blacklist,
+    containerSel: '#ac-blacklist-chips',
+    hiddenSel: '#ac-blacklist',
+    countSel: '#ac-blacklist-count',
+    isPhone: true,
+  });
+}
+
+bindChipInput({
+  inputSel: '#crm-custom-chip-input',
+  getList: () => autoUiState.customFields,
+  setList: (v) => { autoUiState.customFields = v; },
+  containerSel: '#crm-custom-chips',
+  hiddenSel: '#crm-custom-schema',
+  onChange: updateAutomationsKpis,
+});
+
+bindChipInput({
+  inputSel: '#ac-whitelist-input',
+  getList: () => autoUiState.whitelist,
+  setList: (v) => { autoUiState.whitelist = v; },
+  containerSel: '#ac-whitelist-chips',
+  hiddenSel: '#ac-whitelist',
+  countSel: '#ac-whitelist-count',
+  isPhone: true,
+});
+
+bindChipInput({
+  inputSel: '#ac-blacklist-input',
+  getList: () => autoUiState.blacklist,
+  setList: (v) => { autoUiState.blacklist = v; },
+  containerSel: '#ac-blacklist-chips',
+  hiddenSel: '#ac-blacklist',
+  countSel: '#ac-blacklist-count',
+  isPhone: true,
+});
+
+document.querySelectorAll('#crm-sla-fields-panel [data-field-suggest]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const field = btn.dataset.fieldSuggest;
+    if (field && !autoUiState.customFields.includes(field)) {
+      autoUiState.customFields.push(field);
+      renderCustomFieldsChips();
+      updateAutomationsKpis();
+    }
+  });
+});
+
+function syncSlaPresetButtons() {
+  const val = String(Number($('#crm-sla-hours')?.value) || 24);
+  document.querySelectorAll('#crm-sla-fields-panel [data-sla-preset]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.slaPreset === val);
+  });
+}
+
+document.querySelectorAll('#crm-sla-fields-panel [data-sla-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if ($('#crm-sla-hours')) $('#crm-sla-hours').value = btn.dataset.slaPreset;
+    syncSlaPresetButtons();
+    updateAutomationsKpis();
+  });
+});
+$('#crm-sla-hours')?.addEventListener('input', () => { syncSlaPresetButtons(); updateAutomationsKpis(); });
+
+function syncAccessModeUi(mode) {
+  const m = ['open', 'whitelist', 'blacklist'].includes(mode) ? mode : 'open';
+  autoUiState.accessMode = m;
+  if ($('#ac-mode')) $('#ac-mode').value = m;
+  document.querySelectorAll('#ac-mode-tabs [data-ac-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.acMode === m);
+  });
+  const hint = $('#ac-mode-hint');
+  if (hint) {
+    if (m === 'whitelist') hint.textContent = 'Somente os números listados na Whitelist (além do dono) recebem resposta da Lia.';
+    else if (m === 'blacklist') hint.textContent = 'A Lia atende todos os contatos, exceto os números incluídos na Blacklist.';
+    else hint.textContent = 'A Lia atende qualquer número privado que enviar mensagem.';
+  }
+}
+
+document.querySelectorAll('#ac-mode-tabs [data-ac-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => syncAccessModeUi(btn.dataset.acMode));
+});
 
 async function saveCrmDraftAndPublish(patch) {
   const cfgData = await api('/api/dashboard/config');
@@ -7083,21 +8693,40 @@ async function loadAccessAndStageAutomations() {
   const data = await api('/api/dashboard/config');
   const active = data?.active || {};
   const ac = active.accessControl || {};
-  if ($('#ac-mode')) $('#ac-mode').value = ac.mode || 'open';
+  syncAccessModeUi(ac.mode || 'open');
   if ($('#ac-ignore-groups')) $('#ac-ignore-groups').checked = ac.ignoreGroups !== false;
-  if ($('#ac-whitelist')) $('#ac-whitelist').value = Array.isArray(ac.whitelist) ? ac.whitelist.join(', ') : '';
-  if ($('#ac-blacklist')) $('#ac-blacklist').value = Array.isArray(ac.blacklist) ? ac.blacklist.join(', ') : '';
+  autoUiState.whitelist = Array.isArray(ac.whitelist) ? [...ac.whitelist] : [];
+  autoUiState.blacklist = Array.isArray(ac.blacklist) ? [...ac.blacklist] : [];
+  renderAccessChips();
+
   if ($('#crm-sla-hours')) $('#crm-sla-hours').value = Number(active.crm?.slaHours) || 24;
-  if ($('#crm-custom-schema')) $('#crm-custom-schema').value = Array.isArray(active.crm?.customFields) ? active.crm.customFields.join(', ') : '';
+  syncSlaPresetButtons();
+  autoUiState.customFields = Array.isArray(active.crm?.customFields) ? [...active.crm.customFields] : [];
+  renderCustomFieldsChips();
+
   cachedStageAutomations = Array.isArray(active.crm?.stageAutomations) ? [...active.crm.stageAutomations] : [];
   renderStageAutomationsList();
+  updateAutomationsKpis();
 }
 
 $('#crm-sla-save-btn')?.addEventListener('click', async () => {
-  const slaHours = Math.max(1, Math.min(720, Number($('#crm-sla-hours')?.value) || 24));
-  const customFields = String($('#crm-custom-schema')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
-  await saveCrmDraftAndPublish({ crm: { stageAutomations: cachedStageAutomations, slaHours, customFields } });
-  alert('SLA e campos customizados salvos e publicados!');
+  const btn = $('#crm-sla-save-btn');
+  const pendingInput = $('#crm-custom-chip-input');
+  if (pendingInput?.value?.trim()) {
+    pendingInput.dispatchEvent(new Event('blur'));
+  }
+  setButtonLoading(btn, true, 'Salvando…');
+  try {
+    const slaHours = Math.max(1, Math.min(720, Number($('#crm-sla-hours')?.value) || 24));
+    const customFields = [...autoUiState.customFields];
+    await saveCrmDraftAndPublish({ crm: { stageAutomations: cachedStageAutomations, slaHours, customFields } });
+    updateAutomationsKpis();
+    showToast({ title: 'SLA e campos salvos', message: `Alerta SLA em ${slaHours}h e ${customFields.length} campo(s) extra(s) publicados.`, type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Falha ao salvar SLA', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
 
 document.addEventListener('click', async (ev) => {
@@ -7117,16 +8746,27 @@ document.addEventListener('click', async (ev) => {
 });
 
 $('#ac-save-btn')?.addEventListener('click', async () => {
-  const splitList = val => String(val || '').split(',').map(s => s.trim()).filter(Boolean);
-  await saveCrmDraftAndPublish({
-    accessControl: {
-      mode: $('#ac-mode')?.value || 'open',
-      ignoreGroups: Boolean($('#ac-ignore-groups')?.checked),
-      whitelist: splitList($('#ac-whitelist')?.value),
-      blacklist: splitList($('#ac-blacklist')?.value)
-    }
+  const btn = $('#ac-save-btn');
+  ['#ac-whitelist-input', '#ac-blacklist-input'].forEach((sel) => {
+    const el = $(sel);
+    if (el?.value?.trim()) el.dispatchEvent(new Event('blur'));
   });
-  alert('Controle de acesso salvo e publicado!');
+  setButtonLoading(btn, true, 'Salvando…');
+  try {
+    await saveCrmDraftAndPublish({
+      accessControl: {
+        mode: $('#ac-mode')?.value || autoUiState.accessMode || 'open',
+        ignoreGroups: Boolean($('#ac-ignore-groups')?.checked),
+        whitelist: [...autoUiState.whitelist],
+        blacklist: [...autoUiState.blacklist],
+      }
+    });
+    showToast({ title: 'Controle de acesso salvo', message: 'Política de atendimento publicada em tempo real.', type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Falha ao salvar acesso', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
 
 $('#sa-add-btn')?.addEventListener('click', async () => {
@@ -7134,111 +8774,764 @@ $('#sa-add-btn')?.addEventListener('click', async () => {
   const addTags = String($('#sa-tags')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
   const followUpHours = Math.max(0, Number($('#sa-followup-hours')?.value) || 0);
   const notifyAdmin = Boolean($('#sa-notify-admin')?.checked);
-  cachedStageAutomations = [...cachedStageAutomations, { stage, addTags, followUpHours, notifyAdmin }];
-  await saveCrmDraftAndPublish({ crm: { stageAutomations: cachedStageAutomations } });
-  if ($('#sa-tags')) $('#sa-tags').value = '';
-  if ($('#sa-followup-hours')) $('#sa-followup-hours').value = '';
-  renderStageAutomationsList();
+  if (!addTags.length && followUpHours <= 0 && !notifyAdmin) {
+    showToast({ title: 'Defina ao menos uma ação', message: 'Adicione tags, um follow-up em horas ou ative a notificação ao admin.', type: 'error' });
+    return;
+  }
+  const btn = $('#sa-add-btn');
+  setButtonLoading(btn, true, 'Salvando…');
+  try {
+    const rule = { stage, addTags, followUpHours, notifyAdmin, enabled: true };
+    if (autoUiState.editingSaIndex !== null && cachedStageAutomations[autoUiState.editingSaIndex]) {
+      const prev = cachedStageAutomations[autoUiState.editingSaIndex];
+      cachedStageAutomations[autoUiState.editingSaIndex] = { ...prev, ...rule, enabled: prev.enabled !== false };
+    } else {
+      cachedStageAutomations = [...cachedStageAutomations, rule];
+    }
+    await saveCrmDraftAndPublish({ crm: { stageAutomations: cachedStageAutomations } });
+    const wasEdit = autoUiState.editingSaIndex !== null;
+    resetStageRuleBuilder();
+    renderStageAutomationsList();
+    showToast({ title: wasEdit ? 'Regra atualizada' : 'Regra adicionada', message: `Gatilho para ${AUTO_STAGE_LABELS[stage] || stage} publicado.`, type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Falha ao salvar regra', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
+
+/* --- TENANTS (Subcontas Multi-tenant em Integrações) --- */
 async function loadTenants() {
   const data = await api('/api/dashboard/tenants');
   const listEl = $('#tenants-list');
-  if (!listEl) return;
   const tenants = Array.isArray(data?.tenants) ? data.tenants : [];
-  listEl.innerHTML = tenants.map((t) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border:1px solid var(--border,rgba(255,255,255,0.08));border-radius:8px;flex-wrap:wrap;">
-    <div><strong>${esc(t.name)}</strong> <span class="pill mini">${esc(t.id)}</span> <span class="ops-muted" style="font-size:12px;">· ${esc(t.whatsappProvider || 'baileys')}</span></div>
-    <div style="display:flex;align-items:center;gap:8px;">
-      <code style="font-size:11px;opacity:0.8;">/webhook/${esc(t.whatsappProvider === 'ghl' ? 'ghl' : 'manychat')}/${esc(t.id)}</code>
-      ${t.id !== 'default' ? `<button type="button" class="btn-handoff" data-tenant-del="${esc(t.id)}">Remover</button>` : ''}
-    </div>
-  </div>`).join('');
+  integUiState.tenants = tenants;
+  const countEl = $('#tenants-count-meta');
+  if (countEl) countEl.textContent = `${tenants.length} subconta${tenants.length === 1 ? '' : 's'}`;
+  updateIntegrationsKpis();
+  if (!listEl) return;
+
+  if (!tenants.length) {
+    listEl.innerHTML = '<div class="integ-empty">Nenhuma subconta configurada.</div>';
+    return;
+  }
+  const origin = (window.location?.origin || '').replace(/\/+$/, '');
+  const providerLabels = { manychat: 'ManyChat', ghl: 'GoHighLevel', baileys: 'Baileys' };
+  listEl.innerHTML = tenants.map((t) => {
+    const provider = t.whatsappProvider || 'baileys';
+    const webhookPath = `/webhook/${provider === 'ghl' ? 'ghl' : 'manychat'}/${t.id}`;
+    const fullUrl = `${origin}${webhookPath}`;
+    return `<div class="integ-list-row">
+      <div class="integ-list-main">
+        <div class="integ-list-head">
+          <strong class="integ-list-title">${esc(t.name)}</strong>
+          <span class="integ-meta-inline">id: <code>${esc(t.id)}</code> · ${esc(providerLabels[provider] || provider)}</span>
+        </div>
+        <code class="integ-url-code">${esc(fullUrl)}</code>
+      </div>
+      <div class="integ-row-actions">
+        <button type="button" class="btn-handoff integ-row-btn" data-tenant-copy="${esc(fullUrl)}">Copiar URL</button>
+        ${t.id !== 'default' ? `<button type="button" class="btn-handoff integ-row-btn is-danger" data-tenant-del="${esc(t.id)}">Remover</button>` : '<span class="integ-meta-inline">Principal</span>'}
+      </div>
+    </div>`;
+  }).join('');
+
+  listEl.querySelectorAll('[data-tenant-copy]').forEach((btn) => {
+    btn.onclick = () => copyTextWithFeedback(btn.dataset.tenantCopy, btn);
+  });
   listEl.querySelectorAll('[data-tenant-del]').forEach((btn) => {
     btn.onclick = async () => {
-      await api(`/api/dashboard/tenants?id=${encodeURIComponent(btn.dataset.tenantDel)}`, { method: 'DELETE' });
-      loadTenants().catch(() => {});
+      if (!armInlineConfirm(btn, 'Confirmar?')) return;
+      try {
+        await api(`/api/dashboard/tenants?id=${encodeURIComponent(btn.dataset.tenantDel)}`, { method: 'DELETE' });
+        showToast({ title: 'Subconta removida', message: `Subconta ${btn.dataset.tenantDel} excluída.`, type: 'info' });
+        await loadTenants();
+      } catch (err) {
+        showToast({ title: 'Erro ao remover subconta', message: err.message, type: 'error' });
+      }
     };
   });
 }
+
 $('#tenant-add-btn')?.addEventListener('click', async () => {
   const id = $('#tenant-id-input')?.value?.trim();
   const name = $('#tenant-name-input')?.value?.trim();
   const whatsappProvider = $('#tenant-provider-input')?.value || 'manychat';
-  if (!id && !name) return;
-  await api('/api/dashboard/tenants', { method: 'POST', body: JSON.stringify({ id, name, whatsappProvider }) });
-  if ($('#tenant-id-input')) $('#tenant-id-input').value = '';
-  if ($('#tenant-name-input')) $('#tenant-name-input').value = '';
-  loadTenants().catch(() => {});
+  if (!id && !name) {
+    showToast({ title: 'Campos obrigatórios', message: 'Informe o ID ou o nome da subconta.', type: 'error' });
+    return;
+  }
+  const btn = $('#tenant-add-btn');
+  setButtonLoading(btn, true, 'Salvando…');
+  try {
+    await api('/api/dashboard/tenants', { method: 'POST', body: JSON.stringify({ id, name, whatsappProvider }) });
+    if ($('#tenant-id-input')) $('#tenant-id-input').value = '';
+    if ($('#tenant-name-input')) $('#tenant-name-input').value = '';
+    await loadTenants();
+    showToast({ title: 'Subconta salva', message: 'Webhook dedicado disponível para uso.', type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Falha ao salvar subconta', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
+
+/* --- 5. LIGAÇÃO PERDIDA (MISSED CALL TEXT-BACK) --- */
+function syncMissedCallUi() {
+  const enabled = Boolean($('#mc-enabled')?.checked);
+  const statusLabel = $('#mc-status-label');
+  if (statusLabel) statusLabel.textContent = enabled ? 'Ativo' : 'Inativo';
+  const delayVal = String(Number($('#mc-delay')?.value) || 60);
+  document.querySelectorAll('#missed-call-panel [data-mc-preset]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mcPreset === delayVal);
+  });
+  const webhookEl = $('#mc-webhook-url');
+  if (webhookEl) {
+    const origin = window.location?.origin || '';
+    webhookEl.textContent = `POST ${origin}/webhook/missed-call`;
+  }
+  updateAutomationsKpis();
+}
+
 async function loadMissedCall() {
   const data = await api('/api/dashboard/missed-call');
   const mc = data?.missedCall || {};
+  autoUiState.missedCall = mc;
   const en = $('#mc-enabled'); if (en) en.checked = Boolean(mc.enabled);
   const d = $('#mc-delay'); if (d) d.value = Number(mc.delaySeconds || 60);
   const m = $('#mc-msg'); if (m) m.value = mc.message || '';
+  syncMissedCallUi();
 }
-$('#mc-save-btn')?.addEventListener('click', async () => {
-  await api('/api/dashboard/missed-call', {
-    method: 'PUT',
-    body: JSON.stringify({
-      enabled: Boolean($('#mc-enabled')?.checked),
-      delaySeconds: Number($('#mc-delay')?.value || 60),
-      message: $('#mc-msg')?.value || '',
-    }),
+
+$('#mc-enabled')?.addEventListener('change', syncMissedCallUi);
+$('#mc-delay')?.addEventListener('input', syncMissedCallUi);
+
+document.querySelectorAll('#missed-call-panel [data-mc-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if ($('#mc-delay')) $('#mc-delay').value = btn.dataset.mcPreset;
+    syncMissedCallUi();
   });
-  alert('Configuração de Ligação Perdida salva!');
+});
+
+$('#mc-copy-webhook-btn')?.addEventListener('click', async () => {
+  const url = `${window.location?.origin || ''}/webhook/missed-call`;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast({ title: 'URL copiada', message: url, type: 'success' });
+  } catch {
+    showToast({ title: 'Falha ao copiar', message: 'Copie o endereço manualmente.', type: 'error' });
+  }
+});
+
+$('#mc-save-btn')?.addEventListener('click', async () => {
+  const btn = $('#mc-save-btn');
+  setButtonLoading(btn, true, 'Salvando…');
+  try {
+    await api('/api/dashboard/missed-call', {
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled: Boolean($('#mc-enabled')?.checked),
+        delaySeconds: Number($('#mc-delay')?.value || 60),
+        message: $('#mc-msg')?.value || '',
+      }),
+    });
+    syncMissedCallUi();
+    showToast({ title: 'Ligação perdida salva', message: 'Retorno automático no WhatsApp atualizado.', type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Erro ao salvar ligação perdida', message: err.message, type: 'error' });
+  } finally {
+    setButtonLoading(btn, false);
+  }
 });
 let customSectorsCache = [];
+const sectorUiState = {
+  search: '',
+  filter: 'all',
+  activeTab: 'geral',
+  editingId: null,
+  idTouched: false,
+  keywords: [],
+  deleteArmed: false,
+};
+
+const SECTOR_PRESETS = {
+  vendas: {
+    name: 'Comercial / Vendas',
+    id: 'vendas',
+    description: 'Orçamentos, planos, preços, propostas comerciais e contratação.',
+    keywords: ['preço', 'valor', 'orçamento', 'plano', 'proposta', 'contratar', 'comprar'],
+    handoffEnabled: false,
+    promptInstructions: 'Seja consultiva, entenda a necessidade do cliente e conduza para agendamento ou fechamento sem prometer descontos fora da tabela.',
+  },
+  suporte: {
+    name: 'Suporte Técnico',
+    id: 'suporte',
+    description: 'Dúvidas de uso, erros técnicos, acesso, senha e orientações passo a passo.',
+    keywords: ['suporte', 'erro', 'bug', 'acesso', 'login', 'senha', 'não funciona', 'ajuda técnica'],
+    handoffEnabled: false,
+    promptInstructions: 'Peça detalhes objetivos do problema e consulte a base de conhecimento antes de escalar para um especialista humano.',
+  },
+  financeiro: {
+    name: 'Financeiro / Cobrança',
+    id: 'financeiro',
+    description: 'Boletos, Pix, faturas, notas fiscais, 2ª via e reembolsos.',
+    keywords: ['boleto', 'fatura', 'pix', 'nota fiscal', 'pagamento', '2a via', 'estorno', 'reembolso'],
+    handoffEnabled: true,
+    promptInstructions: 'Valide os dados básicos do pagamento com clareza e transfira para o financeiro humano em casos de estorno ou negociação.',
+  },
+  agendamento: {
+    name: 'Recepção & Agendamento',
+    id: 'agendamento',
+    description: 'Marcação, confirmação e reagendamento de reuniões ou consultas.',
+    keywords: ['agendar', 'agenda', 'horário', 'marcar', 'consulta', 'reunião', 'reagendar'],
+    handoffEnabled: false,
+    promptInstructions: 'Verifique a disponibilidade na agenda e confirme data, horário e nome completo do cliente antes de finalizar.',
+  },
+  posvenda: {
+    name: 'Pós-venda & Retenção',
+    id: 'pos-venda',
+    description: 'Acompanhamento de clientes ativos, feedbacks, renovações e retenção.',
+    keywords: ['renovação', 'feedback', 'avaliação', 'pós-venda', 'acompanhamento', 'melhoria'],
+    handoffEnabled: false,
+    promptInstructions: 'Acolha o feedback com atenção, registre sugestões relevantes e sinalize riscos de cancelamento com prioridade.',
+  },
+};
+
+function slugifySectorId(raw) {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s/&]+/g, '-')
+    .replace(/[^a-z0-9_-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 64);
+}
+
+function syncSectorModeUI(isHandoff) {
+  const cb = $('#sec-handoff');
+  if (cb) cb.checked = Boolean(isHandoff);
+  const botBtn = $('#sec-mode-bot');
+  const humanBtn = $('#sec-mode-human');
+  if (botBtn) {
+    botBtn.classList.toggle('active', !isHandoff);
+    botBtn.setAttribute('aria-checked', String(!isHandoff));
+  }
+  if (humanBtn) {
+    humanBtn.classList.toggle('active', Boolean(isHandoff));
+    humanBtn.setAttribute('aria-checked', String(Boolean(isHandoff)));
+  }
+}
+
+function renderSectorKeywordChips() {
+  const preview = $('#sec-keywords-preview');
+  const hidden = $('#sec-keywords');
+  const countEl = $('#sec-kw-count');
+  const list = sectorUiState.keywords;
+  if (hidden) hidden.value = list.join(', ');
+  if (countEl) countEl.textContent = `${list.length} ${list.length === 1 ? 'termo' : 'termos'}`;
+  if (!preview) return;
+  if (!list.length) {
+    preview.innerHTML = '<span class="sec-kw-empty">Nenhuma palavra-chave adicionada ainda</span>';
+    return;
+  }
+  preview.innerHTML = list.map((kw, idx) => `<span class="sec-kw-chip"><span>${esc(kw)}</span><button type="button" class="sec-kw-remove" data-sec-kw-del="${idx}" aria-label="Remover ${esc(kw)}">×</button></span>`).join('');
+  preview.querySelectorAll('[data-sec-kw-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.secKwDel);
+      if (Number.isInteger(idx) && idx >= 0) {
+        sectorUiState.keywords.splice(idx, 1);
+        renderSectorKeywordChips();
+        runSectorTriageSimulation();
+      }
+    });
+  });
+}
+
+function addSectorKeywordsFromInput(raw) {
+  const parts = String(raw || '').split(',').map((s) => s.trim().slice(0, 60)).filter(Boolean);
+  if (!parts.length) return;
+  const existingLower = new Set(sectorUiState.keywords.map((k) => k.toLowerCase()));
+  for (const part of parts) {
+    if (sectorUiState.keywords.length >= 50) break;
+    if (!existingLower.has(part.toLowerCase())) {
+      sectorUiState.keywords.push(part);
+      existingLower.add(part.toLowerCase());
+    }
+  }
+  renderSectorKeywordChips();
+  runSectorTriageSimulation();
+}
+
+function updateSectorPromptCounter() {
+  const promptEl = $('#sec-prompt');
+  const countEl = $('#sec-prompt-count');
+  if (promptEl && countEl) {
+    countEl.textContent = `${promptEl.value.length} / 2000`;
+  }
+}
+
+function setSectorModalTab(tabName) {
+  sectorUiState.activeTab = tabName || 'geral';
+  document.querySelectorAll('#sector-modal-tabs .sector-tab-btn').forEach((btn) => {
+    const isAct = btn.dataset.secTab === sectorUiState.activeTab;
+    btn.classList.toggle('active', isAct);
+    btn.setAttribute('aria-selected', String(isAct));
+  });
+  document.querySelectorAll('#sector-modal .sector-tab-pane').forEach((pane) => {
+    pane.classList.toggle('hidden', pane.dataset.secPane !== sectorUiState.activeTab);
+  });
+  if (sectorUiState.activeTab === 'simular') {
+    runSectorTriageSimulation();
+    setTimeout(() => $('#sec-sim-input')?.focus(), 40);
+  }
+}
+
+function runSectorTriageSimulation() {
+  const resultEl = $('#sec-sim-result');
+  const inputEl = $('#sec-sim-input');
+  if (!resultEl) return;
+  const sample = String(inputEl?.value || '').trim();
+  if (!sample) {
+    resultEl.innerHTML = '<div class="sec-sim-empty">Digite uma frase de teste acima ou escolha um exemplo para visualizar qual setor seria acionado.</div>';
+    return;
+  }
+
+  const normalize = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const normSample = normalize(sample);
+
+  // Combine saved sectors with current modal draft (if name or id present)
+  const draftName = $('#sec-name')?.value?.trim() || '';
+  const draftId = slugifySectorId($('#sec-id')?.value?.trim() || draftName);
+  const poolMap = new Map(customSectorsCache.map((s) => [s.id, { ...s, _isDraft: false }]));
+  if (draftId || draftName) {
+    poolMap.set(draftId || '__draft__', {
+      id: draftId || 'rascunho',
+      name: draftName || draftId || 'Setor em edição',
+      keywords: [...sectorUiState.keywords],
+      handoffEnabled: Boolean($('#sec-handoff')?.checked),
+      isActive: Boolean($('#sec-active')?.checked ?? true),
+      responsiblePhone: $('#sec-phone')?.value?.trim() || '',
+      _isDraft: true,
+    });
+  }
+
+  const scored = [];
+  for (const sec of poolMap.values()) {
+    if (sec.isActive === false) continue;
+    const matched = (sec.keywords || []).filter((kw) => {
+      const nkw = normalize(kw);
+      return nkw && normSample.includes(nkw);
+    });
+    if (matched.length > 0) {
+      scored.push({ sector: sec, matched, score: matched.length * 10 + matched.reduce((a, k) => a + k.length, 0) });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score);
+
+  if (!scored.length) {
+    resultEl.innerHTML = `<div class="sec-sim-empty">Nenhuma palavra-chave direta encontrada para esta frase. A Lia usará o entendimento semântico da IA para classificar a intenção.</div>`;
+    return;
+  }
+
+  const top = scored[0];
+  const others = scored.slice(1, 3);
+  resultEl.innerHTML = `
+    <div class="sec-sim-winner">
+      <div class="sec-sim-winner-head">
+        <div>
+          <span class="sec-sim-kicker">Destino previsto${top.sector._isDraft ? ' · Rascunho atual' : ''}</span>
+          <strong>${esc(top.sector.name)} <code>${esc(top.sector.id)}</code></strong>
+        </div>
+        <span class="sec-card-mode ${top.sector.handoffEnabled ? 'is-human' : 'is-bot'}">${top.sector.handoffEnabled ? 'Handoff humano' : 'IA atende'}</span>
+      </div>
+      <div class="sec-sim-matches">Termos reconhecidos: ${top.matched.map((m) => `<strong>${esc(m)}</strong>`).join(', ')}</div>
+    </div>
+    ${others.length ? `<div class="sec-sim-others">Outras correspondências: ${others.map((o) => `${esc(o.sector.name)} (${o.matched.length})`).join(' · ')}</div>` : ''}
+  `;
+}
+
+function openSectorModal(sector = null, { tab = 'geral', isClone = false } = {}) {
+  const modal = $('#sector-modal');
+  if (!modal) return;
+  const isEdit = Boolean(sector && !isClone);
+  sectorUiState.editingId = isEdit ? sector.id : null;
+  sectorUiState.idTouched = isEdit;
+  sectorUiState.deleteArmed = false;
+
+  const titleEl = $('#sector-modal-title');
+  const subEl = $('#sector-modal-subtitle');
+  const presetsWrap = $('#sec-presets-wrap');
+  const idInput = $('#sec-id');
+  const idHint = $('#sec-id-hint');
+  const delBtn = $('#sec-delete-btn');
+  const saveBtn = $('#sec-save-btn');
+  const modeInput = $('#sec-edit-mode');
+
+  if (modeInput) modeInput.value = isEdit ? 'edit' : 'create';
+  if (titleEl) {
+    titleEl.textContent = isEdit
+      ? `Configurar Setor · ${sector.name}`
+      : (isClone ? `Duplicar Setor` : 'Novo Setor');
+  }
+  if (subEl) {
+    subEl.textContent = isEdit
+      ? `ID: ${sector.id} · Ajuste triagem, palavras-chave e instruções da IA`
+      : 'Configure identidade, palavras-chave de triagem e comportamento da IA';
+  }
+  if (presetsWrap) presetsWrap.classList.toggle('hidden', isEdit);
+  if (delBtn) {
+    delBtn.classList.toggle('hidden', !isEdit);
+    delBtn.textContent = 'Remover Setor';
+  }
+  if (saveBtn) saveBtn.textContent = isEdit ? 'Salvar Alterações' : 'Criar Setor';
+
+  const baseName = isClone && sector ? `${sector.name} (Cópia)` : (sector?.name || '');
+  const baseId = isClone && sector ? slugifySectorId(`${sector.id}-copia`) : (sector?.id || '');
+
+  if ($('#sec-name')) $('#sec-name').value = baseName;
+  if (idInput) {
+    idInput.value = baseId;
+    idInput.readOnly = isEdit;
+  }
+  if (idHint) {
+    idHint.textContent = isEdit
+      ? 'Identificador fixo para manter vínculo com leads e histórico'
+      : 'Gerado automaticamente a partir do nome';
+  }
+  if ($('#sec-description')) $('#sec-description').value = sector?.description || '';
+  if ($('#sec-phone')) $('#sec-phone').value = sector?.responsiblePhone || '';
+  if ($('#sec-active')) $('#sec-active').checked = sector ? sector.isActive !== false : true;
+  if ($('#sec-prompt')) $('#sec-prompt').value = sector?.promptInstructions || '';
+  if ($('#sec-keyword-add')) $('#sec-keyword-add').value = '';
+
+  sectorUiState.keywords = Array.isArray(sector?.keywords) ? [...sector.keywords] : [];
+  syncSectorModeUI(Boolean(sector?.handoffEnabled));
+  renderSectorKeywordChips();
+  updateSectorPromptCounter();
+  setSectorModalTab(tab);
+
+  modal.classList.remove('hidden');
+  if (tab === 'geral') {
+    setTimeout(() => $('#sec-name')?.focus(), 40);
+  }
+}
+
+function closeSectorModal() {
+  const modal = $('#sector-modal');
+  if (modal) modal.classList.add('hidden');
+  sectorUiState.deleteArmed = false;
+}
+
+function renderCustomSectorsList() {
+  const listEl = $('#sectors-list');
+  const totalEl = $('#sectors-total-meta');
+  if (!listEl) return;
+
+  const activeCount = customSectorsCache.filter((s) => s.isActive !== false).length;
+  if (totalEl) {
+    totalEl.textContent = `${customSectorsCache.length} ${customSectorsCache.length === 1 ? 'setor' : 'setores'} · ${activeCount} ${activeCount === 1 ? 'ativo' : 'ativos'}`;
+  }
+
+  const q = sectorUiState.search.trim().toLowerCase();
+  const filtered = customSectorsCache.filter((s) => {
+    const isActive = s.isActive !== false;
+    if (sectorUiState.filter === 'ai' && (s.handoffEnabled || !isActive)) return false;
+    if (sectorUiState.filter === 'handoff' && (!s.handoffEnabled || !isActive)) return false;
+    if (sectorUiState.filter === 'inactive' && isActive) return false;
+    if (!q) return true;
+    const hay = [s.name, s.id, s.description, s.promptInstructions, ...(s.keywords || []), s.responsiblePhone]
+      .filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="panel sectors-empty-state">
+      <strong>${customSectorsCache.length ? 'Nenhum setor encontrado neste filtro' : 'Nenhum setor cadastrado'}</strong>
+      <p>${customSectorsCache.length ? 'Tente ajustar a busca ou limpar o filtro selecionado.' : 'Crie seu primeiro setor para organizar a triagem automática da Lia.'}</p>
+      ${customSectorsCache.length ? '' : '<button type="button" class="btn-handoff primary" id="sec-empty-create-btn">Criar Primeiro Setor</button>'}
+    </div>`;
+    $('#sec-empty-create-btn')?.addEventListener('click', () => openSectorModal(null));
+    return;
+  }
+
+  listEl.innerHTML = filtered.map((s) => {
+    const isActive = s.isActive !== false;
+    const keywords = Array.isArray(s.keywords) ? s.keywords : [];
+    const shownKws = keywords.slice(0, 6);
+    const extraKws = keywords.length - shownKws.length;
+    const phoneText = s.responsiblePhone ? `Resp.: ${esc(s.responsiblePhone)}` : '';
+    return `<article class="panel sector-card ${isActive ? '' : 'is-paused'}" data-sector-card="${esc(s.id)}">
+      <div class="sector-card-head">
+        <div class="sector-card-identity">
+          <div class="sector-card-title-row">
+            <strong>${esc(s.name)}</strong>
+            <code class="sector-card-id">${esc(s.id)}</code>
+          </div>
+          <div class="sector-card-meta-line">
+            <span class="sec-card-mode ${s.handoffEnabled ? 'is-human' : 'is-bot'}">${s.handoffEnabled ? 'Handoff humano' : 'IA atende'}</span>
+            ${!isActive ? '<span class="sector-card-sep">·</span><span class="sec-card-paused-label">Pausado</span>' : ''}
+            ${phoneText ? `<span class="sector-card-sep">·</span><span class="sector-card-phone">${phoneText}</span>` : ''}
+          </div>
+        </div>
+        <label class="sector-card-switch" title="${isActive ? 'Pausar setor na triagem' : 'Reativar setor na triagem'}">
+          <input type="checkbox" data-sec-toggle="${esc(s.id)}" ${isActive ? 'checked' : ''} aria-label="Alternar status do setor ${esc(s.name)}" />
+        </label>
+      </div>
+
+      ${s.description ? `<p class="sector-card-desc">${esc(s.description)}</p>` : ''}
+      ${s.promptInstructions ? `<p class="sector-card-prompt">${esc(s.promptInstructions)}</p>` : ''}
+
+      <div class="sector-card-keywords">
+        ${shownKws.length
+          ? `${shownKws.map((k) => `<span class="sector-kw-tag">${esc(k)}</span>`).join('')}${extraKws > 0 ? `<span class="sector-kw-more">+${extraKws}</span>` : ''}`
+          : '<span class="sector-kw-none">Sem palavras-chave configuradas</span>'}
+      </div>
+
+      <div class="sector-card-foot">
+        <button type="button" class="btn-handoff btn-sm" data-sec-edit="${esc(s.id)}">Configurar</button>
+        <button type="button" class="btn-handoff btn-sm" data-sec-clone="${esc(s.id)}" title="Criar novo setor a partir deste">Duplicar</button>
+      </div>
+    </article>`;
+  }).join('');
+
+  listEl.querySelectorAll('[data-sec-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const s = customSectorsCache.find((x) => x.id === btn.dataset.secEdit);
+      if (s) openSectorModal(s, { tab: 'geral' });
+    });
+  });
+
+  listEl.querySelectorAll('[data-sec-clone]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const s = customSectorsCache.find((x) => x.id === btn.dataset.secClone);
+      if (s) openSectorModal(s, { tab: 'geral', isClone: true });
+    });
+  });
+
+  listEl.querySelectorAll('[data-sec-toggle]').forEach((chk) => {
+    chk.addEventListener('change', async () => {
+      const id = chk.dataset.secToggle;
+      const s = customSectorsCache.find((x) => x.id === id);
+      if (!s) return;
+      const nextActive = chk.checked;
+      chk.disabled = true;
+      try {
+        await api('/api/dashboard/sectors-custom', {
+          method: 'POST',
+          body: JSON.stringify({ ...s, isActive: nextActive }),
+        });
+        s.isActive = nextActive;
+        syncSectorDropdowns(customSectorsCache);
+        renderCustomSectorsList();
+        showToast({
+          title: nextActive ? 'Setor ativado' : 'Setor pausado',
+          message: `${s.name} foi ${nextActive ? 'reativado na triagem' : 'pausado na triagem'}.`,
+          type: 'success',
+        });
+      } catch (err) {
+        chk.checked = !nextActive;
+        showToast({ title: 'Erro ao atualizar setor', message: err?.message || 'Não foi possível alterar o status.', type: 'error' });
+      } finally {
+        chk.disabled = false;
+      }
+    });
+  });
+}
+
 async function loadCustomSectors() {
   const data = await api('/api/dashboard/sectors-custom');
   customSectorsCache = Array.isArray(data?.sectors) ? data.sectors : [];
-  const listEl = $('#sectors-list');
-  if (!listEl) return;
-  listEl.innerHTML = customSectorsCache.map((s) => `<div class="panel" style="padding:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
-    <div style="flex:1;min-width:220px;">
-      <div><strong>${esc(s.name)}</strong> <span class="pill mini">${esc(s.id)}</span> ${s.handoffEnabled ? '<span class="pill mini amber">Handoff direto</span>' : '<span class="pill mini mint">IA atende</span>'}</div>
-      <div class="ops-muted" style="font-size:12px;margin-top:4px;">Palavras-chave: ${esc((s.keywords || []).join(', ') || '-')}</div>
-      <div style="font-size:12px;margin-top:4px;">${esc(s.promptInstructions || '')}</div>
-    </div>
-    <div style="display:flex;gap:6px;">
-      <button type="button" class="btn-handoff" data-sec-edit="${esc(s.id)}">Editar</button>
-      <button type="button" class="btn-handoff" data-sec-del="${esc(s.id)}">Remover</button>
-    </div>
-  </div>`).join('');
-  listEl.querySelectorAll('[data-sec-edit]').forEach((btn) => {
-    btn.onclick = () => {
-      const s = customSectorsCache.find((x) => x.id === btn.dataset.secEdit);
-      if (!s) return;
-      if ($('#sec-id')) $('#sec-id').value = s.id;
-      if ($('#sec-name')) $('#sec-name').value = s.name;
-      if ($('#sec-phone')) $('#sec-phone').value = s.responsiblePhone || '';
-      if ($('#sec-handoff')) $('#sec-handoff').checked = Boolean(s.handoffEnabled);
-      if ($('#sec-keywords')) $('#sec-keywords').value = (s.keywords || []).join(', ');
-      if ($('#sec-prompt')) $('#sec-prompt').value = s.promptInstructions || '';
-    };
-  });
-  listEl.querySelectorAll('[data-sec-del]').forEach((btn) => {
-    btn.onclick = async () => {
-      await api(`/api/dashboard/sectors-custom?id=${encodeURIComponent(btn.dataset.secDel)}`, { method: 'DELETE' });
-      loadCustomSectors().catch(() => {});
-    };
-  });
+  syncSectorDropdowns(customSectorsCache);
+  renderCustomSectorsList();
 }
-$('#sec-save-btn')?.addEventListener('click', async () => {
-  const id = $('#sec-id')?.value?.trim();
-  const name = $('#sec-name')?.value?.trim();
-  if (!id && !name) return;
-  await api('/api/dashboard/sectors-custom', {
-    method: 'POST',
-    body: JSON.stringify({
-      id,
-      name,
-      responsiblePhone: $('#sec-phone')?.value?.trim() || '',
-      handoffEnabled: Boolean($('#sec-handoff')?.checked),
-      keywords: $('#sec-keywords')?.value || '',
-      promptInstructions: $('#sec-prompt')?.value || '',
-    }),
+
+// Toolbar & Header Triggers
+$('#sec-new-btn')?.addEventListener('click', () => openSectorModal(null, { tab: 'geral' }));
+$('#sec-triage-test-btn')?.addEventListener('click', () => openSectorModal(null, { tab: 'simular' }));
+
+$('#sectors-search')?.addEventListener('input', (e) => {
+  sectorUiState.search = e.target.value || '';
+  renderCustomSectorsList();
+});
+
+$('#sectors-filter-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-sec-filter]');
+  if (!btn) return;
+  sectorUiState.filter = btn.dataset.secFilter || 'all';
+  document.querySelectorAll('#sectors-filter-tabs .sectors-filter-btn').forEach((b) => {
+    b.classList.toggle('active', b === btn);
   });
-  loadCustomSectors().catch(() => {});
+  renderCustomSectorsList();
+});
+
+// Modal Tabs, Close, Presets, Auto-Slug, Keywords, Mode & Prompt Helpers
+$('#sector-modal-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-sec-tab]');
+  if (btn) setSectorModalTab(btn.dataset.secTab);
+});
+
+$('#sector-modal-close')?.addEventListener('click', closeSectorModal);
+$('#sec-cancel-btn')?.addEventListener('click', closeSectorModal);
+$('#sector-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('#sector-modal')) closeSectorModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('#sector-modal') && !$('#sector-modal').classList.contains('hidden')) {
+    closeSectorModal();
+  }
+});
+
+$('#sec-name')?.addEventListener('input', (e) => {
+  if (sectorUiState.editingId || sectorUiState.idTouched) return;
+  const idEl = $('#sec-id');
+  if (idEl) idEl.value = slugifySectorId(e.target.value);
+});
+
+$('#sec-id')?.addEventListener('input', (e) => {
+  if (sectorUiState.editingId) return;
+  sectorUiState.idTouched = Boolean(e.target.value.trim());
+});
+
+$('#sec-presets-row')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-sec-preset]');
+  if (!btn) return;
+  const preset = SECTOR_PRESETS[btn.dataset.secPreset];
+  if (!preset) return;
+  if ($('#sec-name')) $('#sec-name').value = preset.name;
+  if ($('#sec-id') && !$('#sec-id').readOnly) {
+    $('#sec-id').value = preset.id;
+    sectorUiState.idTouched = false;
+  }
+  if ($('#sec-description')) $('#sec-description').value = preset.description;
+  if ($('#sec-prompt')) $('#sec-prompt').value = preset.promptInstructions;
+  sectorUiState.keywords = [...preset.keywords];
+  syncSectorModeUI(Boolean(preset.handoffEnabled));
+  renderSectorKeywordChips();
+  updateSectorPromptCounter();
+  showToast({ title: 'Modelo aplicado', message: `Campos preenchidos com o modelo "${preset.name}".`, type: 'info', duration: 2600 });
+});
+
+$('#sec-keyword-add-btn')?.addEventListener('click', () => {
+  const inp = $('#sec-keyword-add');
+  if (!inp) return;
+  addSectorKeywordsFromInput(inp.value);
+  inp.value = '';
+  inp.focus();
+});
+
+$('#sec-keyword-add')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ',') {
+    e.preventDefault();
+    const inp = e.currentTarget;
+    addSectorKeywordsFromInput(inp.value);
+    inp.value = '';
+  }
+});
+
+$('#sec-mode-bot')?.addEventListener('click', () => syncSectorModeUI(false));
+$('#sec-mode-human')?.addEventListener('click', () => syncSectorModeUI(true));
+$('#sec-prompt')?.addEventListener('input', updateSectorPromptCounter);
+
+$('#sec-prompt-helpers')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-sec-snippet]');
+  const promptEl = $('#sec-prompt');
+  if (!btn || !promptEl) return;
+  const snippet = btn.dataset.secSnippet || '';
+  const cur = promptEl.value.trim();
+  if (!cur.includes(snippet)) {
+    promptEl.value = cur ? `${cur}\n${snippet}` : snippet;
+    updateSectorPromptCounter();
+  }
+  promptEl.focus();
+});
+
+$('#sec-sim-input')?.addEventListener('input', runSectorTriageSimulation);
+$('#sector-modal')?.addEventListener('click', (e) => {
+  const sampleBtn = e.target.closest('[data-sec-sample]');
+  if (!sampleBtn) return;
+  const inp = $('#sec-sim-input');
+  if (inp) {
+    inp.value = sampleBtn.dataset.secSample || '';
+    runSectorTriageSimulation();
+  }
+});
+
+$('#sec-delete-btn')?.addEventListener('click', async () => {
+  const id = sectorUiState.editingId;
+  const btn = $('#sec-delete-btn');
+  if (!id || !btn) return;
+  if (!sectorUiState.deleteArmed) {
+    sectorUiState.deleteArmed = true;
+    btn.textContent = 'Confirmar Exclusão';
+    setTimeout(() => {
+      if (sectorUiState.deleteArmed && btn) {
+        sectorUiState.deleteArmed = false;
+        btn.textContent = 'Remover Setor';
+      }
+    }, 4500);
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await api(`/api/dashboard/sectors-custom?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    closeSectorModal();
+    await loadCustomSectors();
+    showToast({ title: 'Setor removido', message: `O setor "${id}" foi excluído com sucesso.`, type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Erro ao remover setor', message: err?.message || 'Não foi possível remover o setor.', type: 'error' });
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#sec-save-btn')?.addEventListener('click', async () => {
+  const pendingKw = $('#sec-keyword-add')?.value?.trim();
+  if (pendingKw) {
+    addSectorKeywordsFromInput(pendingKw);
+    if ($('#sec-keyword-add')) $('#sec-keyword-add').value = '';
+  }
+
+  const name = $('#sec-name')?.value?.trim() || '';
+  const id = slugifySectorId($('#sec-id')?.value?.trim() || name);
+  if (!name && !id) {
+    setSectorModalTab('geral');
+    $('#sec-name')?.focus();
+    showToast({ title: 'Informe o nome do setor', message: 'Preencha pelo menos o nome para cadastrar o setor.', type: 'warning' });
+    return;
+  }
+
+  const saveBtn = $('#sec-save-btn');
+  const wasEdit = Boolean(sectorUiState.editingId);
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    await api('/api/dashboard/sectors-custom', {
+      method: 'POST',
+      body: JSON.stringify({
+        id,
+        name: name || id,
+        description: $('#sec-description')?.value?.trim() || '',
+        responsiblePhone: $('#sec-phone')?.value?.trim() || '',
+        handoffEnabled: Boolean($('#sec-handoff')?.checked),
+        isActive: Boolean($('#sec-active')?.checked ?? true),
+        keywords: sectorUiState.keywords,
+        promptInstructions: $('#sec-prompt')?.value?.trim() || '',
+      }),
+    });
+    closeSectorModal();
+    await loadCustomSectors();
+    showToast({
+      title: wasEdit ? 'Setor atualizado' : 'Setor cadastrado',
+      message: `${name || id} salvo e sincronizado com a triagem.`,
+      type: 'success',
+    });
+  } catch (err) {
+    showToast({ title: 'Erro ao salvar setor', message: err?.message || 'Verifique os campos e tente novamente.', type: 'error' });
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
 });
 
 // ============================================================================
@@ -7423,9 +9716,741 @@ $('#agenda-form-save')?.addEventListener('click', async () => {
       message: res?.googleSyncError ? `Salvo no CRM (Google: ${res.googleSyncError})` : title,
       type: 'success'
     });
+    if (state.view === 'inicio') renderInicio();
   } catch (err) {
     showToast({ title: 'Erro ao salvar', message: err.message, type: 'error' });
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = orig; }
   }
 });
+
+// ============================================================================
+// INÍCIO — CENTRAL EXECUTIVA DO CRM (ESTILO APPLE · INTERATIVA)
+// ============================================================================
+const inicioState = {
+  range: '30d',
+  sector: '',
+  funnelMetric: 'count',
+  chartMetric: 'messages',
+  ringMode: 'mode',
+  leadSort: 'priority',
+  stageFilter: ''
+};
+
+function getSectorDisplayName(sectorId) {
+  if (!sectorId) return 'Geral';
+  const match = (state.customSectors || []).find((s) => s.id === sectorId);
+  return match?.name || sectorId;
+}
+
+function getInicioCanonicalLeads() {
+  const instDigits = String(state.activeInstancePhone || '').replace(/\D/g, '');
+  const now = Date.now();
+  const rangeMs = inicioState.range === '7d'
+    ? 7 * 86400000
+    : inicioState.range === '30d'
+      ? 30 * 86400000
+      : 0;
+  const cutoff = rangeMs ? now - rangeMs : 0;
+
+  return (state.sessions || []).filter((s) => {
+    if (s.origin === 'simulation' || s.isInternal || s.archived || s.notALead) return false;
+    if (s.phoneFormatted === 'Canal Interno Copiloto') return false;
+    const rawP = String(s.rawPhone || s.phone || '');
+    if (/^[a-z0-9_]+_self$/i.test(rawP) || rawP === 'owner_self') return false;
+    const digits = rawP.replace(/\D/g, '');
+    if (instDigits && digits && digits === instDigits) return false;
+    if (inicioState.sector && (s.sectorId || '') !== inicioState.sector) return false;
+    if (cutoff > 0) {
+      const ts = Number(s.lastActivityTime || 0) || Date.parse(s.updatedAt || '') || 0;
+      if (ts > 0 && ts < cutoff) return false;
+    }
+    return true;
+  });
+}
+
+function buildInicioDailySeries(leads) {
+  const daysCount = inicioState.range === '7d' ? 7 : 14;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const buckets = [];
+  const bucketMap = new Map();
+  for (let i = daysCount - 1; i >= 0; i--) {
+    const d = new Date(today.getTime() - i * 86400000);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const shortLabel = daysCount <= 7
+      ? d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace(/\.$/, '')
+      : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    const fullLabel = d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' }).replace(/\.$/, '');
+    const entry = { key, shortLabel, fullLabel, messages: 0, leadPhones: new Set() };
+    buckets.push(entry);
+    bucketMap.set(key, entry);
+  }
+
+  for (const s of leads) {
+    const history = Array.isArray(s.history) ? s.history : [];
+    let matchedMsg = false;
+    for (const msg of history) {
+      const rawTs = msg?.createdAt || msg?.at || msg?.timestamp || msg?.ts;
+      const ms = typeof rawTs === 'number' ? rawTs : Date.parse(rawTs || '');
+      if (!Number.isFinite(ms) || ms <= 0) continue;
+      const d = new Date(ms);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const b = bucketMap.get(key);
+      if (b) {
+        b.messages += 1;
+        b.leadPhones.add(s.phone);
+        matchedMsg = true;
+      }
+    }
+    if (!matchedMsg) {
+      const ts = Number(s.lastActivityTime || 0) || Date.parse(s.updatedAt || '') || 0;
+      if (ts > 0) {
+        const d = new Date(ts);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const b = bucketMap.get(key);
+        if (b) {
+          b.leadPhones.add(s.phone);
+          b.messages += Math.max(1, Math.min(history.length || 1, 3));
+        }
+      }
+    }
+  }
+
+  return buckets.map((b) => ({
+    key: b.key,
+    shortLabel: b.shortLabel,
+    fullLabel: b.fullLabel,
+    messages: b.messages,
+    leads: b.leadPhones.size
+  }));
+}
+
+function buildSmoothPath(points) {
+  if (!points.length) return '';
+  if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function renderInicio() {
+  const root = $('#inicio-view');
+  if (!root) return;
+
+  const leads = getInicioCanonicalLeads();
+  const totalLeads = leads.length;
+  const openLeads = leads.filter((s) => (s.funnelStage || 'novo') !== 'fechado');
+  const closedLeads = leads.filter((s) => (s.funnelStage || 'novo') === 'fechado');
+  const scheduledLeads = leads.filter((s) => (s.funnelStage || 'novo') === 'agendado');
+  const humanLeads = leads.filter((s) => s.human);
+  const botLeads = leads.filter((s) => !s.human);
+
+  const openPipelineVal = openLeads.reduce((sum, s) => sum + Number(s.dealValue || 0), 0);
+  const closedVal = closedLeads.reduce((sum, s) => sum + Number(s.dealValue || 0), 0);
+  const totalPipelineVal = openPipelineVal + closedVal;
+  const valuedLeads = leads.filter((s) => Number(s.dealValue || 0) > 0);
+  const avgTicket = valuedLeads.length ? totalPipelineVal / valuedLeads.length : 0;
+
+  const convRate = totalLeads ? Math.round((closedLeads.length / totalLeads) * 100) : 0;
+  const schedRate = totalLeads ? Math.round(((scheduledLeads.length + closedLeads.length) / totalLeads) * 100) : 0;
+  const liaPct = totalLeads ? Math.round((botLeads.length / totalLeads) * 100) : 100;
+  const closedSharePct = totalPipelineVal > 0 ? Math.round((closedVal / totalPipelineVal) * 100) : 0;
+
+  const slaAlertLeads = leads.filter((s) => {
+    const st = String(s.sla?.status || '').toLowerCase();
+    return st === 'breached' || st === 'overdue' || st === 'warning';
+  });
+
+  const activeAgendaItems = (agendaState.items || []).filter((item) => {
+    const st = String(item.status || 'scheduled').toLowerCase();
+    return !['completed', 'sent', 'fulfilled', 'cancelled', 'missed', 'no_show'].includes(st);
+  }).sort((a, b) => (Date.parse(a.startAt || '') || 0) - (Date.parse(b.startAt || '') || 0));
+
+  const agendaMeetings = activeAgendaItems.filter((i) => i.type === 'meeting' || i.type === 'google').length;
+  const agendaReminders = activeAgendaItems.filter((i) => i.type === 'reminder' || i.type === 'commitment').length;
+
+  // Subtitle summary (unboxed Apple-style metadata)
+  const rangeLabel = inicioState.range === '7d' ? 'Últimos 7 dias' : inicioState.range === '30d' ? 'Últimos 30 dias' : 'Todo o histórico';
+  const sectorSuffix = inicioState.sector ? ` · Setor ${getSectorDisplayName(inicioState.sector)}` : '';
+  const subEl = $('#inicio-subtitle');
+  if (subEl) {
+    subEl.textContent = `${rangeLabel}${sectorSuffix} · ${totalLeads} ${totalLeads === 1 ? 'lead ativo' : 'leads ativos'} · ${humanLeads.length} em atendimento humano`;
+  }
+
+  // 1) KPI Strip
+  const kpiEl = $('#inicio-kpi-grid');
+  if (kpiEl) {
+    kpiEl.innerHTML = `
+      <button type="button" class="crmh-kpi" data-kpi-nav="funnel">
+        <div class="crmh-kpi-top">
+          <span class="crmh-kpi-label">Pipeline em aberto</span>
+          <span class="crmh-kpi-delta ${closedVal > 0 ? 'is-positive' : ''}">${closedVal > 0 ? `${formatBRL(closedVal)} fechados` : `${openLeads.length} em curso`}</span>
+        </div>
+        <strong class="crmh-kpi-value">${esc(formatBRL(openPipelineVal))}</strong>
+        <div class="crmh-kpi-meter" aria-hidden="true">
+          <span class="crmh-kpi-meter-fill is-emerald" style="width:${Math.max(closedSharePct, totalPipelineVal > 0 ? 6 : 0)}%"></span>
+        </div>
+        <span class="crmh-kpi-meta">${openLeads.length} em negociação · Ticket médio ${avgTicket > 0 ? esc(formatBRL(avgTicket)) : '—'}</span>
+      </button>
+
+      <button type="button" class="crmh-kpi" data-kpi-nav="contacts">
+        <div class="crmh-kpi-top">
+          <span class="crmh-kpi-label">Leads no funil</span>
+          <span class="crmh-kpi-delta ${convRate > 0 ? 'is-positive' : ''}">${convRate}% conversão</span>
+        </div>
+        <strong class="crmh-kpi-value">${totalLeads}</strong>
+        <div class="crmh-kpi-meter" aria-hidden="true">
+          <span class="crmh-kpi-meter-fill is-teal" style="width:${Math.min(100, Math.max(convRate, totalLeads > 0 ? 6 : 0))}%"></span>
+        </div>
+        <span class="crmh-kpi-meta">${scheduledLeads.length} agendados · ${closedLeads.length} fechados</span>
+      </button>
+
+      <button type="button" class="crmh-kpi" data-kpi-nav="${humanLeads.length > 0 ? 'handoff' : 'inbox'}">
+        <div class="crmh-kpi-top">
+          <span class="crmh-kpi-label">Autonomia Lia IA</span>
+          <span class="crmh-kpi-delta ${humanLeads.length > 0 ? 'is-warm' : 'is-positive'}">${humanLeads.length > 0 ? `${humanLeads.length} humano` : '100% automático'}</span>
+        </div>
+        <strong class="crmh-kpi-value">${liaPct}%</strong>
+        <div class="crmh-kpi-meter is-dual" aria-hidden="true">
+          <span class="crmh-kpi-meter-fill is-emerald" style="width:${liaPct}%"></span>
+          <span class="crmh-kpi-meter-fill is-orange" style="width:${100 - liaPct}%"></span>
+        </div>
+        <span class="crmh-kpi-meta">${botLeads.length} com a Lia · ${humanLeads.length} na fila humana</span>
+      </button>
+
+      <button type="button" class="crmh-kpi" data-kpi-nav="agenda">
+        <div class="crmh-kpi-top">
+          <span class="crmh-kpi-label">Agenda e SLA</span>
+          <span class="crmh-kpi-delta ${slaAlertLeads.length > 0 ? 'is-danger' : 'is-positive'}">${slaAlertLeads.length > 0 ? `${slaAlertLeads.length} SLA em atenção` : 'SLA em dia'}</span>
+        </div>
+        <strong class="crmh-kpi-value">${activeAgendaItems.length}</strong>
+        <div class="crmh-kpi-meter" aria-hidden="true">
+          <span class="crmh-kpi-meter-fill ${slaAlertLeads.length > 0 ? 'is-danger' : 'is-emerald'}" style="width:${totalLeads ? Math.round(((totalLeads - slaAlertLeads.length) / totalLeads) * 100) : 100}%"></span>
+        </div>
+        <span class="crmh-kpi-meta">${agendaMeetings} reuniões · ${agendaReminders} retornos ativos</span>
+      </button>
+    `;
+    kpiEl.querySelectorAll('[data-kpi-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => showView(btn.getAttribute('data-kpi-nav')));
+    });
+  }
+
+  // 2) Interactive Funnel Flow
+  const funnelBarsEl = $('#inicio-funnel-bars');
+  const funnelFootEl = $('#inicio-funnel-foot');
+  if (funnelBarsEl) {
+    const stageData = FUNNEL_STAGES.map((st, idx) => {
+      const items = leads.filter((s) => (s.funnelStage || 'novo') === st.id);
+      const val = items.reduce((sum, s) => sum + Number(s.dealValue || 0), 0);
+      return { id: st.id, label: st.label, idx, count: items.length, value: val };
+    });
+    const isValMode = inicioState.funnelMetric === 'value';
+    const maxMetric = Math.max(1, ...stageData.map((d) => (isValMode ? d.value : d.count)));
+    const totalMetric = stageData.reduce((sum, d) => sum + (isValMode ? d.value : d.count), 0);
+
+    funnelBarsEl.innerHTML = stageData.map((st) => {
+      const raw = isValMode ? st.value : st.count;
+      const barPct = raw > 0 ? Math.max(4, Math.round((raw / maxMetric) * 100)) : 0;
+      const sharePct = totalMetric > 0 ? Math.round((raw / totalMetric) * 100) : 0;
+      const isActive = inicioState.stageFilter === st.id;
+      const primaryVal = isValMode ? formatBRL(st.value) : `${st.count}`;
+      const secondaryVal = isValMode
+        ? `${st.count} ${st.count === 1 ? 'lead' : 'leads'}`
+        : (st.value > 0 ? formatBRL(st.value) : `${sharePct}%`);
+
+      return `
+        <button type="button" class="crmh-funnel-row${isActive ? ' is-active' : ''}${st.id === 'fechado' ? ' is-closed' : ''}" data-inicio-stage="${esc(st.id)}" aria-pressed="${isActive ? 'true' : 'false'}">
+          <div class="crmh-funnel-row-head">
+            <span class="crmh-funnel-stage-name">${esc(st.label)}</span>
+            <div class="crmh-funnel-nums">
+              <strong class="crmh-funnel-primary">${esc(primaryVal)}</strong>
+              <span class="crmh-funnel-secondary">${esc(secondaryVal)}</span>
+            </div>
+          </div>
+          <div class="crmh-funnel-track" aria-hidden="true">
+            <span class="crmh-funnel-fill stage-${st.idx}" style="width:${barPct}%"></span>
+          </div>
+        </button>
+      `;
+    }).join('');
+
+    funnelBarsEl.querySelectorAll('[data-inicio-stage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const stage = btn.getAttribute('data-inicio-stage');
+        inicioState.stageFilter = inicioState.stageFilter === stage ? '' : stage;
+        renderInicio();
+      });
+    });
+  }
+  if (funnelFootEl) {
+    funnelFootEl.innerHTML = `
+      <span>Avanço para agenda <strong>${schedRate}%</strong></span>
+      <span class="crmh-sep" aria-hidden="true">·</span>
+      <span>Fechamento <strong>${convRate}%</strong></span>
+      <span class="crmh-sep" aria-hidden="true">·</span>
+      <span>Total negociado <strong>${esc(formatBRL(totalPipelineVal))}</strong></span>
+    `;
+  }
+
+  // 3) Interactive SVG Activity Chart
+  const chartEl = $('#inicio-activity-chart');
+  const readoutEl = $('#inicio-chart-readout');
+  if (chartEl) {
+    const series = buildInicioDailySeries(leads);
+    const metricKey = inicioState.chartMetric === 'leads' ? 'leads' : 'messages';
+    const values = series.map((d) => d[metricKey]);
+    const totalInChart = values.reduce((a, b) => a + b, 0);
+    const maxVal = Math.max(1, ...values);
+
+    const setDefaultReadout = () => {
+      if (!readoutEl) return;
+      const label = metricKey === 'leads' ? 'leads ativos' : 'mensagens registradas';
+      readoutEl.textContent = `${totalInChart} ${label} nos últimos ${series.length} dias`;
+    };
+    setDefaultReadout();
+
+    if (totalInChart === 0) {
+      chartEl.innerHTML = `
+        <div class="crmh-chart-empty">
+          <p>Sem interações registradas neste intervalo.</p>
+          <button type="button" class="crmh-text-link" id="inicio-empty-inbox-btn">Abrir conversas →</button>
+        </div>
+      `;
+      $('#inicio-empty-inbox-btn')?.addEventListener('click', () => showView('inbox'));
+    } else {
+      const W = 520;
+      const H = 204;
+      const padL = 32;
+      const padR = 14;
+      const padT = 16;
+      const padB = 28;
+      const innerW = W - padL - padR;
+      const innerH = H - padT - padB;
+      const stepX = series.length > 1 ? innerW / (series.length - 1) : 0;
+
+      const pts = series.map((d, idx) => {
+        const x = padL + idx * stepX;
+        const y = padT + innerH - (d[metricKey] / maxVal) * innerH;
+        return { x, y, ...d };
+      });
+      const linePath = buildSmoothPath(pts);
+      const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(padT + innerH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padT + innerH).toFixed(1)} Z`;
+
+      const yTicks = [maxVal, Math.round(maxVal / 2), 0];
+      const gridSvg = yTicks.map((val, idx) => {
+        const y = padT + (idx * innerH) / 2;
+        return `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" class="crmh-svg-grid" />
+          <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" class="crmh-svg-axis">${val}</text>
+        `;
+      }).join('');
+
+      const xStepLabel = series.length > 9 ? 2 : 1;
+      const xLabelsSvg = pts.map((p, idx) => {
+        if (idx % xStepLabel !== 0 && idx !== pts.length - 1) return '';
+        return `<text x="${p.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" class="crmh-svg-axis">${esc(p.shortLabel)}</text>`;
+      }).join('');
+
+      const colW = series.length > 1 ? innerW / series.length : innerW;
+      const hitColsSvg = pts.map((p, idx) => {
+        const rx = Math.max(padL, p.x - colW / 2);
+        return `<rect x="${rx.toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${innerH}" class="crmh-svg-hit" data-day-idx="${idx}" tabindex="0" role="button" aria-label="${esc(p.fullLabel)}: ${p.messages} mensagens, ${p.leads} leads" />`;
+      }).join('');
+
+      const lastPt = pts[pts.length - 1];
+      chartEl.innerHTML = `
+        <svg class="crmh-area-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Gráfico de atividade diária do CRM">
+          <defs>
+            <linearGradient id="crmhAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" class="crmh-grad-top" />
+              <stop offset="100%" class="crmh-grad-bottom" />
+            </linearGradient>
+          </defs>
+          ${gridSvg}
+          <path d="${areaPath}" fill="url(#crmhAreaGrad)" />
+          <path d="${linePath}" fill="none" class="crmh-svg-line" />
+          <line id="crmh-hover-guide" x1="${lastPt.x.toFixed(1)}" y1="${padT}" x2="${lastPt.x.toFixed(1)}" y2="${(padT + innerH).toFixed(1)}" class="crmh-svg-guide" opacity="0" />
+          <circle id="crmh-hover-ring" cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="7" class="crmh-svg-dot-halo" opacity="0" />
+          <circle id="crmh-hover-dot" cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="3.6" class="crmh-svg-dot" opacity="0" />
+          ${xLabelsSvg}
+          ${hitColsSvg}
+        </svg>
+      `;
+
+      const guide = chartEl.querySelector('#crmh-hover-guide');
+      const halo = chartEl.querySelector('#crmh-hover-ring');
+      const dot = chartEl.querySelector('#crmh-hover-dot');
+
+      const focusDay = (idx) => {
+        const p = pts[idx];
+        if (!p || !guide || !halo || !dot) return;
+        guide.setAttribute('x1', p.x.toFixed(1));
+        guide.setAttribute('x2', p.x.toFixed(1));
+        guide.setAttribute('opacity', '1');
+        halo.setAttribute('cx', p.x.toFixed(1));
+        halo.setAttribute('cy', p.y.toFixed(1));
+        halo.setAttribute('opacity', '1');
+        dot.setAttribute('cx', p.x.toFixed(1));
+        dot.setAttribute('cy', p.y.toFixed(1));
+        dot.setAttribute('opacity', '1');
+        if (readoutEl) {
+          readoutEl.textContent = `${p.fullLabel} · ${p.messages} ${p.messages === 1 ? 'mensagem' : 'mensagens'} · ${p.leads} ${p.leads === 1 ? 'lead' : 'leads'}`;
+        }
+      };
+
+      const clearDayFocus = () => {
+        guide?.setAttribute('opacity', '0');
+        halo?.setAttribute('opacity', '0');
+        dot?.setAttribute('opacity', '0');
+        setDefaultReadout();
+      };
+
+      chartEl.querySelectorAll('.crmh-svg-hit').forEach((rect) => {
+        const idx = Number(rect.getAttribute('data-day-idx'));
+        rect.addEventListener('mouseenter', () => focusDay(idx));
+        rect.addEventListener('focus', () => focusDay(idx));
+        rect.addEventListener('click', () => focusDay(idx));
+      });
+      chartEl.querySelector('svg')?.addEventListener('mouseleave', clearDayFocus);
+    }
+  }
+
+  // 4) Priority Leads Queue
+  const leadsListEl = $('#inicio-leads-list');
+  const stageActiveWrap = $('#inicio-stage-active-wrap');
+  const stageActiveLabel = $('#inicio-stage-active-label');
+  const leadsFootMeta = $('#inicio-leads-foot-meta');
+
+  const stageObjActive = FUNNEL_STAGES.find((st) => st.id === inicioState.stageFilter);
+  if (stageActiveWrap && stageActiveLabel) {
+    stageActiveWrap.classList.toggle('hidden', !stageObjActive);
+    if (stageObjActive) stageActiveLabel.textContent = `Etapa: ${stageObjActive.label}`;
+  }
+
+  let visibleLeads = inicioState.stageFilter
+    ? leads.filter((s) => (s.funnelStage || 'novo') === inicioState.stageFilter)
+    : [...leads];
+
+  const slaScore = (s) => {
+    const st = String(s.sla?.status || '').toLowerCase();
+    if (st === 'breached' || st === 'overdue') return 3;
+    if (st === 'warning') return 2;
+    return 0;
+  };
+
+  if (inicioState.leadSort === 'value') {
+    visibleLeads.sort((a, b) => (Number(b.dealValue || 0) - Number(a.dealValue || 0)) || (Number(b.lastActivityTime || 0) - Number(a.lastActivityTime || 0)));
+  } else if (inicioState.leadSort === 'recent') {
+    visibleLeads.sort((a, b) => Number(b.lastActivityTime || 0) - Number(a.lastActivityTime || 0));
+  } else {
+    visibleLeads.sort((a, b) => {
+      const scoreA = (a.human ? 100 : 0) + slaScore(a) * 20 + (Number(a.dealValue || 0) > 0 ? 10 : 0);
+      const scoreB = (b.human ? 100 : 0) + slaScore(b) * 20 + (Number(b.dealValue || 0) > 0 ? 10 : 0);
+      return (scoreB - scoreA) || (Number(b.dealValue || 0) - Number(a.dealValue || 0)) || (Number(b.lastActivityTime || 0) - Number(a.lastActivityTime || 0));
+    });
+  }
+
+  const topLeads = visibleLeads.slice(0, 6);
+  if (leadsFootMeta) {
+    leadsFootMeta.textContent = visibleLeads.length
+      ? `Exibindo ${topLeads.length} de ${visibleLeads.length} ${visibleLeads.length === 1 ? 'negócio' : 'negócios'}`
+      : 'Nenhum negócio para o filtro selecionado';
+  }
+
+  if (leadsListEl) {
+    if (!topLeads.length) {
+      leadsListEl.innerHTML = `
+        <div class="crmh-empty-row">
+          <p>Nenhum lead encontrado${stageObjActive ? ` na etapa ${esc(stageObjActive.label)}` : ''}.</p>
+          <button type="button" class="crmh-text-link" id="inicio-empty-new-lead">+ Cadastrar primeiro contato</button>
+        </div>
+      `;
+      $('#inicio-empty-new-lead')?.addEventListener('click', () => openCrmModal(null));
+    } else {
+      leadsListEl.innerHTML = topLeads.map((item) => {
+        const dName = item.displayName || item.clientName || item.name || item.phoneFormatted || 'Contato';
+        const fPhone = item.phoneFormatted || item.phone || '';
+        const stObj = FUNNEL_STAGES.find((st) => st.id === (item.funnelStage || 'novo'));
+        const stLabel = stObj ? stObj.label : 'Novo';
+        const val = Number(item.dealValue || 0);
+        const slaSt = String(item.sla?.status || '').toLowerCase();
+        const slaText = (slaSt === 'breached' || slaSt === 'overdue') ? 'SLA vencido' : (slaSt === 'warning' ? 'SLA próximo' : '');
+        const modeIcon = item.human
+          ? `<span class="mode-mini human" title="Atendimento humano" aria-label="Atendimento humano"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>`
+          : `<span class="mode-mini bot" title="Lia ativa" aria-label="Lia ativa"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="9.5" cy="14" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="14" r="1" fill="currentColor" stroke="none"/></svg></span>`;
+
+        const metaParts = [fPhone, stLabel];
+        if (item.sectorId) metaParts.push(getSectorDisplayName(item.sectorId));
+        if (item.time) metaParts.push(item.time);
+
+        return `
+          <div class="crmh-lead-row" data-inicio-lead="${esc(item.phone)}">
+            <div class="crmh-lead-main">
+              ${avatarHtml(item.phone, dName)}
+              <div class="crmh-lead-copy">
+                <div class="crmh-lead-title-line">
+                  <strong class="crmh-lead-name">${esc(dName)}</strong>
+                  ${modeIcon}
+                  ${slaText ? `<span class="crmh-sla-flag">${esc(slaText)}</span>` : ''}
+                </div>
+                <div class="crmh-lead-meta">${esc(metaParts.join(' · '))}</div>
+              </div>
+            </div>
+            <div class="crmh-lead-right">
+              ${val > 0 ? `<strong class="crmh-lead-value">${esc(formatBRL(val))}</strong>` : ''}
+              <div class="crmh-lead-actions">
+                <button type="button" class="crmh-row-btn" data-inicio-ficha="${esc(item.phone)}">Ficha</button>
+                <button type="button" class="crmh-row-btn is-primary" data-inicio-chat="${esc(item.phone)}">Chat</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      leadsListEl.querySelectorAll('[data-inicio-chat]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.selected = btn.getAttribute('data-inicio-chat');
+          showView('inbox');
+        });
+      });
+      leadsListEl.querySelectorAll('[data-inicio-ficha]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openCrmModal(btn.getAttribute('data-inicio-ficha'));
+        });
+      });
+      leadsListEl.querySelectorAll('[data-inicio-lead]').forEach((row) => {
+        row.addEventListener('click', () => {
+          state.selected = row.getAttribute('data-inicio-lead');
+          showView('inbox');
+        });
+      });
+    }
+  }
+
+  // 5) Interactive SVG Donut Ring (Mode vs Sectors)
+  const ringEl = $('#inicio-ring-content');
+  const ringSubEl = $('#inicio-ring-sub');
+  if (ringEl) {
+    const palette = ['#48aa7e', '#fb923c', '#3b82f6', '#a855f7', '#eab308', '#64748b'];
+    let slices = [];
+    if (inicioState.ringMode === 'sector') {
+      if (ringSubEl) ringSubEl.textContent = 'Volume de leads por setor';
+      const bySector = new Map();
+      for (const s of leads) {
+        const key = s.sectorId || '__geral__';
+        bySector.set(key, (bySector.get(key) || 0) + 1);
+      }
+      slices = Array.from(bySector.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([key, count], idx) => ({
+          label: key === '__geral__' ? 'Geral' : getSectorDisplayName(key),
+          count,
+          color: palette[idx % palette.length]
+        }));
+    } else {
+      if (ringSubEl) ringSubEl.textContent = 'Operação automática e humana';
+      slices = [
+        { label: 'Lia Ativa', count: botLeads.length, color: '#48aa7e' },
+        { label: 'Atendimento Humano', count: humanLeads.length, color: '#fb923c' }
+      ];
+    }
+
+    const ringTotal = slices.reduce((sum, sl) => sum + sl.count, 0);
+    const radius = 50;
+    const circumference = 2 * Math.PI * radius;
+    let offsetAcc = 0;
+
+    const arcsSvg = ringTotal > 0
+      ? slices.filter((sl) => sl.count > 0).map((sl, idx) => {
+          const frac = sl.count / ringTotal;
+          const segLen = Math.max(2, frac * circumference - (slices.filter((x) => x.count > 0).length > 1 ? 4 : 0));
+          const dashOffset = -offsetAcc;
+          offsetAcc += frac * circumference;
+          return `<circle cx="64" cy="64" r="${radius}" fill="none" stroke="${sl.color}" stroke-width="11" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(2)} ${circumference.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}" class="crmh-ring-arc" data-ring-idx="${idx}" />`;
+        }).join('')
+      : `<circle cx="64" cy="64" r="${radius}" fill="none" class="crmh-ring-track" stroke-width="11" />`;
+
+    const visibleSlices = ringTotal > 0 ? slices.filter((sl) => sl.count > 0) : slices;
+    const defaultCenterVal = inicioState.ringMode === 'mode' ? `${liaPct}%` : `${ringTotal}`;
+    const defaultCenterLabel = inicioState.ringMode === 'mode' ? 'Lia ativa' : (ringTotal === 1 ? 'lead' : 'leads');
+
+    ringEl.innerHTML = `
+      <div class="crmh-ring-visual">
+        <svg viewBox="0 0 128 128" class="crmh-ring-svg" aria-hidden="true">
+          <circle cx="64" cy="64" r="${radius}" fill="none" class="crmh-ring-track" stroke-width="11" />
+          <g transform="rotate(-90 64 64)">${arcsSvg}</g>
+        </svg>
+        <div class="crmh-ring-center">
+          <strong id="inicio-ring-val">${esc(defaultCenterVal)}</strong>
+          <span id="inicio-ring-lbl">${esc(defaultCenterLabel)}</span>
+        </div>
+      </div>
+      <div class="crmh-ring-legend">
+        ${visibleSlices.map((sl, idx) => {
+          const pct = ringTotal > 0 ? Math.round((sl.count / ringTotal) * 100) : 0;
+          return `
+            <div class="crmh-legend-row" data-ring-idx="${idx}" tabindex="0">
+              <span class="crmh-legend-swatch" style="background:${sl.color}"></span>
+              <span class="crmh-legend-name">${esc(sl.label)}</span>
+              <strong class="crmh-legend-val">${sl.count}</strong>
+              <span class="crmh-legend-pct">${pct}%</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    const centerValEl = ringEl.querySelector('#inicio-ring-val');
+    const centerLblEl = ringEl.querySelector('#inicio-ring-lbl');
+    const highlightSlice = (idx) => {
+      const sl = visibleSlices[idx];
+      if (!sl) return;
+      const pct = ringTotal > 0 ? Math.round((sl.count / ringTotal) * 100) : 0;
+      if (centerValEl) centerValEl.textContent = `${pct}%`;
+      if (centerLblEl) centerLblEl.textContent = sl.label;
+      ringEl.querySelectorAll('.crmh-ring-arc').forEach((a) => {
+        a.style.opacity = Number(a.getAttribute('data-ring-idx')) === idx ? '1' : '0.35';
+      });
+      ringEl.querySelectorAll('.crmh-legend-row').forEach((r) => {
+        r.classList.toggle('is-active', Number(r.getAttribute('data-ring-idx')) === idx);
+      });
+    };
+    const resetSlice = () => {
+      if (centerValEl) centerValEl.textContent = defaultCenterVal;
+      if (centerLblEl) centerLblEl.textContent = defaultCenterLabel;
+      ringEl.querySelectorAll('.crmh-ring-arc').forEach((a) => { a.style.opacity = '1'; });
+      ringEl.querySelectorAll('.crmh-legend-row').forEach((r) => r.classList.remove('is-active'));
+    };
+
+    ringEl.querySelectorAll('[data-ring-idx]').forEach((node) => {
+      const idx = Number(node.getAttribute('data-ring-idx'));
+      node.addEventListener('mouseenter', () => highlightSlice(idx));
+      node.addEventListener('focus', () => highlightSlice(idx));
+      node.addEventListener('mouseleave', resetSlice);
+      node.addEventListener('blur', resetSlice);
+    });
+  }
+
+  // 6) Upcoming Agenda Items
+  const agendaListEl = $('#inicio-agenda-list');
+  const agendaSubEl = $('#inicio-agenda-sub');
+  if (agendaSubEl) {
+    agendaSubEl.textContent = activeAgendaItems.length
+      ? `${activeAgendaItems.length} ${activeAgendaItems.length === 1 ? 'compromisso ativo' : 'compromissos ativos'}`
+      : 'Sem compromissos pendentes';
+  }
+  if (agendaListEl) {
+    const nextItems = activeAgendaItems.slice(0, 4);
+    if (!nextItems.length) {
+      agendaListEl.innerHTML = `
+        <div class="crmh-empty-row compact">
+          <p>Nenhum agendamento ativo no momento.</p>
+          <button type="button" class="crmh-text-link" id="inicio-empty-agenda-btn">+ Novo agendamento</button>
+        </div>
+      `;
+      $('#inicio-empty-agenda-btn')?.addEventListener('click', () => openAgendaModal());
+    } else {
+      const typeNames = { meeting: 'Reunião', reminder: 'Retorno', commitment: 'Rotina Lia', google: 'Google Calendar' };
+      agendaListEl.innerHTML = nextItems.map((item) => {
+        const d = new Date(item.startAt || '');
+        const validDate = !Number.isNaN(d.getTime());
+        const dayStr = validDate ? d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace(/\.$/, '') : '—';
+        const timeStr = validDate ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+        const typeStr = typeNames[item.type] || 'Compromisso';
+        const subLine = [typeStr, item.clientName || item.phone || ''].filter(Boolean).join(' · ');
+        return `
+          <button type="button" class="crmh-agenda-row">
+            <div class="crmh-agenda-when">
+              <strong>${esc(timeStr)}</strong>
+              <span>${esc(dayStr)}</span>
+            </div>
+            <div class="crmh-agenda-info">
+              <strong class="crmh-agenda-title">${esc(item.title || 'Agendamento')}</strong>
+              <span class="crmh-agenda-meta">${esc(subLine)}</span>
+            </div>
+          </button>
+        `;
+      }).join('');
+      agendaListEl.querySelectorAll('.crmh-agenda-row').forEach((btn) => {
+        btn.addEventListener('click', () => showView('agenda'));
+      });
+    }
+  }
+}
+
+// Event delegation for Início interactive controls
+$('#inicio-range-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-range]');
+  if (!btn) return;
+  inicioState.range = btn.getAttribute('data-range') || '30d';
+  $('#inicio-range-tabs').querySelectorAll('.crmh-seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+  renderInicio();
+});
+$('#inicio-sector-filter')?.addEventListener('change', (e) => {
+  inicioState.sector = e.target.value || '';
+  renderInicio();
+});
+$('#inicio-funnel-metric-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-funnel-metric]');
+  if (!btn) return;
+  inicioState.funnelMetric = btn.getAttribute('data-funnel-metric') || 'count';
+  $('#inicio-funnel-metric-tabs').querySelectorAll('.crmh-seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+  renderInicio();
+});
+$('#inicio-chart-metric-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-chart-metric]');
+  if (!btn) return;
+  inicioState.chartMetric = btn.getAttribute('data-chart-metric') || 'messages';
+  $('#inicio-chart-metric-tabs').querySelectorAll('.crmh-seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+  renderInicio();
+});
+$('#inicio-lead-sort-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-lead-sort]');
+  if (!btn) return;
+  inicioState.leadSort = btn.getAttribute('data-lead-sort') || 'priority';
+  $('#inicio-lead-sort-tabs').querySelectorAll('.crmh-seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+  renderInicio();
+});
+$('#inicio-ring-mode-tabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-ring-mode]');
+  if (!btn) return;
+  inicioState.ringMode = btn.getAttribute('data-ring-mode') || 'mode';
+  $('#inicio-ring-mode-tabs').querySelectorAll('.crmh-seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+  renderInicio();
+});
+$('#inicio-clear-stage-btn')?.addEventListener('click', () => {
+  inicioState.stageFilter = '';
+  renderInicio();
+});
+$('#inicio-new-contact-btn')?.addEventListener('click', () => openCrmModal(null));
+$('#inicio-go-contacts-btn')?.addEventListener('click', () => showView('contacts'));
+$('#inicio-go-agenda-btn')?.addEventListener('click', () => showView('agenda'));
+$('#inicio-refresh-btn')?.addEventListener('click', async () => {
+  const btn = $('#inicio-refresh-btn');
+  btn?.classList.add('is-spinning');
+  try {
+    await Promise.all([
+      refresh({ background: false }).catch(() => {}),
+      loadAgendaView().catch(() => {})
+    ]);
+    renderInicio();
+  } finally {
+    setTimeout(() => btn?.classList.remove('is-spinning'), 260);
+  }
+});
+

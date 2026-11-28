@@ -1,6 +1,6 @@
 {
   "name": "Lia Sync",
-  "version": "3.8.0",
+  "version": "3.9.0",
   "description": "Central de Atendimento Inteligente via WhatsApp (Baileys/ManyChat/GHL), CRM Avançado Nativo, Agenda Unificada, Voz Neural Multi-Provedor e Copiloto Executivo com IA.",
   "requestFramePermissions": [],
   "majorCapabilities": [

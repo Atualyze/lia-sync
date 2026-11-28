@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.9.0 - Sincronização AI Studio, Refinamentos de UI/UX & Fluxo Contextual de Custos/Agenda
+- **Interface & Painel (`public/index.html`, `public/app.js`, `public/styles.css`, `public/conectar.html`):** atualizações visuais e de usabilidade trazidas do Google AI Studio.
+- **Fluxo Contextual (`src/flow/client.mjs`, `src/flow/owner.mjs`):** resposta contextual via IA para dúvidas de custos/preços (sem corte genérico para humano) e síntese natural de Agenda no Copiloto.
+- **Compatibilidade & Runtime (`src/http/*`, `src/ai/*`, `src/tools/*`):** suporte completo a preview do Google AI Studio (`isAiStudioPreview`) e ajustes nos endpoints e ferramentas.
+
 ## 3.8.0 - CRM Avançado Nativo, Controle de Acesso, Safe Broadcast, Cotas Free-Tier & Áudio Ogg Opus
 - **CRM Avançado (`src/crm/crm-engine.mjs`, `src/crm/stage-automations.mjs`, `src/tools/atualizar_dados_crm.mjs`):** Notas Privadas Internas (`POST /api/dashboard/crm-note`), Timeline Unificada de Atividades, SLA configurável (`slaHours`), Campos Customizáveis (`customFields`) e Automações por Estágio do Funil.
 - **Controle de Acesso (`src/access-control.mjs`, `src/http/webhook.mjs`):** Whitelist / Blacklist / Grupos aplicados no webhook antes da IA, com configuração visual na aba CRM.

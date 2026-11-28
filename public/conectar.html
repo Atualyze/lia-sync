@@ -1,24 +1,84 @@
 <!DOCTYPE html>
-<html>
+<html lang="pt-BR">
 <head>
-    <title>Escanear WhatsApp - Lia</title>
+    <title>Conectar WhatsApp — Lia Sync</title>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta http-equiv="refresh" content="12">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #0b141a; color: #e9edef; }
-        .card { background: #111b21; padding: 40px; border-radius: 16px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.6); max-width: 400px; border: 1px solid #222e35; }
-        .qr-box { background: white; padding: 16px; border-radius: 12px; display: inline-block; margin: 24px 0; }
-        img { display: block; }
-        h1 { margin: 0 0 8px 0; color: #00a884; font-size: 22px; }
-        p { color: #8696a0; font-size: 14px; line-height: 1.5; margin: 0; }
-        .steps { text-align: left; background: #202c33; padding: 14px 18px; border-radius: 10px; margin-top: 20px; font-size: 13px; color: #d1d7db; }
-        .steps ol { margin: 0; padding-left: 20px; }
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100dvh;
+            margin: 0;
+            padding: 20px;
+            background: #111215;
+            color: #f4f5f7;
+            -webkit-font-smoothing: antialiased;
+        }
+        .card {
+            background: #1b1d22;
+            padding: 32px 28px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+            width: min(410px, 100%);
+            border: 1px solid #262932;
+        }
+        .brand-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #86deba;
+            background: rgba(72, 170, 126, 0.12);
+            border: 1px solid rgba(72, 170, 126, 0.28);
+            border-radius: 4px;
+            padding: 3px 8px;
+            margin-bottom: 14px;
+        }
+        .qr-box {
+            background: #ffffff;
+            padding: 14px;
+            border-radius: 10px;
+            display: inline-block;
+            margin: 22px 0;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+        img { display: block; max-width: 100%; height: auto; }
+        h1 { margin: 0 0 8px 0; color: #f4f5f7; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+        p { color: #a1a7b5; font-size: 13.5px; line-height: 1.5; margin: 0; }
+        .steps {
+            text-align: left;
+            background: #16171b;
+            border: 1px solid #262932;
+            padding: 14px 16px;
+            border-radius: 8px;
+            margin-top: 18px;
+            font-size: 13px;
+            color: #d1d5de;
+            line-height: 1.5;
+        }
+        .steps ol { margin: 0; padding-left: 18px; }
         .steps li { margin-bottom: 6px; }
         .steps li:last-child { margin-bottom: 0; }
+        .steps b { color: #f4f5f7; font-weight: 600; }
+        .refresh-note { margin-top: 14px; font-size: 11.5px; color: #717786; }
     </style>
 </head>
 <body>
     <div class="card">
+        <div class="brand-tag">Lia Sync · WhatsApp</div>
         <h1>Conectar Lia ao WhatsApp</h1>
         <p>Aponte a câmera do seu WhatsApp para o código:</p>
         <div class="qr-box">
