@@ -65,6 +65,7 @@ const DASHBOARD_ROLE_RULES = Object.freeze([
   { method: 'POST', path: '/api/dashboard/clear', role: 'operator' },
   { method: 'POST', path: '/api/dashboard/tts', role: 'operator' },
   { method: 'POST', path: '/api/dashboard/ping-ai', role: 'operator' },
+  { method: 'POST', path: '/api/dashboard/web-search', role: 'operator' },
   { method: 'POST', path: '/api/dashboard/suppressions', role: 'operator' },
   { prefix: '/api/dashboard/campaigns', role: 'operator' }
 ]);
@@ -85,7 +86,7 @@ export function requiredRole(pathname, method) {
   return rule ? rule.role : 'admin';
 }
 
-export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, runtimeAI, faqFor, rateMessage, schedule, getHumanPhone, getCachedInstanceOwner, updateInstanceOwner, proxyToChatwoot, readinessCheck = checkReadiness, campaignStore, operationsStore, webhookEventStore, aiBudgetGate, sectorProjection, tenantStore = null, customSectorStore = null, prospecting = null, askAI = null, integrationsStore = null, liaRuntime = null, liaLearning = null, liaAutonomy = null, apiSettingsStore = null, customProviderStore = null, baileysProvider = null, copilotTaskStore = null, agendaStore = null, reminderStore = null, onAIConfigUpdated = null, deliverReactivationReply = null, getActiveInstancePhone = null, notifyCopilot = null, apiV1 = createApiV1Handler({ integrationsStore }) }) {
+export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, runtimeAI, faqFor, rateMessage, schedule, getHumanPhone, getCachedInstanceOwner, updateInstanceOwner, proxyToChatwoot, readinessCheck = checkReadiness, campaignStore, operationsStore, webhookEventStore, aiBudgetGate, sectorProjection, tenantStore = null, customSectorStore = null, prospecting = null, askAI = null, integrationsStore = null, liaRuntime = null, liaLearning = null, liaAutonomy = null, apiSettingsStore = null, customProviderStore = null, baileysProvider = null, copilotTaskStore = null, agendaStore = null, reminderStore = null, onAIConfigUpdated = null, deliverReactivationReply = null, getActiveInstancePhone = null, notifyCopilot = null, searchWebFn = null, apiV1 = createApiV1Handler({ integrationsStore }) }) {
   const publicPayRateLimit = createPublicRateLimiter({ limitPerMin: Number(process.env.PAY_PUBLIC_RATE_LIMIT_PER_MIN) || undefined });
   return async (req, res) => {
     const u = new URL(req.url, 'http://localhost');
@@ -247,7 +248,7 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
     if (settingsResult !== NOT_HANDLED) return settingsResult;
     const adminResult = await handleAdminRoutes({ req, res, u, adminConfig, faqFor, integrationsStore, onAIConfigUpdated });
     if (adminResult !== NOT_HANDLED) return adminResult;
-    const operationsResult = await handleOperationsRoutes({ req, res, u, campaignStore, operationsStore, webhookEventStore, adminConfig, authContext: req.dashboardAuth || {}, sectorProjection });
+    const operationsResult = await handleOperationsRoutes({ req, res, u, campaignStore, operationsStore, webhookEventStore, adminConfig, authContext: req.dashboardAuth || {}, sectorProjection, searchWebFn });
     if (operationsResult !== NOT_HANDLED) return operationsResult;
     const prospectingResult = await handleProspectingRoutes({ req, res, u, prospecting });
     if (prospectingResult !== NOT_HANDLED) return prospectingResult;

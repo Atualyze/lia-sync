@@ -86,3 +86,100 @@ test('executeToolCall permite agenda no client com fallback para agenda nativa',
   assert.equal(result.success, true);
   assert.equal(result.provider, 'agenda_nativa');
 });
+
+test('searchWebWithGemini usa gemini-4-hydrogen com googleSearch, extrai fontes e filtra URLs inseguras', async () => {
+  const { searchWebWithGemini, GOOGLE_SEARCH_MODEL } = await import('./ai/search.mjs');
+  let capturedRequest = null;
+  const fakeClient = {
+    models: {
+      generateContent: async req => {
+        capturedRequest = req;
+        return {
+          text: 'O dólar comercial opera em R$ 5,70 hoje.',
+          candidates: [{
+            groundingMetadata: {
+              webSearchQueries: ['cotação dólar hoje'],
+              groundingChunks: [
+                { web: { title: 'Banco Central', uri: 'https://www.bcb.gov.br/estabilidadefinanceira/fechamentodolar' } },
+                { web: { title: 'Duplicado', uri: 'https://www.bcb.gov.br/estabilidadefinanceira/fechamentodolar' } },
+                { web: { title: 'Inseguro', uri: 'javascript:alert(1)' } }
+              ]
+            }
+          }]
+        };
+      }
+    }
+  };
+  const result = await searchWebWithGemini('qual a cotação do dólar hoje?', { client: fakeClient });
+  assert.equal(GOOGLE_SEARCH_MODEL, 'gemini-4-hydrogen');
+  assert.equal(capturedRequest.model, 'gemini-4-hydrogen');
+  assert.deepEqual(capturedRequest.config.tools, [{ googleSearch: {} }]);
+  assert.equal(capturedRequest.config.temperature, undefined);
+  assert.equal(result.model, 'gemini-4-hydrogen');
+  assert.match(result.text, /5,70/);
+  assert.deepEqual(result.queries, ['cotação dólar hoje']);
+  assert.deepEqual(result.sources, [
+    { title: 'Banco Central', uri: 'https://www.bcb.gov.br/estabilidadefinanceira/fechamentodolar' }
+  ]);
+});
+
+test('POST /api/dashboard/web-search exige papel operator e retorna fontes de grounding', async () => {
+  const { Readable } = await import('node:stream');
+  const { createRouter } = await import('./http/router.mjs');
+  const makeReq = (method, url, body) => {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+    req.method = method;
+    req.url = url;
+    req.headers = {};
+    return req;
+  };
+  const makeRes = () => ({
+    statusCode: 200,
+    headers: {},
+    body: '',
+    setHeader(k, v) { this.headers[k] = v; },
+    writeHead(status, headers = {}) { this.statusCode = status; Object.assign(this.headers, headers); },
+    end(chunk = '') { this.body += chunk; }
+  });
+  const baseDeps = (role) => ({
+    store: { sessions: {} },
+    f: {},
+    adminConfig: { active: { tools: {}, webSearch: { enabled: true } }, draft: {}, revision: 1 },
+    auth: async () => ({ ok: true, userId: '123e4567-e89b-42d3-a456-426614174000', role }),
+    webhookAuthorize: async () => true,
+    runtimeAI: () => ({ provider: 'gemini', model: 'gemini-4-hydrogen', fallbackModels: [] }),
+    faqFor: async () => [],
+    rateMessage: '',
+    schedule: async () => {},
+    getHumanPhone: () => '',
+    getCachedInstanceOwner: () => null,
+    updateInstanceOwner: async () => {},
+    proxyToChatwoot: async () => {},
+    searchWebFn: async (q) => ({
+      model: 'gemini-4-hydrogen',
+      text: `Resumo atualizado para: ${q}`,
+      queries: [q],
+      sources: [{ title: 'Fonte Oficial', uri: 'https://example.org/fonte' }]
+    })
+  });
+
+  const viewerRouter = createRouter(baseDeps('viewer'));
+  const viewerRes = makeRes();
+  await viewerRouter(makeReq('POST', '/api/dashboard/web-search', { query: 'selic hoje' }), viewerRes);
+  assert.equal(viewerRes.statusCode, 403);
+
+  const operatorRouter = createRouter(baseDeps('operator'));
+  const emptyRes = makeRes();
+  await operatorRouter(makeReq('POST', '/api/dashboard/web-search', { query: '   ' }), emptyRes);
+  assert.equal(emptyRes.statusCode, 400);
+
+  const okRes = makeRes();
+  await operatorRouter(makeReq('POST', '/api/dashboard/web-search', { query: 'selic hoje' }), okRes);
+  assert.equal(okRes.statusCode, 200);
+  const payload = JSON.parse(okRes.body);
+  assert.equal(payload.ok, true);
+  assert.equal(payload.model, 'gemini-4-hydrogen');
+  assert.equal(payload.sources.length, 1);
+  assert.equal(payload.sources[0].uri, 'https://example.org/fonte');
+});
+

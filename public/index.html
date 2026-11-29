@@ -1917,7 +1917,7 @@
             <div class="panel-head">
               <div>
                 <strong>Busca na Web em Tempo Real (Google Search Grounding)</strong>
-                <span>Controla a ferramenta <code>consultar_web</code> e o Grounding nativo do Gemini</span>
+                <span>Controla a ferramenta <code>consultar_web</code> e o Grounding nativo com <code>gemini-4-hydrogen</code></span>
               </div>
               <span id="tools-web-badge" class="pill mini mint">Ativo</span>
             </div>
@@ -1926,6 +1926,11 @@
               <span>Permitir que a Lia pesquise fatos, cotações, notícias e dados atualizados na Web</span>
             </label>
             <div id="tools-web-search-meta" class="ops-safe-copy" style="margin-top:8px;margin-bottom:0;"></div>
+            <form id="tools-web-search-form" class="web-search-tester" data-role="operator">
+              <input id="tools-web-search-query" type="search" maxlength="500" placeholder="Testar busca com Google Search (ex.: cotação do dólar hoje, feriados nacionais)..." aria-label="Consulta de teste no Google Search Grounding" />
+              <button type="submit" id="tools-web-search-run" class="btn-secondary btn-sm">Pesquisar agora</button>
+            </form>
+            <div id="tools-web-search-result" class="web-search-result hidden" aria-live="polite"></div>
           </section>
 
           <section class="panel ops-section" id="tools-google-api-panel" data-role="admin">

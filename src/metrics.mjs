@@ -118,6 +118,47 @@ function sanitizeErrorMessage(msg) {
     .slice(0, 160);
 }
 
+const PERIOD_WINDOWS = Object.freeze([
+  ['24h', 24 * 60 * 60 * 1000],
+  ['7d', 7 * 24 * 60 * 60 * 1000],
+  ['30d', 30 * 24 * 60 * 60 * 1000]
+]);
+
+export function computeResponseTimePeriods(samples = [], nowMs = Date.now()) {
+  const refMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const periods = {};
+  for (const [key, windowMs] of PERIOD_WINDOWS) {
+    const currentStart = refMs - windowMs;
+    const prevStart = refMs - windowMs * 2;
+    let currentSum = 0;
+    let currentCount = 0;
+    let prevSum = 0;
+    let prevCount = 0;
+    for (const item of samples) {
+      const ts = typeof item?.timestamp === 'number'
+        ? item.timestamp
+        : Date.parse(item?.timestamp || item?.created_at || '');
+      const latency = Number(item?.latencyMs ?? item?.latency_ms);
+      if (!Number.isFinite(ts) || !Number.isFinite(latency) || latency < 0) continue;
+      if (ts >= currentStart && ts <= refMs) {
+        currentSum += latency;
+        currentCount += 1;
+      } else if (ts >= prevStart && ts < currentStart) {
+        prevSum += latency;
+        prevCount += 1;
+      }
+    }
+    const currentAvgMs = currentCount > 0 ? Math.round(currentSum / currentCount) : null;
+    const previousAvgMs = prevCount > 0 ? Math.round(prevSum / prevCount) : null;
+    const deltaMs = currentAvgMs !== null && previousAvgMs !== null ? currentAvgMs - previousAvgMs : null;
+    const deltaPct = currentAvgMs !== null && previousAvgMs !== null && previousAvgMs > 0
+      ? Math.round(((currentAvgMs - previousAvgMs) / previousAvgMs) * 100)
+      : null;
+    periods[key] = { currentAvgMs, previousAvgMs, currentCount, previousCount: prevCount, deltaMs, deltaPct };
+  }
+  return periods;
+}
+
 export function getMetricsSummary(circuitStatus = {}) {
   const l = state.latencies;
   const avgLatency = l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : 0;
@@ -147,6 +188,7 @@ export function getMetricsSummary(circuitStatus = {}) {
       totalTokens: state.totalTokens,
     },
     byProvider: state.byProvider,
+    responseTimePeriods: computeResponseTimePeriods(state.history, Date.now()),
     circuitBreakers: circuitStatus,
     recentCalls: state.history.slice(0, 30),
     recentErrors: state.errors.slice(0, 15)

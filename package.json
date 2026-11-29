@@ -21,6 +21,7 @@
     "backup:data": "node scripts/backup-data.mjs"
   },
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "@pdfme/generator": "^6.2.8",
     "@pdfme/schemas": "^6.2.8",
     "@whiskeysockets/baileys": "7.0.0-rc14",

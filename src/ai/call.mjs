@@ -246,8 +246,9 @@ export async function call(provider, {
         const perModelTimeout = Math.max(1, Math.min(config.aiTimeoutMs, remainingMs));
         const modelSignal = AbortSignal.timeout(perModelTimeout);
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const isGemini4 = /^gemini-4-/i.test(model);
         const genConfig = {
-          temperature: adaptiveTemperature,
+          ...(isGemini4 ? {} : { temperature: adaptiveTemperature }),
           maxOutputTokens: runtime.maxOutputTokens,
           responseMimeType: 'application/json',
           responseSchema
@@ -255,7 +256,7 @@ export async function call(provider, {
         const effectiveThinkingBudget = Number.isInteger(routingDecision?.thinkingBudget)
           ? routingDecision.thinkingBudget
           : config.geminiThinkingBudget;
-        const supportsThinking = (model.includes('2.5') || model.includes('flash-latest') || model.includes('pro-latest') || model.includes('gemini-3')) && !model.includes('2.0');
+        const supportsThinking = !isGemini4 && (model.includes('2.5') || model.includes('flash-latest') || model.includes('pro-latest') || model.includes('gemini-3')) && !model.includes('2.0');
         if (supportsThinking && effectiveThinkingBudget !== undefined) {
           genConfig.thinkingConfig = { thinkingBudget: effectiveThinkingBudget };
         }

@@ -3233,7 +3233,8 @@ async function renderTools() {
       webBadge.textContent = catalog.webSearch.enabled && catalog.webSearch.configured ? 'Ativo' : 'Desativado';
       webBadge.className = `pill mini ${catalog.webSearch.enabled && catalog.webSearch.configured ? 'mint' : 'amber'}`;
     }
-    $('#tools-web-search-meta').textContent = `${catalog.webSearch.provider} · ${catalog.webSearch.configured ? 'provedor configurado' : 'chave do provedor ausente'} · aplicado a ${catalog.webSearch.appliesTo.join(' e ')}`;
+    const webModelLabel = catalog.webSearch.model ? ` (${catalog.webSearch.model})` : '';
+    $('#tools-web-search-meta').textContent = `${catalog.webSearch.provider}${webModelLabel} · ${catalog.webSearch.configured ? 'provedor configurado' : 'chave do provedor ausente'} · aplicado a ${catalog.webSearch.appliesTo.join(' e ')}`;
     list.innerHTML = catalog.tools.map(tool => {
       const active = activeTools.get(tool.name) !== false;
       const draftDiffers = tool.enabled !== active;
@@ -3765,7 +3766,10 @@ function showView(view, opts = {}) {
     renderInicio();
     api('/api/dashboard/sectors-custom').then((d) => { syncSectorDropdowns(d?.sectors || []); renderInicio(); }).catch(() => {});
     loadAgendaView().then(() => { if (state.view === 'inicio') renderInicio(); }).catch(() => {});
-    if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator) refresh({ background: true }).catch(() => {});
+    if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator) {
+      refresh({ background: true }).catch(() => {});
+      refreshInicioMetrics().catch(() => {});
+    }
   }
   if (view === 'inbox') {
     renderList();
@@ -4359,6 +4363,45 @@ function startDashboard() {
     document.querySelectorAll('.tool-toggle').forEach(el => { if (!el.disabled) el.checked = true; });
     showToast({ title: 'Ferramentas Selecionadas', message: 'Todas as ferramentas foram marcadas. Salve ou publique para aplicar.', type: 'info' });
   });
+  $('#tools-web-search-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = $('#tools-web-search-query');
+    const btn = $('#tools-web-search-run');
+    const box = $('#tools-web-search-result');
+    const query = String(input?.value || '').trim();
+    if (!query || !box) return;
+    setButtonLoading(btn, true, 'Pesquisando…');
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="ops-muted">Consultando Google Search via gemini-4-hydrogen…</div>';
+    try {
+      const data = await api('/api/dashboard/web-search', {
+        method: 'POST',
+        body: JSON.stringify({ query })
+      });
+      const safeSources = (Array.isArray(data.sources) ? data.sources : []).filter(src => src && /^https?:\/\//i.test(String(src.uri || '')));
+      const safeQueries = Array.isArray(data.queries) ? data.queries.filter(Boolean) : [];
+      const answerText = esc(data.text || 'Nenhum resumo retornado para esta consulta.').replace(/\n/g, '<br>');
+      const queriesHtml = safeQueries.length
+        ? `<div class="web-search-queries"><span class="ops-muted">Consultas Google:</span> ${safeQueries.map(q => `<code>${esc(q)}</code>`).join(' ')}</div>`
+        : '';
+      const sourcesHtml = safeSources.length
+        ? `<div class="web-search-sources"><span class="ops-muted">Fontes verificadas (${safeSources.length}):</span><ul>${safeSources.map(src => `<li><a href="${esc(src.uri)}" target="_blank" rel="noopener noreferrer">${esc(src.title || src.uri)}</a></li>`).join('')}</ul></div>`
+        : '<div class="ops-muted">Nenhuma fonte externa retornada nos metadados desta resposta.</div>';
+      box.innerHTML = `
+        <div class="web-search-result-head">
+          <strong>Resultado com Google Search Grounding</strong>
+          <span class="badge-mini ok">${esc(data.model || 'gemini-4-hydrogen')}</span>
+        </div>
+        <div class="web-search-answer">${answerText}</div>
+        ${queriesHtml}
+        ${sourcesHtml}
+      `;
+    } catch (error) {
+      box.innerHTML = `<div class="ops-muted" style="color:var(--accent-red)">Falha na pesquisa web: ${esc(error.message)}</div>`;
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
 
   $('#integrations-refresh')?.addEventListener('click', () => withIconSpin($('#integrations-refresh'), renderIntegrations));
   $('#users-refresh')?.addEventListener('click', () => withIconSpin($('#users-refresh'), renderUsers));
@@ -4752,7 +4795,11 @@ function startDashboard() {
   });
 
   state.metricsTimer = setInterval(() => {
-    if (state.view === 'metrics' && !document.hidden) renderMetrics();
+    if (document.hidden) return;
+    if (state.view === 'metrics') renderMetrics();
+    else if (state.view === 'inicio' && (ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator) {
+      refreshInicioMetrics().catch(() => {});
+    }
   }, 15000);
 
   $('#btn-refresh-vps')?.addEventListener('click', () => withIconSpin($('#btn-refresh-vps'), renderVpsMonitor));
@@ -9743,16 +9790,28 @@ function getSectorDisplayName(sectorId) {
   return match?.name || sectorId;
 }
 
-function getInicioCanonicalLeads() {
-  const instDigits = String(state.activeInstancePhone || '').replace(/\D/g, '');
-  const now = Date.now();
-  const rangeMs = inicioState.range === '7d'
-    ? 7 * 86400000
-    : inicioState.range === '30d'
-      ? 30 * 86400000
-      : 0;
-  const cutoff = rangeMs ? now - rangeMs : 0;
+let inicioMetricsInFlight = null;
 
+async function refreshInicioMetrics() {
+  if ((ROLE_LEVEL[state.role] ?? 0) < ROLE_LEVEL.operator) return null;
+  if (inicioMetricsInFlight) return inicioMetricsInFlight;
+  inicioMetricsInFlight = api('/api/dashboard/metrics')
+    .then((data) => {
+      if (data && typeof data === 'object') {
+        state.metrics = data;
+        if (state.view === 'inicio') renderInicio();
+      }
+      return data;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inicioMetricsInFlight = null;
+    });
+  return inicioMetricsInFlight;
+}
+
+function getInicioCanonicalPool() {
+  const instDigits = String(state.activeInstancePhone || '').replace(/\D/g, '');
   return (state.sessions || []).filter((s) => {
     if (s.origin === 'simulation' || s.isInternal || s.archived || s.notALead) return false;
     if (s.phoneFormatted === 'Canal Interno Copiloto') return false;
@@ -9761,12 +9820,268 @@ function getInicioCanonicalLeads() {
     const digits = rawP.replace(/\D/g, '');
     if (instDigits && digits && digits === instDigits) return false;
     if (inicioState.sector && (s.sectorId || '') !== inicioState.sector) return false;
+    return true;
+  });
+}
+
+function getInicioCanonicalLeads() {
+  const now = Date.now();
+  const rangeMs = inicioState.range === '7d'
+    ? 7 * 86400000
+    : inicioState.range === '30d'
+      ? 30 * 86400000
+      : 0;
+  const cutoff = rangeMs ? now - rangeMs : 0;
+
+  return getInicioCanonicalPool().filter((s) => {
     if (cutoff > 0) {
       const ts = Number(s.lastActivityTime || 0) || Date.parse(s.updatedAt || '') || 0;
       if (ts > 0 && ts < cutoff) return false;
     }
     return true;
   });
+}
+
+function formatInicioDuration(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  if (n < 1000) return `${Math.round(n)} ms`;
+  if (n < 60000) return `${(n / 1000).toFixed(1).replace('.', ',')}s`;
+  const mins = Math.floor(n / 60000);
+  const secs = Math.round((n % 60000) / 1000);
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+}
+
+function getInicioConversationVolumeStats() {
+  const pool = getInicioCanonicalPool();
+  const now = Date.now();
+  const isAll = inicioState.range === 'all';
+  const windowMs = inicioState.range === '7d' ? 7 * 86400000 : 30 * 86400000;
+  const prevLabel = inicioState.range === '7d' ? '7d ant.' : '30d ant.';
+  const currentStart = now - windowMs;
+  const prevStart = now - windowMs * 2;
+  const live24hStart = now - 86400000;
+
+  const currentPhones = new Set();
+  const prevPhones = new Set();
+  const live24hPhones = new Set();
+  let currentMessages = 0;
+  let prevMessages = 0;
+
+  for (const s of pool) {
+    const phoneKey = s.phone || s.rawPhone || Math.random();
+    const history = Array.isArray(s.history) ? s.history : [];
+    let sawCurrent = false;
+    let sawPrev = false;
+    let saw24h = false;
+
+    for (const msg of history) {
+      const rawTs = msg?.createdAt || msg?.at || msg?.timestamp || msg?.ts;
+      const ms = typeof rawTs === 'number' ? rawTs : Date.parse(rawTs || '');
+      if (!Number.isFinite(ms) || ms <= 0) continue;
+      if (ms >= live24hStart && ms <= now) saw24h = true;
+      if (ms >= currentStart && ms <= now) {
+        sawCurrent = true;
+        currentMessages += 1;
+      } else if (ms >= prevStart && ms < currentStart) {
+        sawPrev = true;
+        prevMessages += 1;
+      }
+    }
+
+    const lastTs = Number(s.lastActivityTime || 0) || Date.parse(s.updatedAt || '') || 0;
+    if (lastTs > 0) {
+      if (lastTs >= live24hStart && lastTs <= now) saw24h = true;
+      if (!sawCurrent && lastTs >= currentStart && lastTs <= now) {
+        sawCurrent = true;
+        if (history.length > 0 && currentMessages === 0) currentMessages += 1;
+      } else if (!sawPrev && lastTs >= prevStart && lastTs < currentStart) {
+        sawPrev = true;
+      }
+    }
+
+    if (sawCurrent) currentPhones.add(phoneKey);
+    if (sawPrev) prevPhones.add(phoneKey);
+    if (saw24h) live24hPhones.add(phoneKey);
+  }
+
+  const metricsRealSessions = Number(state.metrics?.system?.realSessions);
+  const currentWindowCount = currentPhones.size;
+  const prevWindowCount = prevPhones.size;
+  const displayCount = isAll
+    ? (pool.length > 0 || inicioState.sector || !Number.isFinite(metricsRealSessions) ? pool.length : metricsRealSessions)
+    : currentWindowCount;
+
+  let deltaText = 'Sem histórico ant.';
+  let deltaClass = '';
+  if (prevWindowCount > 0) {
+    const pct = Math.round(((currentWindowCount - prevWindowCount) / prevWindowCount) * 100);
+    if (pct > 0) {
+      deltaText = `↑ +${pct}% vs. ${prevLabel}`;
+      deltaClass = 'is-positive';
+    } else if (pct < 0) {
+      deltaText = `↓ ${Math.abs(pct)}% vs. ${prevLabel}`;
+      deltaClass = 'is-warm';
+    } else {
+      deltaText = `→ 0% vs. ${prevLabel}`;
+    }
+  } else if (currentWindowCount > 0) {
+    deltaText = `↑ +${currentWindowCount} vs. ${prevLabel}`;
+    deltaClass = 'is-positive';
+  }
+
+  const totalCompare = currentWindowCount + prevWindowCount;
+  const currentSharePct = totalCompare > 0
+    ? Math.max(8, Math.min(92, Math.round((currentWindowCount / totalCompare) * 100)))
+    : (displayCount > 0 ? 100 : 0);
+  const prevSharePct = totalCompare > 0 ? 100 - currentSharePct : 0;
+
+  const metaParts = [`${live24hPhones.size} em 24h`];
+  if (currentMessages > 0) metaParts.push(`${currentMessages} msgs`);
+  metaParts.push(`${prevWindowCount} em ${prevLabel}`);
+
+  return {
+    displayCount,
+    live24hCount: live24hPhones.size,
+    currentWindowCount,
+    prevWindowCount,
+    currentMessages,
+    prevMessages,
+    deltaText,
+    deltaClass,
+    currentSharePct,
+    prevSharePct,
+    metaText: metaParts.join(' · ')
+  };
+}
+
+function getInicioResponseTimeStats() {
+  const metrics = state.metrics;
+  const overview = metrics?.overview || {};
+  const periods = metrics?.responseTimePeriods || null;
+  const recentCalls = Array.isArray(metrics?.recentCalls) ? metrics.recentCalls : [];
+  const totalRequests = Number(overview.totalRequests || 0);
+  const overallAvgMs = Number(overview.avgLatencyMs || 0);
+  const p95Ms = Number(overview.p95LatencyMs || 0);
+  const successRate = overview.successRate != null ? Number(overview.successRate) : 100;
+
+  const periodKey = inicioState.range === '7d' ? '7d' : '30d';
+  const prevLabel = inicioState.range === '7d' ? '7d ant.' : '30d ant.';
+
+  let currentAvgMs = null;
+  let previousAvgMs = null;
+  let sampleCount = 0;
+  let compareLabel = prevLabel;
+
+  if (periods && periods[periodKey]) {
+    const p = periods[periodKey];
+    if (p.currentCount > 0 && Number.isFinite(p.currentAvgMs)) {
+      currentAvgMs = p.currentAvgMs;
+      sampleCount = p.currentCount;
+    }
+    if (p.previousCount > 0 && Number.isFinite(p.previousAvgMs)) {
+      previousAvgMs = p.previousAvgMs;
+    }
+  }
+
+  // Fallback to recentCalls windowing if server period breakdown is unavailable or empty
+  if (currentAvgMs === null && recentCalls.length > 0) {
+    const now = Date.now();
+    const windowMs = inicioState.range === '7d' ? 7 * 86400000 : 30 * 86400000;
+    const curStart = now - windowMs;
+    const prevStart = now - windowMs * 2;
+    const curVals = [];
+    const prevVals = [];
+    for (const c of recentCalls) {
+      const ts = Date.parse(c?.timestamp || '');
+      const lat = Number(c?.latencyMs);
+      if (!Number.isFinite(lat) || lat < 0) continue;
+      if (Number.isFinite(ts) && ts >= curStart && ts <= now) curVals.push(lat);
+      else if (Number.isFinite(ts) && ts >= prevStart && ts < curStart) prevVals.push(lat);
+    }
+    if (curVals.length > 0) {
+      currentAvgMs = Math.round(curVals.reduce((a, b) => a + b, 0) / curVals.length);
+      sampleCount = curVals.length;
+    }
+    if (previousAvgMs === null && prevVals.length > 0) {
+      previousAvgMs = Math.round(prevVals.reduce((a, b) => a + b, 0) / prevVals.length);
+    }
+  }
+
+  // If comparing 'all' or no prior calendar window exists yet, compare recent vs earlier calls in memory
+  if (inicioState.range === 'all' && overallAvgMs > 0) {
+    currentAvgMs = overallAvgMs;
+    sampleCount = totalRequests || sampleCount;
+  } else if (currentAvgMs === null && overallAvgMs > 0) {
+    currentAvgMs = overallAvgMs;
+    sampleCount = totalRequests;
+  }
+
+  if (previousAvgMs === null && recentCalls.length >= 4) {
+    const validCalls = recentCalls.filter((c) => Number.isFinite(Number(c?.latencyMs)) && Number(c.latencyMs) >= 0);
+    if (validCalls.length >= 4) {
+      const half = Math.floor(validCalls.length / 2);
+      const newer = validCalls.slice(0, half);
+      const older = validCalls.slice(half, half * 2);
+      if (newer.length > 0 && older.length > 0) {
+        const newerAvg = Math.round(newer.reduce((s, c) => s + Number(c.latencyMs), 0) / newer.length);
+        const olderAvg = Math.round(older.reduce((s, c) => s + Number(c.latencyMs), 0) / older.length);
+        if (currentAvgMs === null) currentAvgMs = newerAvg;
+        previousAvgMs = olderAvg;
+        compareLabel = 'lote ant.';
+      }
+    }
+  }
+
+  let deltaText = metrics ? 'Sem histórico ant.' : 'Carregando métricas';
+  let deltaClass = '';
+  if (currentAvgMs !== null && previousAvgMs !== null && previousAvgMs > 0) {
+    const deltaPct = Math.round(((currentAvgMs - previousAvgMs) / previousAvgMs) * 100);
+    if (deltaPct < 0) {
+      deltaText = `↓ ${Math.abs(deltaPct)}% mais rápido`;
+      deltaClass = 'is-positive';
+    } else if (deltaPct > 0) {
+      deltaText = `↑ +${deltaPct}% vs. ${compareLabel}`;
+      deltaClass = deltaPct > 25 ? 'is-danger' : 'is-warm';
+    } else {
+      deltaText = `→ Estável vs. ${compareLabel}`;
+      deltaClass = 'is-positive';
+    }
+  } else if (currentAvgMs !== null && p95Ms > 0) {
+    deltaText = `P95 ${formatInicioDuration(p95Ms)}`;
+    deltaClass = currentAvgMs <= 2000 ? 'is-positive' : currentAvgMs <= 4000 ? 'is-warm' : 'is-danger';
+  }
+
+  // Health gauge: lower latency = fuller green bar, high latency = amber/red bar
+  let meterClass = 'is-emerald';
+  let meterPct = 0;
+  if (currentAvgMs !== null && currentAvgMs > 0) {
+    if (currentAvgMs <= 1800) {
+      meterClass = 'is-emerald';
+      meterPct = Math.max(70, Math.round(100 - (currentAvgMs / 6000) * 100));
+    } else if (currentAvgMs <= 3500) {
+      meterClass = 'is-orange';
+      meterPct = Math.max(40, Math.round(85 - ((currentAvgMs - 1800) / 3500) * 45));
+    } else {
+      meterClass = 'is-danger';
+      meterPct = Math.max(18, Math.min(40, Math.round((3500 / currentAvgMs) * 40)));
+    }
+  }
+
+  const metaParts = [];
+  if (previousAvgMs !== null) metaParts.push(`Anterior ${formatInicioDuration(previousAvgMs)}`);
+  if (p95Ms > 0) metaParts.push(`P95 ${formatInicioDuration(p95Ms)}`);
+  else if (metrics) metaParts.push(`${successRate}% sucesso`);
+  metaParts.push(`${sampleCount || totalRequests} req`);
+
+  return {
+    displayValue: formatInicioDuration(currentAvgMs),
+    deltaText,
+    deltaClass,
+    meterClass,
+    meterPct,
+    metaText: metrics ? metaParts.join(' · ') : 'Sincronizando telemetria da IA…'
+  };
 }
 
 function buildInicioDailySeries(leads) {
@@ -9889,7 +10204,9 @@ function renderInicio() {
     subEl.textContent = `${rangeLabel}${sectorSuffix} · ${totalLeads} ${totalLeads === 1 ? 'lead ativo' : 'leads ativos'} · ${humanLeads.length} em atendimento humano`;
   }
 
-  // 1) KPI Strip
+  // 1) KPI Strip (6 balanced KPI widgets: 4 CRM + 2 real-time operational metrics)
+  const volumeKpi = getInicioConversationVolumeStats();
+  const responseKpi = getInicioResponseTimeStats();
   const kpiEl = $('#inicio-kpi-grid');
   if (kpiEl) {
     kpiEl.innerHTML = `
@@ -9940,6 +10257,31 @@ function renderInicio() {
           <span class="crmh-kpi-meter-fill ${slaAlertLeads.length > 0 ? 'is-danger' : 'is-emerald'}" style="width:${totalLeads ? Math.round(((totalLeads - slaAlertLeads.length) / totalLeads) * 100) : 100}%"></span>
         </div>
         <span class="crmh-kpi-meta">${agendaMeetings} reuniões · ${agendaReminders} retornos ativos</span>
+      </button>
+
+      <button type="button" class="crmh-kpi" data-kpi-nav="inbox" id="inicio-kpi-volume">
+        <div class="crmh-kpi-top">
+          <span class="crmh-kpi-label">Volume de conversas</span>
+          <span class="crmh-kpi-delta ${volumeKpi.deltaClass}">${esc(volumeKpi.deltaText)}</span>
+        </div>
+        <strong class="crmh-kpi-value">${volumeKpi.displayCount}</strong>
+        <div class="crmh-kpi-meter is-dual" aria-hidden="true">
+          <span class="crmh-kpi-meter-fill is-teal" style="width:${volumeKpi.currentSharePct}%"></span>
+          <span class="crmh-kpi-meter-fill is-muted" style="width:${volumeKpi.prevSharePct}%"></span>
+        </div>
+        <span class="crmh-kpi-meta">${esc(volumeKpi.metaText)}</span>
+      </button>
+
+      <button type="button" class="crmh-kpi" data-kpi-nav="metrics" id="inicio-kpi-response-time">
+        <div class="crmh-kpi-top">
+          <span class="crmh-kpi-label">Tempo médio de resposta</span>
+          <span class="crmh-kpi-delta ${responseKpi.deltaClass}">${esc(responseKpi.deltaText)}</span>
+        </div>
+        <strong class="crmh-kpi-value">${esc(responseKpi.displayValue)}</strong>
+        <div class="crmh-kpi-meter" aria-hidden="true">
+          <span class="crmh-kpi-meter-fill ${responseKpi.meterClass}" style="width:${responseKpi.meterPct}%"></span>
+        </div>
+        <span class="crmh-kpi-meta">${esc(responseKpi.metaText)}</span>
       </button>
     `;
     kpiEl.querySelectorAll('[data-kpi-nav]').forEach((btn) => {
@@ -10446,7 +10788,8 @@ $('#inicio-refresh-btn')?.addEventListener('click', async () => {
   try {
     await Promise.all([
       refresh({ background: false }).catch(() => {}),
-      loadAgendaView().catch(() => {})
+      loadAgendaView().catch(() => {}),
+      refreshInicioMetrics().catch(() => {})
     ]);
     renderInicio();
   } finally {

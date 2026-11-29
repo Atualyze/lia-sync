@@ -1,6 +1,6 @@
 import { json, readBody, NOT_HANDLED } from './utils.mjs';
 import { config } from '../config.mjs';
-import { getCircuitBreakers } from '../ai.mjs';
+import { getCircuitBreakers, searchWebWithGemini, GOOGLE_SEARCH_MODEL } from '../ai.mjs';
 import { getBaileysProvider } from '../whatsapp.mjs';
 import { ALL_TOOLS, TOOL_SETTINGS_SCHEMA, isClientToolAllowed } from '../tools/index.mjs';
 import { isUuid, maskPhone } from '../operations.mjs';
@@ -53,7 +53,8 @@ function safeToolCatalog(configState = {}) {
     webSearch: {
       enabled: searchEnabled,
       provider: 'Google Search via Gemini',
-      configured: Boolean(config.geminiKey),
+      model: GOOGLE_SEARCH_MODEL,
+      configured: Boolean(config.geminiKey || process.env.GEMINI_API_KEY),
       appliesTo: ['consultar_web', 'Google Search grounding do Gemini']
     }
   };
@@ -160,7 +161,7 @@ export async function getIntegrations(webhookEventStore, sectorProjection, admin
   };
 }
 
-export async function handleOperationsRoutes({ req, res, u, campaignStore, operationsStore, webhookEventStore, adminConfig, authContext = {}, sectorProjection }) {
+export async function handleOperationsRoutes({ req, res, u, campaignStore, operationsStore, webhookEventStore, adminConfig, authContext = {}, sectorProjection, searchWebFn = null }) {
   const actorId = authContext.userId || null;
   const actorRole = authContext.role || 'viewer';
 
@@ -198,6 +199,40 @@ export async function handleOperationsRoutes({ req, res, u, campaignStore, opera
     if (!result.ok) return json(res, 400, result);
     const auditLogged = await auditBestEffort(operationsStore, { actorId, action: 'tool_settings_draft_updated', entityType: 'bot_config', metadata: { source: 'dashboard', status: 'draft' } });
     return json(res, 200, { ok: true, active: safeToolCatalog(result.snapshot.active), draft: safeToolCatalog(result.snapshot.draft), revision: result.snapshot.revision, auditLogged });
+  }
+
+  if (req.method === 'POST' && u.pathname === '/api/dashboard/web-search') {
+    let body;
+    try { body = await readBody(req); } catch { return json(res, 400, { ok: false, error: 'invalid_json', message: 'Corpo JSON inválido.' }); }
+    const query = typeof body?.query === 'string' ? body.query.trim().slice(0, 500) : '';
+    if (!query) {
+      return json(res, 400, { ok: false, error: 'invalid_query', message: 'Informe uma consulta para pesquisar na web.' });
+    }
+    const runner = typeof searchWebFn === 'function' ? searchWebFn : searchWebWithGemini;
+    if (runner === searchWebWithGemini && !config.geminiKey && !process.env.GEMINI_API_KEY) {
+      return json(res, 503, { ok: false, error: 'web_search_not_configured', message: 'Chave Gemini não configurada no servidor para Busca Web.' });
+    }
+    const result = await runner(query, { timeoutMs: Math.min(config.aiTimeoutMs || 30000, 30000) });
+    if (!result) {
+      return json(res, 503, { ok: false, error: 'web_search_unavailable', message: 'Pesquisa web indisponível no momento.' });
+    }
+    if (result.error) {
+      const code = String(result.error.code || 'WEB_SEARCH_ERROR');
+      const status = code === 'WEB_SEARCH_RATE_LIMIT' ? 429
+        : code === 'WEB_SEARCH_TIMEOUT' ? 504
+          : code === 'WEB_SEARCH_AUTH_ERROR' ? 403
+            : 502;
+      return json(res, status, { ok: false, error: code, message: result.error.message || 'Falha na pesquisa web.' });
+    }
+    return json(res, 200, {
+      ok: true,
+      query,
+      model: result.model || GOOGLE_SEARCH_MODEL,
+      text: String(result.text || '').slice(0, 12000),
+      queries: Array.isArray(result.queries) ? result.queries.slice(0, 10) : [],
+      sources: Array.isArray(result.sources) ? result.sources.slice(0, 10) : [],
+      webSearchEnabledInBot: adminConfig?.active?.webSearch?.enabled !== false
+    });
   }
 
   if (req.method === 'GET' && u.pathname === '/api/dashboard/operations') {

@@ -42,6 +42,32 @@ test('telemetria calcula tarifa mensal conhecida e não inventa custo quando fal
   assert.equal(failed.overview.tokenUsageComplete, false);
 });
 
+test('summarizePersistentCalls calcula comparativo de tempo médio de resposta entre período atual e anterior', () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const rows = [
+    // Current 7d (2 calls: 1000ms, 1400ms -> avg 1200ms)
+    { provider: 'gemini', model: 'gemini-4-hydrogen', latency_ms: 1000, prompt_tokens: 100, completion_tokens: 50, total_tokens: 150, success: true, created_at: '2026-11-28T10:00:00Z' },
+    { provider: 'gemini', model: 'gemini-4-hydrogen', latency_ms: 1400, prompt_tokens: 100, completion_tokens: 50, total_tokens: 150, success: true, created_at: '2026-11-26T10:00:00Z' },
+    // Previous 7d (2 calls: 1500ms, 1700ms -> avg 1600ms)
+    { provider: 'gemini', model: 'gemini-4-hydrogen', latency_ms: 1500, prompt_tokens: 100, completion_tokens: 50, total_tokens: 150, success: true, created_at: '2026-11-19T10:00:00Z' },
+    { provider: 'gemini', model: 'gemini-4-hydrogen', latency_ms: 1700, prompt_tokens: 100, completion_tokens: 50, total_tokens: 150, success: true, created_at: '2026-11-17T10:00:00Z' },
+    // Previous 30d window (1 call: 2000ms)
+    { provider: 'gemini', model: 'gemini-4-hydrogen', latency_ms: 2000, prompt_tokens: 100, completion_tokens: 50, total_tokens: 150, success: true, created_at: '2026-10-15T10:00:00Z' }
+  ];
+  const summary = summarizePersistentCalls(rows, {}, now);
+  assert.equal(summary.responseTimePeriods['7d'].currentCount, 2);
+  assert.equal(summary.responseTimePeriods['7d'].previousCount, 2);
+  assert.equal(summary.responseTimePeriods['7d'].currentAvgMs, 1200);
+  assert.equal(summary.responseTimePeriods['7d'].previousAvgMs, 1600);
+  assert.equal(summary.responseTimePeriods['7d'].deltaMs, -400);
+  assert.equal(summary.responseTimePeriods['7d'].deltaPct, -25);
+  assert.equal(summary.responseTimePeriods['30d'].currentCount, 4);
+  assert.equal(summary.responseTimePeriods['30d'].previousCount, 1);
+  assert.equal(summary.responseTimePeriods['30d'].currentAvgMs, 1400);
+  assert.equal(summary.responseTimePeriods['30d'].previousAvgMs, 2000);
+  assert.equal(summary.responseTimePeriods['30d'].deltaPct, -30);
+});
+
 test('tarifas nulas não são aceitas nem interpretadas como custo zero', () => {
   const config = clone(DEFAULT_BOT_CONFIG);
   config.ai.pricingRates = [{ provider: 'gemini', model: 'gemini-3.8-flash', inputUsdPerMillion: null, outputUsdPerMillion: 0 }];

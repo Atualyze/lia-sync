@@ -9,6 +9,14 @@
  */
 
 export const MODEL_CAPABILITIES = Object.freeze({
+  'gemini-4-hydrogen': {
+    resolvedModel: 'gemini-4-hydrogen',
+    tier: 'flash',
+    supportsTools: true,
+    supportsWebSearch: true,
+    supportsVision: true,
+    defaultThinkingBudget: null
+  },
   'gemini-3.1-flash-lite': {
     resolvedModel: 'gemini-3.1-flash-lite',
     tier: 'lite',

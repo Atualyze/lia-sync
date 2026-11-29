@@ -7883,10 +7883,10 @@ html[data-theme="light"] #inbox-stage-filter option {
   to { transform: rotate(360deg); }
 }
 
-/* 4-Column Bento KPI Strip */
+/* 6-Card (3x2) Bento KPI Strip */
 #inicio-view .crmh-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 #inicio-view .crmh-kpi {
@@ -7969,6 +7969,7 @@ html[data-theme="light"] #inbox-stage-filter option {
 #inicio-view .crmh-kpi-meter-fill.is-teal { background: #397f91; }
 #inicio-view .crmh-kpi-meter-fill.is-orange { background: #fb923c; }
 #inicio-view .crmh-kpi-meter-fill.is-danger { background: var(--accent-red); }
+#inicio-view .crmh-kpi-meter-fill.is-muted { background: var(--border-strong); }
 
 #inicio-view .crmh-kpi-meta {
   font-size: 12px;
@@ -8570,6 +8571,9 @@ html[data-theme="light"] #inicio-view .crmh-kpi:hover {
 html[data-theme="light"] #inicio-view .crmh-kpi-meter,
 html[data-theme="light"] #inicio-view .crmh-funnel-track {
   background: #eef1f5;
+}
+html[data-theme="light"] #inicio-view .crmh-kpi-meter-fill.is-muted {
+  background: #cbd5e1;
 }
 html[data-theme="light"] #inicio-view .crmh-ring-track {
   stroke: #eef1f5;
@@ -14491,10 +14495,75 @@ html[data-theme="light"] #integrations-view .ping-banner {
   }
 }
 
-
-
-
-
-
-
-
+/* Google Search Grounding Tester (#tools-view) */
+.web-search-tester {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.web-search-tester input[type="search"] {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  font-size: var(--text-base);
+}
+.web-search-result {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.web-search-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.web-search-answer {
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  line-height: 1.55;
+  word-break: break-word;
+}
+.web-search-queries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: var(--text-sm);
+}
+.web-search-queries code {
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.web-search-sources ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.web-search-sources a {
+  color: var(--accent-mint);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  word-break: break-all;
+}
+.web-search-sources a:hover {
+  text-decoration: underline;
+}
