@@ -7717,9 +7717,30 @@ const FUNNEL_STAGES = [
   { id: 'novo', label: 'Novo' },
   { id: 'em_atendimento', label: 'Em atendimento' },
   { id: 'agendado', label: 'Agendado' },
+  { id: 'negociacao', label: 'Negociação' },
   { id: 'transferido', label: 'Transferido' },
   { id: 'fechado', label: 'Fechado' },
+  { id: 'perdido', label: 'Perdido' },
 ];
+
+const FUNNEL_STAGE_WEIGHTS = {
+  novo: 0.1,
+  em_atendimento: 0.25,
+  agendado: 0.5,
+  negociacao: 0.7,
+  transferido: 0.4,
+  fechado: 1,
+  perdido: 0,
+};
+
+const LOSS_REASON_LABELS = {
+  preco: 'Preço / Orçamento',
+  concorrente: 'Fechou com concorrente',
+  sem_retorno: 'Parou de responder',
+  timing: 'Sem urgência / Adiou',
+  escopo: 'Fora do escopo',
+  outro: 'Outro motivo',
+};
 
 const formatBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -7765,11 +7786,13 @@ const funnelUiState = {
 };
 
 const FUNNEL_STAGE_COLORS = {
-  novo: '#64748b',
-  em_atendimento: '#3b82f6',
-  agendado: '#8b5cf6',
-  transferido: '#f97316',
-  fechado: '#22c55e',
+  novo: '#6e7681',
+  em_atendimento: '#325563',
+  agendado: '#5c7c89',
+  negociacao: '#e2a23b',
+  transferido: '#c27834',
+  fechado: '#4e8c6e',
+  perdido: '#df5650',
 };
 
 async function moveLeadToStage(phone, stage) {
@@ -7793,18 +7816,47 @@ async function moveLeadToStage(phone, stage) {
   }
 }
 
+function leadScoreInfo(item) {
+  if (item?.leadScore && typeof item.leadScore === 'object') {
+    return item.leadScore;
+  }
+  const stage = item?.funnelStage || 'novo';
+  if (stage === 'fechado') return { score: 100, temperature: 'quente', label: 'Ganho', signals: [] };
+  if (stage === 'perdido') return { score: 0, temperature: 'frio', label: 'Perdido', signals: [] };
+  const base = Number(item?.dealValue || 0) > 0 ? 55 : 25;
+  return { score: base, temperature: base >= 65 ? 'quente' : (base >= 35 ? 'morno' : 'frio'), label: base >= 65 ? 'Quente' : (base >= 35 ? 'Morno' : 'Frio'), signals: [] };
+}
+
+function formatDatetimeLocalValue(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (!Number.isFinite(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function renderFunnelSummary(leads) {
   const strip = $('#funnel-summary-strip');
   if (!strip) return;
   const totalLeads = leads.length;
   const closedLeads = leads.filter((s) => (s.funnelStage || 'novo') === 'fechado');
-  const openLeads = leads.filter((s) => (s.funnelStage || 'novo') !== 'fechado');
+  const lostLeads = leads.filter((s) => (s.funnelStage || 'novo') === 'perdido');
+  const openLeads = leads.filter((s) => !['fechado', 'perdido'].includes(s.funnelStage || 'novo'));
   const openVal = openLeads.reduce((acc, s) => acc + Number(s.dealValue || 0), 0);
+  const weightedForecast = openLeads.reduce((acc, s) => acc + Number(s.dealValue || 0) * (FUNNEL_STAGE_WEIGHTS[s.funnelStage || 'novo'] ?? 0.2), 0);
   const closedVal = closedLeads.reduce((acc, s) => acc + Number(s.dealValue || 0), 0);
-  const totalVal = openVal + closedVal;
-  const convRate = totalLeads > 0 ? Math.round((closedLeads.length / totalLeads) * 100) : 0;
-  const valuedCount = leads.filter((s) => Number(s.dealValue || 0) > 0).length;
-  const avgTicket = valuedCount > 0 ? totalVal / valuedCount : 0;
+  const decided = closedLeads.length + lostLeads.length;
+  const convRate = decided > 0 ? Math.round((closedLeads.length / decided) * 100) : (totalLeads > 0 ? Math.round((closedLeads.length / totalLeads) * 100) : 0);
+  const hotLeads = openLeads.filter((s) => leadScoreInfo(s).temperature === 'quente');
+  const overdueSlaCount = openLeads.filter((s) => s.sla?.overdue).length;
+  const nowMs = Date.now();
+  const dueFollowUps = openLeads.filter((s) => {
+    const t = s.nextFollowUpAt ? Date.parse(s.nextFollowUpAt) : NaN;
+    return Number.isFinite(t) && t <= nowMs + 12 * 3_600_000;
+  }).length;
+  const avgScore = openLeads.length
+    ? Math.round(openLeads.reduce((acc, s) => acc + Number(leadScoreInfo(s).score || 0), 0) / openLeads.length)
+    : 0;
 
   const segmentsHtml = totalLeads > 0
     ? FUNNEL_STAGES.map((st) => {
@@ -7816,30 +7868,104 @@ function renderFunnelSummary(leads) {
     : '<span class="funnel-bar-empty"></span>';
 
   strip.innerHTML = `
-    <div class="funnel-kpi-row">
-      <div class="funnel-kpi-item">
-        <span class="funnel-kpi-label">Leads no Funil</span>
-        <strong class="funnel-kpi-value">${totalLeads}</strong>
-        <span class="funnel-kpi-sub">${openLeads.length} em andamento</span>
-      </div>
+    <div class="funnel-kpi-row funnel-kpi-row-5">
       <div class="funnel-kpi-item">
         <span class="funnel-kpi-label">Pipeline Ativo</span>
-        <strong class="funnel-kpi-value">${esc(formatBRL(openVal))}</strong>
-        <span class="funnel-kpi-sub">${valuedCount} ${valuedCount === 1 ? 'oportunidade valorada' : 'oportunidades valoradas'}</span>
+        <strong class="funnel-kpi-value mono-num">${esc(formatBRL(openVal))}</strong>
+        <span class="funnel-kpi-sub">${openLeads.length} ${openLeads.length === 1 ? 'negócio aberto' : 'negócios abertos'}</span>
       </div>
       <div class="funnel-kpi-item">
-        <span class="funnel-kpi-label">Fechados</span>
-        <strong class="funnel-kpi-value is-accent">${esc(formatBRL(closedVal))}</strong>
-        <span class="funnel-kpi-sub">${closedLeads.length} ${closedLeads.length === 1 ? 'negócio ganho' : 'negócios ganhos'}</span>
+        <span class="funnel-kpi-label">Previsão Ponderada</span>
+        <strong class="funnel-kpi-value mono-num">${esc(formatBRL(weightedForecast))}</strong>
+        <span class="funnel-kpi-sub">Ponderada por probabilidade da etapa</span>
       </div>
       <div class="funnel-kpi-item">
-        <span class="funnel-kpi-label">Conversão</span>
-        <strong class="funnel-kpi-value">${convRate}%</strong>
-        <span class="funnel-kpi-sub">${avgTicket > 0 ? `Ticket médio ${esc(formatBRL(avgTicket))}` : 'Sem valores definidos'}</span>
+        <span class="funnel-kpi-label">Fechados · Conversão</span>
+        <strong class="funnel-kpi-value is-accent mono-num">${esc(formatBRL(closedVal))}</strong>
+        <span class="funnel-kpi-sub">${closedLeads.length} ganho(s) · ${lostLeads.length} perdido(s) · ${convRate}%</span>
+      </div>
+      <div class="funnel-kpi-item">
+        <span class="funnel-kpi-label">Leads Quentes</span>
+        <strong class="funnel-kpi-value mono-num">${hotLeads.length}</strong>
+        <span class="funnel-kpi-sub">Score médio ativo: ${avgScore}/100</span>
+      </div>
+      <div class="funnel-kpi-item">
+        <span class="funnel-kpi-label">SLA &amp; Follow-ups</span>
+        <strong class="funnel-kpi-value mono-num${overdueSlaCount > 0 ? ' is-danger' : ''}">${overdueSlaCount + dueFollowUps}</strong>
+        <span class="funnel-kpi-sub">${overdueSlaCount} SLA vencido · ${dueFollowUps} follow-up hoje</span>
       </div>
     </div>
     <div class="funnel-progress-bar" aria-hidden="true">${segmentsHtml}</div>
   `;
+}
+
+function renderFunnelDailyActions(leads) {
+  const host = $('#funnel-actions-strip');
+  if (!host) return;
+  const nowMs = Date.now();
+  const urgent = [];
+  for (const s of leads) {
+    const stage = s.funnelStage || 'novo';
+    if (stage === 'fechado' || stage === 'perdido') continue;
+    const score = leadScoreInfo(s);
+    const fuMs = s.nextFollowUpAt ? Date.parse(s.nextFollowUpAt) : NaN;
+    const fuOverdue = Number.isFinite(fuMs) && fuMs <= nowMs;
+    const fuToday = Number.isFinite(fuMs) && fuMs > nowMs && fuMs <= nowMs + 12 * 3_600_000;
+    if (s.human) {
+      urgent.push({ s, priority: 100, tag: 'Transbordo', tone: 'danger', detail: s.handoffReason || 'Aguardando humano' });
+    } else if (fuOverdue) {
+      urgent.push({ s, priority: 90, tag: 'Follow-up vencido', tone: 'danger', detail: `Agendado para ${new Date(fuMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` });
+    } else if (s.sla?.overdue) {
+      urgent.push({ s, priority: 80, tag: 'SLA vencido', tone: 'warn', detail: `${s.sla.idleHours}h sem avanço` });
+    } else if (fuToday) {
+      urgent.push({ s, priority: 70, tag: 'Follow-up hoje', tone: 'info', detail: `Às ${new Date(fuMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` });
+    } else if (score.temperature === 'quente' && Number(s.sla?.idleHours || 0) >= 2) {
+      urgent.push({ s, priority: 65, tag: `Quente (${score.score})`, tone: 'hot', detail: score.signals?.[0] || 'Alta intenção de compra' });
+    }
+  }
+  urgent.sort((a, b) => (b.priority - a.priority) || (Number(b.s.dealValue || 0) - Number(a.s.dealValue || 0)));
+  if (!urgent.length) {
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+  host.classList.remove('hidden');
+  host.innerHTML = `
+    <div class="funnel-actions-head">
+      <strong>Ações de Hoje (${urgent.length})</strong>
+      <span>Priorizados por transbordo, SLA vencido, follow-ups programados e temperatura comercial</span>
+    </div>
+    <div class="funnel-actions-list">
+      ${urgent.slice(0, 6).map(({ s, tag, tone, detail }) => {
+        const dName = s.displayName || s.clientName || s.name || s.phoneFormatted || s.phone;
+        const val = Number(s.dealValue || 0);
+        return `<div class="funnel-action-row">
+          <div class="funnel-action-main">
+            <span class="crm-action-flag is-${esc(tone)}">${esc(tag)}</span>
+            <strong>${esc(dName)}</strong>
+            <span class="ops-muted">${esc(detail)}${s.assignee ? ` · Resp: ${esc(s.assignee)}` : ''}${val > 0 ? ` · ${esc(formatBRL(val))}` : ''}</span>
+          </div>
+          <div class="funnel-action-btns">
+            <button type="button" class="btn-handoff btn-sm" data-crm-edit="${esc(s.phone)}">Ficha</button>
+            <button type="button" class="btn-handoff btn-sm" data-open-chat="${esc(s.phone)}">Abrir chat</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+
+  host.querySelectorAll('[data-crm-edit]').forEach((btn) => {
+    btn.onclick = () => openCrmModal(btn.getAttribute('data-crm-edit'), { tab: 'dados' });
+  });
+  host.querySelectorAll('[data-open-chat]').forEach((btn) => {
+    btn.onclick = () => {
+      const p = btn.getAttribute('data-open-chat');
+      if (!p) return;
+      state.selected = p;
+      showView('inbox');
+      renderList();
+      renderChat();
+    };
+  });
 }
 
 function renderFunnel() {
@@ -7859,17 +7985,22 @@ function renderFunnel() {
     const digits = rawP.replace(/\D/g, '');
     if (instDigits && digits && digits === instDigits) return false;
     if (secFilter && (s.sectorId || '') !== secFilter) return false;
+    if (quickFilter === 'hot' && leadScoreInfo(s).temperature !== 'quente') return false;
+    if (quickFilter === 'sla' && !s.sla?.overdue) return false;
     if (quickFilter === 'valued' && !(Number(s.dealValue || 0) > 0)) return false;
     if (quickFilter === 'human' && !s.human) return false;
     if (quickFilter === 'bot' && s.human) return false;
     if (query) {
-      const hay = [s.displayName, s.clientName, s.name, s.phoneFormatted, s.phone, s.preview, s.sectorId, ...(s.tags || [])].join(' ').toLowerCase();
+      const hay = [s.displayName, s.clientName, s.name, s.phoneFormatted, s.phone, s.preview, s.sectorId, s.assignee, s.lossReason, ...(s.tags || [])].join(' ').toLowerCase();
       if (!hay.includes(query)) return false;
     }
     return true;
   });
 
   const sortedLeads = [...leads].sort((a, b) => {
+    if (sortMode === 'score_desc') {
+      return (Number(leadScoreInfo(b).score || 0) - Number(leadScoreInfo(a).score || 0)) || (Number(b.dealValue || 0) - Number(a.dealValue || 0));
+    }
     if (sortMode === 'value_desc') {
       return Number(b.dealValue || 0) - Number(a.dealValue || 0);
     }
@@ -7878,7 +8009,7 @@ function renderFunnel() {
       const nb = String(b.displayName || b.clientName || b.name || b.phone || '');
       return na.localeCompare(nb, 'pt-BR');
     }
-    return (Number(b.lastMessageAt || 0) - Number(a.lastMessageAt || 0));
+    return (Number(b.lastActivityTime || b.lastMessageAt || 0) - Number(a.lastActivityTime || a.lastMessageAt || 0));
   });
 
   const counter = $('#funnel-count');
@@ -7891,6 +8022,7 @@ function renderFunnel() {
   }
 
   renderFunnelSummary(leads);
+  renderFunnelDailyActions(leads);
 
   const handoffTotal = (state.sessions || []).filter(s => s.human).length;
   if (lastHandoffAlertCount >= 0 && handoffTotal > lastHandoffAlertCount) playHandoffChime();
@@ -7914,11 +8046,11 @@ function renderFunnel() {
         <thead>
           <tr>
             <th>Lead</th>
+            <th>Score / SLA</th>
             <th>Etapa</th>
-            <th>Setor</th>
+            <th>Responsável / Setor</th>
             <th>Atendimento</th>
             <th class="is-right">Valor</th>
-            <th>Atividade</th>
             <th class="is-right">Ações</th>
           </tr>
         </thead>
@@ -7928,6 +8060,8 @@ function renderFunnel() {
             const fPhone = item.phoneFormatted || item.phone || '';
             const curStage = item.funnelStage || 'novo';
             const dealVal = Number(item.dealValue || 0);
+            const score = leadScoreInfo(item);
+            const lossLabel = item.lossReason ? (LOSS_REASON_LABELS[item.lossReason] || item.lossReason) : '';
             const opts = FUNNEL_STAGES.map((st) => `<option value="${st.id}"${st.id === curStage ? ' selected' : ''}>${st.label}</option>`).join('');
             return `<tr data-funnel-row="${esc(item.phone)}">
               <td>
@@ -7935,15 +8069,20 @@ function renderFunnel() {
                   ${avatarHtml(item.phone, dName)}
                   <div class="funnel-table-lead-copy">
                     <strong>${esc(dName)}</strong>
-                    <span>${esc(fPhone)}</span>
+                    <span>${esc(fPhone)}${lossLabel ? ` · Perda: ${esc(lossLabel)}` : ''}</span>
                   </div>
                 </div>
               </td>
+              <td>
+                <div class="crm-score-cell">
+                  <span class="crm-score-chip is-${esc(score.temperature)} mono-num">${esc(score.label)} ${score.score}</span>
+                  ${item.sla?.overdue ? `<span class="crm-sla-flag">SLA ${item.sla.idleHours}h</span>` : ''}
+                </div>
+              </td>
               <td><select class="kanban-stage-select funnel-inline-stage" data-funnel-phone="${esc(item.phone)}" aria-label="Etapa de ${esc(dName)}">${opts}</select></td>
-              <td><span class="funnel-table-muted">${esc(item.sectorId || 'Geral')}</span></td>
+              <td><span class="funnel-table-muted">${esc(item.assignee || item.sectorId || 'Geral')}</span></td>
               <td><span class="sec-card-mode ${item.human ? 'is-human' : 'is-bot'}">${item.human ? 'Humano' : 'Lia IA'}</span></td>
-              <td class="is-right"><strong class="funnel-table-value${dealVal > 0 ? '' : ' is-empty'}">${dealVal > 0 ? esc(formatBRL(dealVal)) : '—'}</strong></td>
-              <td><span class="funnel-table-muted">${esc(item.time || 'agora')}</span></td>
+              <td class="is-right"><strong class="funnel-table-value mono-num${dealVal > 0 ? '' : ' is-empty'}">${dealVal > 0 ? esc(formatBRL(dealVal)) : '—'}</strong></td>
               <td class="is-right">
                 <div class="funnel-table-actions">
                   <button type="button" class="btn-handoff btn-sm" data-crm-edit="${esc(item.phone)}">Ficha</button>
@@ -7966,25 +8105,29 @@ function renderFunnel() {
         const fPhone = item.phoneFormatted || item.phone || '';
         const preview = item.preview || '';
         const dealVal = Number(item.dealValue || 0);
+        const score = leadScoreInfo(item);
+        const lossLabel = col.id === 'perdido' && item.lossReason ? (LOSS_REASON_LABELS[item.lossReason] || item.lossReason) : '';
         const tags = (item.tags || []).slice(0, 3);
         const metaItems = [
           `<span class="kanban-meta-mono">${esc(fPhone)}</span>`,
-          item.sectorId ? `<span>${esc(item.sectorId)}</span>` : '',
+          item.assignee ? `<span>Resp: ${esc(item.assignee)}</span>` : (item.sectorId ? `<span>${esc(item.sectorId)}</span>` : ''),
           item.time ? `<span>${esc(item.time)}</span>` : '',
         ].filter(Boolean);
         const opts = FUNNEL_STAGES.map((st) => `<option value="${st.id}"${st.id === col.id ? ' selected' : ''}>${st.label}</option>`).join('');
-        return `<article class="kanban-card" draggable="true" data-kanban-phone="${esc(item.phone)}" data-kanban-stage="${esc(col.id)}">
+        return `<article class="kanban-card${item.sla?.overdue ? ' is-sla-overdue' : ''}" draggable="true" data-kanban-phone="${esc(item.phone)}" data-kanban-stage="${esc(col.id)}">
           <div class="kanban-card-top">
             <div class="kanban-card-identity">
               ${avatarHtml(item.phone, dName)}
               <strong class="kanban-card-name" title="${esc(dName)}">${esc(dName)}</strong>
             </div>
-            <span class="kanban-mode-dot ${item.human ? 'is-human' : 'is-bot'}" title="${item.human ? 'Atendimento Humano' : 'Lia IA (Automático)'}" aria-label="${item.human ? 'Atendimento Humano' : 'Lia IA'}"></span>
+            <span class="crm-score-chip is-${esc(score.temperature)} mono-num" title="${esc((score.signals || []).join(' · ') || 'Score comercial')}">${esc(score.label)} ${score.score}</span>
           </div>
           <div class="kanban-card-meta">${metaItems.join('<span class="kanban-meta-sep" aria-hidden="true">·</span>')}</div>
+          ${item.sla?.overdue ? `<div class="crm-sla-flag">SLA vencido · ${item.sla.idleHours}h sem avanço</div>` : ''}
+          ${lossLabel ? `<div class="crm-loss-tag">Motivo: ${esc(lossLabel)}</div>` : ''}
           ${preview ? `<div class="kanban-card-preview">${esc(preview)}</div>` : ''}
           ${(dealVal > 0 || tags.length) ? `<div class="kanban-card-signals">
-            ${dealVal > 0 ? `<strong class="kanban-card-value">${esc(formatBRL(dealVal))}</strong>` : ''}
+            ${dealVal > 0 ? `<strong class="kanban-card-value mono-num">${esc(formatBRL(dealVal))}</strong>` : ''}
             ${tags.length ? `<span class="kanban-card-tags">${tags.map((t) => `#${esc(t)}`).join(' · ')}</span>` : ''}
           </div>` : ''}
           <div class="kanban-card-actions">
@@ -8298,10 +8441,33 @@ async function openCrmModal(phone, { tab = 'dados', initialStage = '' } = {}) {
   if ($('#crm-email')) $('#crm-email').value = item.email || '';
   if ($('#crm-value')) $('#crm-value').value = item.dealValue || '';
   if ($('#crm-sector')) $('#crm-sector').value = item.sectorId || '';
-  if ($('#crm-stage')) $('#crm-stage').value = item.funnelStage || initialStage || 'novo';
+  const initialStageVal = item.funnelStage || initialStage || 'novo';
+  if ($('#crm-stage')) $('#crm-stage').value = initialStageVal;
+  if ($('#crm-assignee')) $('#crm-assignee').value = item.assignee || '';
+  if ($('#crm-next-followup')) $('#crm-next-followup').value = formatDatetimeLocalValue(item.nextFollowUpAt);
+  if ($('#crm-loss-reason')) $('#crm-loss-reason').value = item.lossReason || '';
+  if ($('#crm-loss-reason-wrap')) $('#crm-loss-reason-wrap').classList.toggle('hidden', initialStageVal !== 'perdido');
   if ($('#crm-tag-add')) $('#crm-tag-add').value = '';
   crmUiState.tags = Array.isArray(item.tags) ? [...item.tags] : [];
   renderCrmTagChips();
+
+  const memBox = $('#crm-client-memory-box');
+  if (memBox) {
+    const mem = item.clientMemory && typeof item.clientMemory === 'object' ? item.clientMemory : null;
+    const rows = [];
+    if (mem?.company) rows.push(`<div><span>Empresa:</span> <strong>${esc(mem.company)}</strong></div>`);
+    if (mem?.lastNeed) rows.push(`<div><span>Necessidade:</span> <strong>${esc(mem.lastNeed)}</strong></div>`);
+    if (Array.isArray(mem?.interests) && mem.interests.length) rows.push(`<div><span>Interesses:</span> <strong>${esc(mem.interests.join(', '))}</strong></div>`);
+    if (Array.isArray(mem?.preferences) && mem.preferences.length) rows.push(`<div><span>Preferências:</span> <strong>${esc(mem.preferences.join(', '))}</strong></div>`);
+    if (Array.isArray(mem?.objections) && mem.objections.length) rows.push(`<div><span>Objeções:</span> <strong>${esc(mem.objections.join(', '))}</strong></div>`);
+    if (rows.length) {
+      memBox.classList.remove('hidden');
+      memBox.innerHTML = `<div class="crm-memory-head"><strong>Memória Estruturada da Lia</strong><span>Extraída automaticamente das conversas</span></div><div class="crm-memory-grid">${rows.join('')}</div>`;
+    } else {
+      memBox.classList.add('hidden');
+      memBox.innerHTML = '';
+    }
+  }
 
   if ($('#crm-ai-context')) $('#crm-ai-context').value = item.aiContext || '';
   updateCrmAiContextCounter();
@@ -8416,6 +8582,9 @@ document.addEventListener('keydown', (e) => {
 });
 $('#crm-search')?.addEventListener('input', () => renderFunnel());
 $('#crm-sector-filter')?.addEventListener('change', () => renderFunnel());
+$('#crm-stage')?.addEventListener('change', (e) => {
+  $('#crm-loss-reason-wrap')?.classList.toggle('hidden', e.target.value !== 'perdido');
+});
 $('#crm-save-btn')?.addEventListener('click', async () => {
   const btn = $('#crm-save-btn');
   const pendingTag = $('#crm-tag-add')?.value?.trim();
@@ -8432,6 +8601,8 @@ $('#crm-save-btn')?.addEventListener('click', async () => {
     return;
   }
   const selectedKbIds = [...document.querySelectorAll('#crm-kb-list .crm-kb-cb:checked')].map(el => el.value).filter(Boolean);
+  const nextFollowUpRaw = String($('#crm-next-followup')?.value || '').trim();
+  const nextFollowUpAt = nextFollowUpRaw ? new Date(nextFollowUpRaw).toISOString() : '';
   const payload = {
     phone,
     create: isCreate,
@@ -8440,6 +8611,9 @@ $('#crm-save-btn')?.addEventListener('click', async () => {
     dealValue: $('#crm-value')?.value || 0,
     sectorId: $('#crm-sector')?.value || '',
     funnelStage: $('#crm-stage')?.value || 'novo',
+    assignee: $('#crm-assignee')?.value || '',
+    lossReason: $('#crm-stage')?.value === 'perdido' ? ($('#crm-loss-reason')?.value || '') : '',
+    nextFollowUpAt,
     tags: crmUiState.tags.join(', '),
     aiContext: $('#crm-ai-context')?.value || '',
     notALead: Boolean($('#crm-not-a-lead')?.checked),

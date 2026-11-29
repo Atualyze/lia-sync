@@ -25,6 +25,8 @@ import { isHumanHandoffActive, enterHumanHandoff, resumeHumanHandoff, captureHum
 import { normalizedClientText, amountFromText, hasActivePriceContext, isUsablePaymentCredential, paymentChoiceReply, paymentUnavailableReply, formatPixKeyForDisplay, directPixKeyReply, resolveConfiguredPixKey, formatPixSuccessReply } from './client-payment-context.mjs';
 import { validateClientReminderRequest } from './client-reminder-guard.mjs';
 import { detectClientReminderQuery, buildClientReminderQueryReply } from './client-reminder-query.mjs';
+import { extractClientMemoryFacts, formatClientMemoryForPrompt, detectEscalationSignal, buildHandoffBrief } from './client-intelligence.mjs';
+import { addInternalNote } from '../crm/crm-engine.mjs';
 
 export const AI_RETRY_BACKOFF_MS = Object.freeze([15_000, 30_000, 60_000, 90_000, 120_000]);
 export const AI_RETRY_MAX_TTL_MS = 6 * 60_000;
@@ -868,7 +870,9 @@ export async function handleClientMessage({
       }
 
       const realRef = origin === 'simulation' ? store.get(phone, 'real') : null;
-      const effectiveAiContext = s.aiContext || realRef?.aiContext || '';
+      const memoryPromptBlock = formatClientMemoryForPrompt(s.clientMemory || realRef?.clientMemory || null);
+      const baseAiContext = s.aiContext || realRef?.aiContext || '';
+      const effectiveAiContext = [baseAiContext, memoryPromptBlock].filter(Boolean).join('\n\n');
       const effectiveNotALead = Boolean(s.notALead || realRef?.notALead);
       const effectiveKbIds = [...new Set([
         ...(Array.isArray(s.knowledgeBaseIds) ? s.knowledgeBaseIds : []),
@@ -1026,7 +1030,25 @@ export async function handleClientMessage({
             : []
         };
       }
-      // Sentimento ou repetição, isoladamente, não criam um compromisso nem um transbordo.
+      // Memória estruturada de longo prazo do cliente (fatos duráveis sem depender de histórico gigante)
+      const extractedMem = extractClientMemoryFacts({
+        text: clean,
+        existingMemory: s.clientMemory,
+        result,
+        now: now()
+      });
+      if (extractedMem.changed) {
+        s.clientMemory = extractedMem.memory;
+      }
+
+      // Detector convergente de frustração + loop sem resolução (sentimento ou repetição isolados nunca escalam)
+      const escalationSignal = detectEscalationSignal({
+        clean,
+        history: s.history,
+        sentiment: result?.sentiment || s.sentiment || '',
+        existingFrustrationStreak: s.frustrationStreak || 0
+      });
+      s.frustrationStreak = escalationSignal.nextFrustrationStreak;
 
       let raw = (result?.reply || '').trim();
       if (/^\s*\{|"reply"\s*:/.test(raw)) {
@@ -2084,14 +2106,17 @@ export async function handleClientMessage({
         : null;
       const activeSectorObj = resolveSectorMeta(s.sectorId || s.sectorName);
       const sectorRequiresHandoff = Boolean(activeSectorObj?.handoffEnabled && !isHumanHandoffActive(s));
-      if (!adminPixApprovalPending && !adminConsultPending && (pixFailureHandoff || handoffCategory || sectorRequiresHandoff)) {
+      const convergentEscalation = Boolean(escalationSignal?.shouldEscalate && !isHumanHandoffActive(s));
+      if (!adminPixApprovalPending && !adminConsultPending && (pixFailureHandoff || handoffCategory || sectorRequiresHandoff || convergentEscalation)) {
         const handoffReason = pixFailureReason || result?.handoff_reason ||
           ({
             financeiro: 'Solicitação financeira que exige validação humana',
             reclamacao: 'Insatisfação com produto, serviço ou atendimento',
             pedido_pessoa: 'Pedido explícito de atendimento humano',
             emergencia: 'Situação de emergência identificada no contexto'
-          }[handoffCategory] || (sectorRequiresHandoff ? `Setor ${activeSectorObj?.name || s.sectorId} configurado com handoff direto` : 'Solicitação exige atendimento humano'));
+          }[handoffCategory] || (convergentEscalation ? escalationSignal.reason : (sectorRequiresHandoff ? `Setor ${activeSectorObj?.name || s.sectorId} configurado com handoff direto` : 'Solicitação exige atendimento humano')));
+        const handoffBrief = buildHandoffBrief(s, { reason: handoffReason, now: now() });
+        addInternalNote(s, { text: handoffBrief, author: 'Lia Motor v2', at: new Date(now()).toISOString() });
         await triggerHandoff(s, {
           reason: handoffReason,
           urgency: handoffCategory === 'emergencia' ? 'emergencia' : 'normal',

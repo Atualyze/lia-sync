@@ -152,7 +152,8 @@ export function decidirModeloPorContexto({
   isSuperAgent = false,
   hasAttachments = false,
   configuredModel = '',
-  autoRoutingEnabled = true
+  autoRoutingEnabled = true,
+  budgetPressure = null
 } = {}) {
   const ownerMode = Boolean(isOwner);
   const publishedModel = String(configuredModel || '').trim();
@@ -168,6 +169,35 @@ export function decidirModeloPorContexto({
     hasAttachments
   });
 
+  const pressureStatus = String(budgetPressure?.status || '').toLowerCase();
+  const underBudgetPressure = pressureStatus === 'warning' || pressureStatus === 'critical' || pressureStatus === 'exceeded';
+  const ecoModel = String(budgetPressure?.ecoModel || 'gemini-2.5-flash-lite').trim();
+  const ecoMeta = MODEL_CAPABILITIES[ecoModel];
+
+  // 2. CASO EXIGE FERRAMENTAS, BUSCA WEB OU CONTEXTO DE DOCUMENTO (NUNCA CAI NO LITE/ECO)
+  const needsFullFlashCapabilities =
+    capabilities.includes('tools') ||
+    capabilities.includes('web_search') ||
+    capabilities.includes('document_context') ||
+    capabilities.includes('deep_reasoning');
+
+  // Eco Mode automático integrado ao orçamento: quando o modelo atual cruza o alerta
+  // de atenção/crítico e o turno é conversacional leve (sem ferramentas/documentos/raciocínio profundo),
+  // rebaixa automaticamente para o modelo econômico configurado.
+  if (autoRoutingEnabled && underBudgetPressure && !ownerMode && !needsFullFlashCapabilities) {
+    const pctStr = Number.isFinite(Number(budgetPressure?.usagePercent)) ? `${Number(budgetPressure.usagePercent).toFixed(0)}%` : 'alerta';
+    return {
+      model: ecoModel,
+      resolvedModel: ecoMeta?.resolvedModel || ecoModel,
+      tier: 'eco',
+      ecoDowngraded: true,
+      capabilities,
+      thinkingBudget: 0,
+      thinkingLevel: 'LOW',
+      reason: `Eco Mode (orçamento em ${pctStr}): turno leve roteado para modelo econômico`
+    };
+  }
+
   // Se o auto-roteamento não estiver ativado ou modelo for customizado/OpenRouter, respeita o configurado
   if (!autoRoutingEnabled || configuredModel.includes('/') || configuredModel.startsWith('qwen') || configuredModel.startsWith('gpt')) {
     const capMeta = MODEL_CAPABILITIES[configuredModel];
@@ -175,10 +205,11 @@ export function decidirModeloPorContexto({
       model: configuredModel,
       resolvedModel: capMeta?.resolvedModel || configuredModel,
       tier: 'custom',
+      ecoDowngraded: false,
       capabilities,
-      thinkingBudget: capMeta?.defaultThinkingBudget ?? 0,
-      thinkingLevel: capMeta?.defaultThinkingLevel || (capabilities.includes('deep_reasoning') ? 'HIGH' : 'LOW'),
-      reason: 'Modelo fixo configurado manualmente'
+      thinkingBudget: underBudgetPressure && pressureStatus !== 'warning' ? 0 : (capMeta?.defaultThinkingBudget ?? 0),
+      thinkingLevel: underBudgetPressure ? 'LOW' : (capMeta?.defaultThinkingLevel || (capabilities.includes('deep_reasoning') ? 'HIGH' : 'LOW')),
+      reason: underBudgetPressure ? 'Modelo fixo configurado (Eco Mode reduziu thinking)' : 'Modelo fixo configurado manualmente'
     };
   }
 
@@ -190,9 +221,10 @@ export function decidirModeloPorContexto({
         model: publishedModel,
         resolvedModel: publishedMeta?.resolvedModel || publishedModel,
         tier: 'pro',
+        ecoDowngraded: false,
         capabilities,
-        thinkingBudget: 2048,
-        thinkingLevel: 'HIGH',
+        thinkingBudget: pressureStatus === 'critical' ? 512 : 2048,
+        thinkingLevel: pressureStatus === 'critical' ? 'MEDIUM' : 'HIGH',
         reason: 'Copiloto: Análise profunda e raciocínio estratégico'
       };
     }
@@ -200,25 +232,20 @@ export function decidirModeloPorContexto({
       model: publishedModel,
       resolvedModel: publishedMeta?.resolvedModel || publishedModel,
       tier: 'flash',
+      ecoDowngraded: false,
       capabilities,
-      thinkingBudget: 1024,
-      thinkingLevel: 'MEDIUM',
+      thinkingBudget: underBudgetPressure ? 256 : 1024,
+      thinkingLevel: underBudgetPressure ? 'LOW' : 'MEDIUM',
       reason: 'Copiloto: Interação operacional com raciocínio prévio e ferramentas'
     };
   }
-
-  // 2. CASO EXIGE FERRAMENTAS, BUSCA WEB OU CONTEXTO DE DOCUMENTO (NUNCA CAI NO LITE)
-  const needsFullFlashCapabilities =
-    capabilities.includes('tools') ||
-    capabilities.includes('web_search') ||
-    capabilities.includes('document_context') ||
-    capabilities.includes('deep_reasoning');
 
   if (!needsFullFlashCapabilities && capabilities.includes('fast_chat')) {
     return {
       model: publishedModel,
       resolvedModel: publishedMeta?.resolvedModel || publishedModel,
       tier: 'lite',
+      ecoDowngraded: false,
       capabilities,
       thinkingBudget: 0,
       thinkingLevel: 'LOW',
@@ -229,14 +256,18 @@ export function decidirModeloPorContexto({
   // 3. CASO SUPER AGENTE COM FERRAMENTAS / BUSCA WEB / CONSULTAS AO CRM / ATENDIMENTO COMPLETO
   if (isSuperAgent || needsFullFlashCapabilities) {
     const isDeep = capabilities.includes('deep_reasoning');
+    const trimThinking = pressureStatus === 'critical' || pressureStatus === 'exceeded';
     return {
       model: publishedModel,
       resolvedModel: publishedMeta?.resolvedModel || publishedModel,
       tier: 'flash',
+      ecoDowngraded: false,
       capabilities,
-      thinkingBudget: isDeep ? 1536 : 1024,
-      thinkingLevel: isDeep ? 'HIGH' : 'MEDIUM',
-      reason: 'Super Agente: Raciocínio prévio antes de agir, ferramentas e CRM'
+      thinkingBudget: trimThinking ? 0 : (isDeep ? 1536 : 1024),
+      thinkingLevel: trimThinking ? 'LOW' : (isDeep ? 'HIGH' : 'MEDIUM'),
+      reason: trimThinking
+        ? 'Super Agente (Eco Mode crítico): ferramentas mantidas com thinking reduzido'
+        : 'Super Agente: Raciocínio prévio antes de agir, ferramentas e CRM'
     };
   }
 
@@ -245,8 +276,9 @@ export function decidirModeloPorContexto({
     model: publishedModel,
     resolvedModel: publishedMeta?.resolvedModel || publishedModel,
     tier: 'flash',
+    ecoDowngraded: false,
     capabilities,
-    thinkingBudget: 512,
+    thinkingBudget: underBudgetPressure ? 0 : 512,
     thinkingLevel: 'LOW',
     reason: 'Atendimento Conversacional Padrão com Thinking'
   };

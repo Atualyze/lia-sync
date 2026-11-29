@@ -1,6 +1,7 @@
 import { config } from '../config.mjs';
 import { recordAICall, getMetricsSummary, resetMetrics } from '../metrics.mjs';
 import { decidirModeloPorContexto } from '../model-router.mjs';
+import { evaluateBudgets } from '../operations.mjs';
 import { failures, opened, lastErrors, PROVIDERS, parseRetryAfterMs } from './state.mjs';
 import { resolveAIConfig, providers, available, providerDefaultModel, fallbackModelsForProvider, getCircuitBreakers } from './config.mjs';
 import { getCustomProvider } from './custom-providers.mjs';
@@ -594,6 +595,32 @@ export async function askAI(args = {}) {
     return null;
   }
 
+  // Eco Mode: detecta pressão de orçamento sem I/O bloqueante para rebaixar turnos leves
+  let budgetPressure = args?.budgetPressure || null;
+  if (!budgetPressure && Array.isArray(args?.botConfig?.ai?.monthlyBudgets) && args.botConfig.ai.monthlyBudgets.length > 0) {
+    try {
+      const memMetrics = getMetricsSummary();
+      const byModel = Array.isArray(memMetrics?.byProviderModel) ? memMetrics.byProviderModel : [];
+      const evalSummary = evaluateBudgets(byModel, args.botConfig.ai);
+      const prov = String(aiConfig.provider || '').toLowerCase();
+      const mod = String(aiConfig.model || '').trim();
+      const matchingRule = evalSummary.budgets.find(b => b.provider === prov && b.model === mod)
+        || evalSummary.budgets.find(b => b.provider === prov && !b.model)
+        || evalSummary.budgets.find(b => !b.provider && !b.model)
+        || null;
+      if (matchingRule && (matchingRule.status === 'warning' || matchingRule.status === 'critical' || matchingRule.status === 'exceeded')) {
+        const ecoFallback = Array.isArray(aiConfig.fallbackModels)
+          ? aiConfig.fallbackModels.find(m => /lite|mini|free|flash/i.test(String(m || '')))
+          : null;
+        budgetPressure = {
+          status: matchingRule.status,
+          usagePercent: matchingRule.usagePercent,
+          ecoModel: ecoFallback || (prov === 'gemini' ? 'gemini-2.5-flash-lite' : aiConfig.model)
+        };
+      }
+    } catch { /* Eco Mode é best-effort, nunca bloqueia o turno */ }
+  }
+
   // Roteamento Dinâmico de Complexidade e Capacidades (MoA / Mixture of Agents)
   const isAutoRouting = args?.botConfig?.ai?.autoRouting !== false;
   const decision = decidirModeloPorContexto({
@@ -603,7 +630,8 @@ export async function askAI(args = {}) {
     isOwner: args?.isOwner === true,
     isSuperAgent: args?.botConfig?.ai?.agentMode === 'super_agente' || args?.botConfig?.ai?.enableToolCalling === true,
     configuredModel: aiConfig.model,
-    autoRoutingEnabled: isAutoRouting
+    autoRoutingEnabled: isAutoRouting,
+    budgetPressure
   });
 
   // Modo fixo (OpenRouter, qwen, gpt ou auto-roteamento desligado): sem cadeia de fallback

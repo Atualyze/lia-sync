@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/dashboard/styles.css?v=20261129c" />
+  <link rel="stylesheet" href="/dashboard/styles.css?v=20261129d" />
   <script>try{if(localStorage.getItem('lia_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch{}</script>
 </head>
 <body>
@@ -3225,14 +3225,18 @@
 
           <div id="funnel-summary-strip" class="funnel-summary-strip" aria-label="Resumo do pipeline"></div>
 
+          <section id="funnel-actions-strip" class="panel funnel-actions-strip hidden" aria-label="Ações prioritárias de hoje"></section>
+
           <div id="crm-toolbar" class="funnel-toolbar">
             <div class="funnel-search-wrap">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              <input type="search" id="crm-search" placeholder="Buscar lead por nome, telefone, tag ou mensagem…" aria-label="Buscar leads no funil" />
+              <input type="search" id="crm-search" placeholder="Buscar lead por nome, telefone, tag, responsável ou mensagem…" aria-label="Buscar leads no funil" />
             </div>
             <div class="funnel-toolbar-controls">
               <div class="funnel-filter-tabs" id="funnel-filter-tabs" role="tablist" aria-label="Filtrar leads">
                 <button type="button" class="funnel-filter-btn active" data-funnel-filter="all">Todos</button>
+                <button type="button" class="funnel-filter-btn" data-funnel-filter="hot">Quentes</button>
+                <button type="button" class="funnel-filter-btn" data-funnel-filter="sla">SLA vencido</button>
                 <button type="button" class="funnel-filter-btn" data-funnel-filter="valued">Com valor</button>
                 <button type="button" class="funnel-filter-btn" data-funnel-filter="bot">Lia IA</button>
                 <button type="button" class="funnel-filter-btn" data-funnel-filter="human">Humano</button>
@@ -3240,6 +3244,7 @@
               <select id="crm-sector-filter" class="contacts-compact-select" aria-label="Filtrar por setor"><option value="">Todos os setores</option></select>
               <select id="funnel-sort-select" class="contacts-compact-select" aria-label="Ordenar leads">
                 <option value="recent">Atividade recente</option>
+                <option value="score_desc">Maior Score</option>
                 <option value="value_desc">Maior valor</option>
                 <option value="name_asc">Nome A–Z</option>
               </select>
@@ -3294,8 +3299,10 @@
                 <option value="novo">Novo</option>
                 <option value="em_atendimento">Em atendimento</option>
                 <option value="agendado">Agendado</option>
+                <option value="negociacao">Negociação</option>
                 <option value="transferido">Transferido</option>
                 <option value="fechado">Fechado</option>
+                <option value="perdido">Perdido</option>
               </select>
               <select id="contacts-sector-filter" class="contacts-compact-select" aria-label="Filtrar por setor">
                 <option value="">Todos os setores</option>
@@ -4054,8 +4061,30 @@
                 <option value="novo">Novo</option>
                 <option value="em_atendimento">Em atendimento</option>
                 <option value="agendado">Agendado</option>
+                <option value="negociacao">Negociação</option>
                 <option value="transferido">Transferido</option>
                 <option value="fechado">Fechado</option>
+                <option value="perdido">Perdido</option>
+              </select>
+            </label>
+            <label class="modal-field">
+              <span>Responsável Comercial</span>
+              <input type="text" id="crm-assignee" maxlength="80" placeholder="Ex.: Tauan, Ana…" autocomplete="off" />
+            </label>
+            <label class="modal-field">
+              <span>Próximo Follow-up</span>
+              <input type="datetime-local" id="crm-next-followup" />
+            </label>
+            <label class="modal-field hidden" id="crm-loss-reason-wrap">
+              <span>Motivo de Perda</span>
+              <select id="crm-loss-reason">
+                <option value="">Selecione o motivo…</option>
+                <option value="preco">Preço / Orçamento</option>
+                <option value="concorrente">Fechou com concorrente</option>
+                <option value="sem_retorno">Parou de responder</option>
+                <option value="timing">Sem urgência / Adiou decisão</option>
+                <option value="escopo">Fora do escopo atendido</option>
+                <option value="outro">Outro motivo</option>
               </select>
             </label>
           </div>
@@ -4090,6 +4119,8 @@
 
         <!-- TAB 2: IA & SUPORTE -->
         <div class="sector-tab-pane hidden" data-crm-pane="ia">
+          <div id="crm-client-memory-box" class="crm-memory-panel hidden"></div>
+
           <div class="crm-kb-card">
             <div class="sec-toggle-card crm-kb-toggle-bar">
               <div class="sec-toggle-copy">

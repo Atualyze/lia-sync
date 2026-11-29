@@ -8,7 +8,17 @@ import { validPhone } from '../dashboard.mjs';
 import { sendText, deleteChatForSync, getProfilePictureUrl } from '../whatsapp.mjs';
 import { getAIMetrics, getCircuitBreakers, resetMetrics, pingAI, OPENROUTER_FREE_MODELS, synthesizeVoice, getVoiceRuntimeStatus, getFreeTierQuotaSnapshot } from '../ai.mjs';
 import { applyStageAutomations } from '../crm/stage-automations.mjs';
-import { appendActivity, addInternalNote, computeLeadSlaStatus, normalizeCustomFields } from '../crm/crm-engine.mjs';
+import {
+  appendActivity,
+  addInternalNote,
+  computeLeadSlaStatus,
+  computeLeadScore,
+  computePipelineAnalytics,
+  normalizeCustomFields,
+  normalizeLossReason,
+  recordStageTransition,
+  LOSS_REASONS
+} from '../crm/crm-engine.mjs';
 import { AI_AGENT_STRUCTURE } from '../knowledge.mjs';
 import { listProviderModels } from '../ai/catalog.mjs';
 import { MODEL_CAPABILITIES, decidirModeloPorContexto, detectarCapacidadesExigidas } from '../model-router.mjs';
@@ -51,7 +61,7 @@ async function persistAdminPatch(adminConfig, patch) {
 
 const defaultTenantStore = new TenantStore().load();
 const defaultSectorStore = new CustomSectorStore();
-const VALID_FUNNEL_STAGES = new Set(['novo', 'em_atendimento', 'agendado', 'transferido', 'fechado']);
+const VALID_FUNNEL_STAGES = new Set(['novo', 'em_atendimento', 'agendado', 'negociacao', 'transferido', 'fechado', 'perdido']);
 
 function resolveFunnelStage(s, history) {
   if (VALID_FUNNEL_STAGES.has(s?.funnelStage)) return s.funnelStage;
@@ -185,6 +195,23 @@ export async function handleDashboardRoutes({ req, res, u, store, f, adminConfig
         const lastActivityTime = bestTs;
         const time = bestTs > 0 ? formatActivityTime(lastActivityIso) : '';
 
+        const resolvedStage = resolveFunnelStage(s, history);
+        const sla = computeLeadSlaStatus({ ...s, funnelStage: resolvedStage }, { slaHours: adminConfig?.active?.crm?.slaHours || 24 });
+        const leadScore = computeLeadScore({ ...s, funnelStage: resolvedStage, history });
+        const isInternal = Boolean(isCopilotSelf || (activeInstancePhone && sameInstancePhone(rawPhone, activeInstancePhone)));
+
+        if (!isInternal && !s.notALead && !s.archived && !key.startsWith('sim:') && s.origin !== 'simulation' && sla.overdue) {
+          defaultNotificationHub.emit({
+            type: 'system_alert',
+            severity: 'warning',
+            title: `SLA vencido: ${displayName}`,
+            body: `Lead em "${resolvedStage}" há ${sla.idleHours}h sem avanço (limite ${sla.slaHours}h).`,
+            view: 'funnel',
+            dedupeKey: `crm-sla-overdue:${rawPhone}:${resolvedStage}`,
+            dedupeWindowMs: 4 * 3_600_000
+          });
+        }
+
         return {
           ...s,
           phone: key.startsWith('sim:') ? key : rawPhone,
@@ -195,12 +222,17 @@ export async function handleDashboardRoutes({ req, res, u, store, f, adminConfig
           clientName,
           origin: s.origin || (key.startsWith('sim:') ? 'simulation' : 'real'),
           human: isHumanHandoffActive(s),
-          isInternal: Boolean(isCopilotSelf || (activeInstancePhone && sameInstancePhone(rawPhone, activeInstancePhone))),
-          funnelStage: resolveFunnelStage(s, history),
+          isInternal,
+          funnelStage: resolvedStage,
+          lossReason: s.lossReason || '',
+          assignee: s.assignee || '',
+          nextFollowUpAt: s.nextFollowUpAt || null,
+          clientMemory: s.clientMemory && typeof s.clientMemory === 'object' ? s.clientMemory : null,
+          leadScore,
           internalNotes: Array.isArray(s.internalNotes) ? s.internalNotes : [],
           activities: Array.isArray(s.activities) ? s.activities : [],
           customFields: s.customFields && typeof s.customFields === 'object' ? s.customFields : {},
-          sla: computeLeadSlaStatus(s, { slaHours: adminConfig?.active?.crm?.slaHours || 24 }),
+          sla,
           updatedAt: s.updatedAt,
           lastActivityIso,
           lastActivityTime,
@@ -210,6 +242,8 @@ export async function handleDashboardRoutes({ req, res, u, store, f, adminConfig
         };
       })
       .sort((a, b) => (b.lastActivityTime - a.lastActivityTime) || String(a.phone || '').localeCompare(String(b.phone || '')));
+
+    const crmAnalytics = computePipelineAnalytics(sessions, { slaHours: adminConfig?.active?.crm?.slaHours || 24 });
 
     return json(res, 200, {
       mode,
@@ -224,6 +258,8 @@ export async function handleDashboardRoutes({ req, res, u, store, f, adminConfig
         simulation: simCount,
         handoff: handoffCount
       },
+      crmAnalytics,
+      lossReasons: LOSS_REASONS,
       sessions
     });
   }
@@ -492,6 +528,7 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
       sessions: store.sessions || {},
       cadence,
       maxDaily,
+      hoursConfig: adminConfig?.active?.business?.hoursConfig || null,
       sendText,
       onSent: () => store.markDirty(),
     });
@@ -553,6 +590,17 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
       session.supportModeEnabled = Boolean(body.supportModeEnabled) || Boolean(session.knowledgeBaseIds?.length);
     }
     if (body.sectorId !== undefined) session.sectorId = String(body.sectorId || '').trim().slice(0, 60);
+    if (body.assignee !== undefined) session.assignee = String(body.assignee || '').trim().slice(0, 80);
+    if (body.lossReason !== undefined) session.lossReason = normalizeLossReason(body.lossReason);
+    if (body.nextFollowUpAt !== undefined) {
+      const rawFu = String(body.nextFollowUpAt || '').trim();
+      if (!rawFu) {
+        session.nextFollowUpAt = null;
+      } else {
+        const parsedFu = Date.parse(rawFu);
+        if (Number.isFinite(parsedFu)) session.nextFollowUpAt = new Date(parsedFu).toISOString();
+      }
+    }
     if (body.tags !== undefined) {
       session.tags = (Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(','))
         .map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 20);
@@ -560,8 +608,11 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
     if (body.funnelStage !== undefined && VALID_FUNNEL_STAGES.has(String(body.funnelStage).trim())) {
       const nextStage = String(body.funnelStage).trim();
       if (session.funnelStage !== nextStage) {
+        const prevStage = session.funnelStage || 'novo';
         session.funnelStage = nextStage;
-        appendActivity(session, { type: 'stage_change', title: `Etapa alterada para ${nextStage}`, actor: 'Painel' });
+        if (nextStage !== 'perdido' && body.lossReason === undefined) session.lossReason = '';
+        recordStageTransition(session, { fromStage: prevStage, toStage: nextStage, actor: 'Painel', lossReason: session.lossReason });
+        appendActivity(session, { type: 'stage_change', title: `Etapa alterada para ${nextStage}`, detail: session.lossReason ? `Motivo: ${session.lossReason}` : '', actor: 'Painel' });
         applyStageAutomations({ session, newStage: nextStage, botConfig: adminConfig?.active });
       }
     }
@@ -575,7 +626,29 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
     const kbIds = Array.isArray(session.knowledgeBaseIds) ? session.knowledgeBaseIds : (session.knowledgeBaseId ? [session.knowledgeBaseId] : []);
     const phoneFormatted = formatPhoneNumber(rawPhone);
     const displayName = (session.clientName || session.contactName || session.pushName || '').trim() || phoneFormatted;
-    const crmPayload = { clientName: session.clientName, email: session.email, dealValue: session.dealValue || 0, notes: session.notes || '', aiContext: session.aiContext || '', notALead: Boolean(session.notALead), knowledgeBaseIds: kbIds, knowledgeBaseId: session.knowledgeBaseId || null, supportModeEnabled: Boolean(session.supportModeEnabled), sectorId: session.sectorId || '', tags: session.tags || [], funnelStage: session.funnelStage || 'novo', customFields: session.customFields || {}, internalNotes: session.internalNotes || [], activities: session.activities || [], sla: computeLeadSlaStatus(session, { slaHours: adminConfig?.active?.crm?.slaHours || 24 }) };
+    const crmPayload = {
+      clientName: session.clientName,
+      email: session.email,
+      dealValue: session.dealValue || 0,
+      notes: session.notes || '',
+      aiContext: session.aiContext || '',
+      notALead: Boolean(session.notALead),
+      knowledgeBaseIds: kbIds,
+      knowledgeBaseId: session.knowledgeBaseId || null,
+      supportModeEnabled: Boolean(session.supportModeEnabled),
+      sectorId: session.sectorId || '',
+      assignee: session.assignee || '',
+      lossReason: session.lossReason || '',
+      nextFollowUpAt: session.nextFollowUpAt || null,
+      clientMemory: session.clientMemory && typeof session.clientMemory === 'object' ? session.clientMemory : null,
+      tags: session.tags || [],
+      funnelStage: session.funnelStage || 'novo',
+      customFields: session.customFields || {},
+      internalNotes: session.internalNotes || [],
+      activities: session.activities || [],
+      sla: computeLeadSlaStatus(session, { slaHours: adminConfig?.active?.crm?.slaHours || 24 }),
+      leadScore: computeLeadScore(session)
+    };
     return json(res, 200, {
       ok: true,
       phone: rawPhone,
@@ -733,10 +806,16 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
     if (!VALID_FUNNEL_STAGES.has(stage)) return json(res, 400, { error: 'invalid_stage' });
     const session = store.get(body.phone);
     if (!session) return json(res, 404, { error: 'session_not_found' });
-    const prevStage = session.funnelStage;
+    const prevStage = session.funnelStage || 'novo';
     session.funnelStage = stage;
+    if (body.lossReason !== undefined) {
+      session.lossReason = normalizeLossReason(body.lossReason);
+    } else if (stage !== 'perdido') {
+      session.lossReason = '';
+    }
     if (prevStage !== stage) {
-      appendActivity(session, { type: 'stage_change', title: `Etapa alterada para ${stage}`, actor: 'Kanban' });
+      recordStageTransition(session, { fromStage: prevStage, toStage: stage, actor: 'Kanban', lossReason: session.lossReason });
+      appendActivity(session, { type: 'stage_change', title: `Etapa alterada para ${stage}`, detail: session.lossReason ? `Motivo: ${session.lossReason}` : '', actor: 'Kanban' });
       applyStageAutomations({ session, newStage: stage, botConfig: adminConfig?.active });
     }
     if (stage === 'fechado' && adminConfig?.active?.reputation?.enabled) {
@@ -745,7 +824,7 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
     session.updatedAt = new Date().toISOString();
     store.markDirty();
     await store.flush?.().catch(() => {});
-    return json(res, 200, { ok: true, phone: body.phone, stage });
+    return json(res, 200, { ok: true, phone: body.phone, stage, lossReason: session.lossReason || '', leadScore: computeLeadScore(session) });
   }
   if (req.method === 'POST' && u.pathname === '/api/dashboard/finish') {
     let body;
