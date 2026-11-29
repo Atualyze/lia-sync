@@ -88,7 +88,7 @@ export async function serveStatic(req, res, config) {
   const relative = pathname === '/' || pathname === '/dashboard' || pathname === '/dashboard/'
     ? 'index.html'
     : pathname.replace(/^\/dashboard\//, '').replace(/^\//, '');
-  const allowed = new Set(['index.html', 'conectar.html', 'app.js', 'styles.css', 'logo.webp', 'logo.png', 'qrcode.png']);
+  const allowed = new Set(['index.html', 'conectar.html', 'app.js', 'sw.js', 'styles.css', 'logo.webp', 'logo.png', 'qrcode.png']);
   if (!allowed.has(relative) && !relative.startsWith('vendor/')) {
     res.writeHead(404);
     return res.end();
@@ -118,9 +118,10 @@ export async function serveStatic(req, res, config) {
       'cache-control': isMutableAsset ? 'no-cache, must-revalidate' : 'public, max-age=86400',
       'etag': etag,
       'x-content-type-options': 'nosniff',
+      ...(relative === 'sw.js' ? { 'service-worker-allowed': '/dashboard/' } : {}),
       ...(allowAiStudioFrame ? {} : { 'x-frame-options': 'DENY' }),
       'referrer-policy': 'no-referrer',
-      'content-security-policy': `default-src 'self'; ${allowAiStudioFrame ? "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com" : "frame-ancestors 'none'"}; script-src 'self' https://challenges.cloudflare.com https://*.challenges.cloudflare.com https://js.hcaptcha.com https://hcaptcha.com; frame-src https://challenges.cloudflare.com https://*.challenges.cloudflare.com https://*.hcaptcha.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://challenges.cloudflare.com https://*.challenges.cloudflare.com; media-src 'self' data: blob:; connect-src 'self' data: https://*.supabase.co https://challenges.cloudflare.com https://*.challenges.cloudflare.com https://*.cloudflarecaptcha.com https://*.hcaptcha.com`
+      'content-security-policy': `default-src 'self'; ${allowAiStudioFrame ? "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com" : "frame-ancestors 'none'"}; script-src 'self' https://challenges.cloudflare.com https://*.challenges.cloudflare.com https://js.hcaptcha.com https://hcaptcha.com; worker-src 'self'; frame-src https://challenges.cloudflare.com https://*.challenges.cloudflare.com https://*.hcaptcha.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://challenges.cloudflare.com https://*.challenges.cloudflare.com; media-src 'self' data: blob:; connect-src 'self' data: https://*.supabase.co https://challenges.cloudflare.com https://*.challenges.cloudflare.com https://*.cloudflarecaptcha.com https://*.hcaptcha.com`
     };
     if (req.headers['if-none-match'] === etag) {
       res.writeHead(304, commonHeaders);

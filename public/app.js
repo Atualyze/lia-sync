@@ -189,7 +189,7 @@ const TOAST_ICONS = {
   info: `<svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`
 };
 
-function showToast({ title, message = '', type = 'info', duration = 4200 } = {}) {
+function showToast({ title, message = '', type = 'info', duration = 4200, onClick = null } = {}) {
   const container = $('#toast-container');
   if (!container) return;
   const normalizedType = type === 'warning' ? 'warn' : (TOAST_ICONS[type] ? type : 'info');
@@ -222,7 +222,7 @@ function showToast({ title, message = '', type = 'info', duration = 4200 } = {})
   else if (normalizedType === 'success') playUiSound('success');
 
   const toast = document.createElement('div');
-  toast.className = `apple-toast toast-${normalizedType}`;
+  toast.className = `apple-toast toast-${normalizedType}${typeof onClick === 'function' ? ' is-clickable' : ''}`;
   toast.dataset.toastKey = dedupeKey;
   toast.innerHTML = `
     <div class="apple-toast-icon">${TOAST_ICONS[normalizedType]}</div>
@@ -242,7 +242,16 @@ function showToast({ title, message = '', type = 'info', duration = 4200 } = {})
     setTimeout(() => toast.remove(), 220);
   };
 
-  toast.querySelector('.apple-toast-close')?.addEventListener('click', dismiss);
+  toast.querySelector('.apple-toast-close')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    dismiss();
+  });
+  if (typeof onClick === 'function') {
+    toast.addEventListener('click', () => {
+      try { onClick(); } catch { /* ignore */ }
+      dismiss();
+    });
+  }
   container.appendChild(toast);
 
   // Limit max simultaneous toasts to 3
@@ -1034,6 +1043,7 @@ async function initAuth() {
 }
 
 function showLogin() {
+  getNotificationEngine().stop();
   $('#login-screen').classList.remove('hidden');
   const shell = $('#dashboard-shell');
   const mobileNav = $('#mobile-bottom-nav');
@@ -3025,15 +3035,15 @@ function drawOverviewLatencySvg(latEl) {
   const innerPoints = pts.map((p) => `L${p.x},${p.y}`).join(' ');
   const linePath = `M0,${pts[0].y} ${innerPoints} L${w},${pts[pts.length - 1].y}`;
   const areaPath = `${linePath} L${w},${h} L0,${h} Z`;
-  const circles = pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="#86DEBA" stroke="#131313" stroke-width="1.4"><title>${esc(p.ts)}: ${p.latencyMs} ms (${p.requests} req)</title></circle>`).join('');
+  const circles = pts.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="var(--accent-mint)" stroke="var(--bg-surface)" stroke-width="1.4"><title>${esc(p.ts)}: ${p.latencyMs} ms (${p.requests} req)</title></circle>`).join('');
 
   wrap.innerHTML = `
     <svg width="100%" height="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Gráfico de latência em tempo real">
-      <line x1="0" y1="${padTop}" x2="${w}" y2="${padTop}" stroke="#2A2B2F" stroke-dasharray="3 3" stroke-width="1" vector-effect="non-scaling-stroke" />
-      <line x1="0" y1="${midY}" x2="${w}" y2="${midY}" stroke="#2A2B2F" stroke-dasharray="3 3" stroke-width="1" vector-effect="non-scaling-stroke" />
-      <line x1="0" y1="${baseY}" x2="${w}" y2="${baseY}" stroke="#2A2B2F" stroke-width="1" vector-effect="non-scaling-stroke" />
-      <path d="${areaPath}" fill="#17323e" />
-      <path d="${linePath}" fill="none" stroke="#48AA7E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+      <line x1="0" y1="${padTop}" x2="${w}" y2="${padTop}" stroke="var(--border-hairline)" stroke-dasharray="3 3" stroke-width="1" vector-effect="non-scaling-stroke" />
+      <line x1="0" y1="${midY}" x2="${w}" y2="${midY}" stroke="var(--border-hairline)" stroke-dasharray="3 3" stroke-width="1" vector-effect="non-scaling-stroke" />
+      <line x1="0" y1="${baseY}" x2="${w}" y2="${baseY}" stroke="var(--border-hairline)" stroke-width="1" vector-effect="non-scaling-stroke" />
+      <path d="${areaPath}" fill="var(--accent-blue-soft)" />
+      <path d="${linePath}" fill="none" stroke="var(--accent-green)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
       ${circles}
     </svg>
   `;
@@ -4090,11 +4100,13 @@ function startDashboard() {
   });
   syncSoundToggleBtn();
   syncThemeToggleBtn();
+  getNotificationEngine().start();
   $('#sound-toggle-btn')?.addEventListener('click', toggleClickSound);
   $('#theme-toggle-btn')?.addEventListener('click', toggleTheme);
   $('#logout')?.addEventListener('click', async () => {
     const btn = $('#logout');
     setButtonLoading(btn, true, 'Saindo…');
+    getNotificationEngine().stop();
     try {
       await supabase?.auth?.signOut?.().catch(() => {});
       for (const k of Object.keys(localStorage)) {
@@ -11334,7 +11346,7 @@ function renderInicio() {
   const ringEl = $('#inicio-ring-content');
   const ringSubEl = $('#inicio-ring-sub');
   if (ringEl) {
-    const palette = ['#48aa7e', '#fb923c', '#3b82f6', '#a855f7', '#eab308', '#64748b'];
+    const palette = ['#4e8c6e', '#325563', '#70b393', '#d98a2b', '#6d4496', '#4e4e53'];
     let slices = [];
     if (inicioState.ringMode === 'sector') {
       if (ringSubEl) ringSubEl.textContent = 'Volume de leads por setor';
@@ -11354,8 +11366,8 @@ function renderInicio() {
     } else {
       if (ringSubEl) ringSubEl.textContent = 'Operação automática e humana';
       slices = [
-        { label: 'Lia Ativa', count: botLeads.length, color: '#48aa7e' },
-        { label: 'Atendimento Humano', count: humanLeads.length, color: '#fb923c' }
+        { label: 'Lia Ativa', count: botLeads.length, color: '#4e8c6e' },
+        { label: 'Atendimento Humano', count: humanLeads.length, color: '#325563' }
       ];
     }
 
@@ -11543,4 +11555,828 @@ $('#inicio-refresh-btn')?.addEventListener('click', async () => {
     setTimeout(() => btn?.classList.remove('is-spinning'), 260);
   }
 });
+
+// ============================================================================
+// MOTOR NATIVO DE NOTIFICAÇÕES (SSE + SERVICE WORKER + NOTIFICATION API + MULTI-TAB)
+// ============================================================================
+function getNotificationEngine() {
+  if (getNotificationEngine._instance) return getNotificationEngine._instance;
+  const PREFS_KEY = 'lia_notif_prefs_v1';
+  const READ_SEQ_KEY = 'lia_notif_read_seq_v1';
+  const CLAIM_PREFIX = 'lia_ntf_claim_';
+  const BASE_TITLE = 'Lia Sync — Console Operacional';
+  const DEFAULT_PREFS = Object.freeze({
+    desktop: true,
+    handoff: true,
+    message: true,
+    system: true,
+    sound: true,
+    hiddenOnly: false
+  });
+
+  const tabId = `tab_${Math.random().toString(36).slice(2, 10)}`;
+  let running = false;
+  let uiBound = false;
+  let swRegistration = null;
+  let abortController = null;
+  let reconnectTimer = null;
+  let refreshDebounceTimer = null;
+  let retryDelayMs = 1500;
+  let lastSeq = 0;
+  let readSeq = Number(localStorage.getItem(READ_SEQ_KEY) || 0) || 0;
+  let popoverOpen = false;
+  let prefsOpen = false;
+  let items = [];
+  const seenIds = new Set();
+  const claimedIds = new Set();
+  let channel = null;
+
+  function loadPrefs() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
+      return {
+        desktop: parsed.desktop !== false,
+        handoff: parsed.handoff !== false,
+        message: parsed.message !== false,
+        system: parsed.system !== false,
+        sound: parsed.sound !== false,
+        hiddenOnly: Boolean(parsed.hiddenOnly)
+      };
+    } catch {
+      return { ...DEFAULT_PREFS };
+    }
+  }
+
+  let prefs = loadPrefs();
+
+  function savePrefs(next) {
+    prefs = { ...prefs, ...next };
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
+    broadcast({ type: 'prefs_updated', prefs });
+    syncPrefsUi();
+    renderPermissionState();
+  }
+
+  function initBroadcastChannel() {
+    if (channel || typeof BroadcastChannel === 'undefined') return;
+    try {
+      channel = new BroadcastChannel('lia_notify_v1');
+      channel.onmessage = (ev) => {
+        const msg = ev?.data;
+        if (!msg || msg.from === tabId) return;
+        if (msg.type === 'claimed' && msg.id) {
+          claimedIds.add(msg.id);
+        } else if (msg.type === 'mark_read' && Number.isFinite(Number(msg.readSeq))) {
+          readSeq = Math.max(readSeq, Number(msg.readSeq));
+          try { localStorage.setItem(READ_SEQ_KEY, String(readSeq)); } catch { /* ignore */ }
+          renderListUi();
+        } else if (msg.type === 'clear') {
+          items = [];
+          renderListUi();
+        } else if (msg.type === 'prefs_updated' && msg.prefs) {
+          prefs = { ...DEFAULT_PREFS, ...msg.prefs };
+          syncPrefsUi();
+          renderPermissionState();
+        }
+      };
+    } catch {
+      channel = null;
+    }
+  }
+
+  function broadcast(payload) {
+    try { channel?.postMessage({ ...payload, from: tabId }); } catch { /* ignore */ }
+  }
+
+  function claimEventForDesktop(eventId) {
+    if (!eventId) return true;
+    if (claimedIds.has(eventId)) return false;
+    claimedIds.add(eventId);
+
+    // Coordenação entre múltiplas abas abertas para disparar exatamente 1 alerta do PC por evento.
+    const lockKey = `${CLAIM_PREFIX}${eventId}`;
+    const now = Date.now();
+    try {
+      const existing = localStorage.getItem(lockKey);
+      if (existing) return false;
+      localStorage.setItem(lockKey, `${tabId}:${now}`);
+      const verify = localStorage.getItem(lockKey);
+      if (!verify || !verify.startsWith(`${tabId}:`)) return false;
+      // Limpeza leve de chaves antigas (> 5 min)
+      const keys = Object.keys(localStorage).filter((k) => k.startsWith(CLAIM_PREFIX));
+      if (keys.length > 40) {
+        for (const k of keys) {
+          const ts = Number(String(localStorage.getItem(k) || '').split(':')[1] || 0);
+          if (!ts || now - ts > 300000) localStorage.removeItem(k);
+        }
+      }
+    } catch {
+      // storage indisponível; prossegue localmente
+    }
+    broadcast({ type: 'claimed', id: eventId });
+    return true;
+  }
+
+  function isEmbeddedIframe() {
+    try { return window.self !== window.top; } catch { return true; }
+  }
+
+  function getOsPermissionState() {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    if (!window.isSecureContext) return 'insecure';
+    return Notification.permission || 'default';
+  }
+
+  async function registerServiceWorker() {
+    if (swRegistration) return swRegistration;
+    if (!('serviceWorker' in navigator) || !window.isSecureContext) return null;
+    try {
+      const reg = await navigator.serviceWorker.register('/dashboard/sw.js', { scope: '/dashboard/' });
+      swRegistration = reg;
+      return reg;
+    } catch {
+      return null;
+    }
+  }
+
+  function playNotificationChime(severity = 'info') {
+    if (!prefs.sound) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!_audioCtx) _audioCtx = new AudioCtx();
+      if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+      const now = _audioCtx.currentTime;
+      const playTone = (freq, start, dur, vol = 0.06, type = 'sine') => {
+        const osc = _audioCtx.createOscillator();
+        const gain = _audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now + start);
+        gain.gain.setValueAtTime(0.0001, now + start);
+        gain.gain.exponentialRampToValueAtTime(vol, now + start + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+        osc.connect(gain);
+        gain.connect(_audioCtx.destination);
+        osc.start(now + start);
+        osc.stop(now + start + dur + 0.02);
+      };
+      if (severity === 'urgent') {
+        playTone(880, 0, 0.11, 0.075, 'triangle');
+        playTone(1174.66, 0.12, 0.11, 0.075, 'triangle');
+        playTone(880, 0.25, 0.14, 0.075, 'triangle');
+      } else if (severity === 'warning') {
+        playTone(659.25, 0, 0.1, 0.065, 'sine');
+        playTone(880, 0.11, 0.14, 0.065, 'sine');
+      } else {
+        playTone(587.33, 0, 0.09, 0.055, 'sine');
+        playTone(880, 0.095, 0.13, 0.055, 'sine');
+      }
+    } catch { /* ignore autoplay restrictions */ }
+  }
+
+  function isCategoryEnabled(event) {
+    if (!event) return false;
+    if (event.type === 'test') return true;
+    if (event.category === 'handoff') return prefs.handoff;
+    if (event.category === 'message') return prefs.message;
+    return prefs.system;
+  }
+
+  function navigateFromNotification(event) {
+    if (!event) return;
+    closePopover();
+    const isOperatorOrAdmin = (ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator;
+    if (event.sessionId && isOperatorOrAdmin) {
+      state.selected = event.sessionId;
+      showView('inbox');
+      if (typeof renderList === 'function') renderList();
+      if (typeof renderChat === 'function') renderChat({ forceRender: true });
+      if (typeof refresh === 'function') refresh({ background: true }).catch(() => {});
+      return;
+    }
+    const targetView = event.view || 'overview';
+    if (!isOperatorOrAdmin && (targetView === 'inbox' || targetView === 'handoff')) {
+      showView('overview');
+      return;
+    }
+    showView(targetView);
+  }
+
+  async function dispatchOsNotification(event) {
+    if (!prefs.desktop) return false;
+    if (getOsPermissionState() !== 'granted') return false;
+
+    const options = {
+      body: event.body || '',
+      icon: '/dashboard/logo.png',
+      badge: '/dashboard/logo.png',
+      tag: event.tag || `lia-${event.type || 'alert'}`,
+      renotify: true,
+      requireInteraction: Boolean(event.requireInteraction),
+      silent: !prefs.sound,
+      timestamp: Date.parse(event.createdAt) || Date.now(),
+      data: {
+        id: event.id,
+        sessionId: event.sessionId || null,
+        view: event.view || 'overview',
+        url: '/dashboard'
+      }
+    };
+
+    // Caminho principal mais estável: ServiceWorkerRegistration.showNotification()
+    try {
+      const reg = swRegistration || (await registerServiceWorker());
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(event.title || 'Lia Sync', options);
+        return true;
+      }
+    } catch {
+      // fallback para Notification API direta
+    }
+
+    // Fallback direto via Notification API
+    try {
+      const nativeNotif = new Notification(event.title || 'Lia Sync', {
+        body: options.body,
+        icon: options.icon,
+        tag: options.tag,
+        renotify: options.renotify,
+        requireInteraction: options.requireInteraction,
+        silent: options.silent
+      });
+      nativeNotif.onclick = () => {
+        try { window.focus(); } catch { /* ignore */ }
+        navigateFromNotification(event);
+        try { nativeNotif.close(); } catch { /* ignore */ }
+      };
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function formatRelativeTime(iso) {
+    const ms = Date.parse(iso || '');
+    if (!Number.isFinite(ms)) return 'agora';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 15) return 'agora';
+    if (diffSec < 60) return `${diffSec}s`;
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m`;
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return `${diffHour}h`;
+    return `${Math.floor(diffHour / 24)}d`;
+  }
+
+  function getUnreadCount() {
+    return items.filter((item) => Number(item.seq || 0) > readSeq).length;
+  }
+
+  function updateDocumentTitle() {
+    const unread = getUnreadCount();
+    if (unread > 0 && document.hidden) {
+      document.title = `(${unread > 99 ? '99+' : unread}) ${BASE_TITLE}`;
+    } else if (document.title !== BASE_TITLE && document.title.endsWith(BASE_TITLE)) {
+      document.title = BASE_TITLE;
+    }
+  }
+
+  function renderPermissionState() {
+    const perm = getOsPermissionState();
+    const bellBtn = $('#notif-center-btn');
+    const pill = $('#notif-channel-status');
+    const banner = $('#notif-perm-banner');
+    const titleEl = $('#notif-perm-title');
+    const descEl = $('#notif-perm-desc');
+    const enableBtn = $('#notif-enable-os-btn');
+    const inIframe = isEmbeddedIframe();
+
+    bellBtn?.classList.toggle('is-os-granted', perm === 'granted' && prefs.desktop);
+
+    if (pill) {
+      pill.classList.remove('is-granted', 'is-denied');
+      if (perm === 'granted' && prefs.desktop) {
+        pill.textContent = 'PC Ativo';
+        pill.classList.add('is-granted');
+      } else if (perm === 'denied') {
+        pill.textContent = 'Bloqueado no navegador';
+        pill.classList.add('is-denied');
+      } else {
+        pill.textContent = 'No navegador';
+      }
+    }
+
+    if (!banner || !titleEl || !descEl || !enableBtn) return;
+    banner.classList.remove('hidden', 'is-granted', 'is-denied');
+
+    if (perm === 'granted') {
+      if (!prefsOpen) {
+        banner.classList.add('hidden');
+      } else {
+        banner.classList.add('is-granted');
+        titleEl.textContent = 'Notificações do PC ativas';
+        descEl.textContent = swRegistration
+          ? 'Motor nativo via Service Worker ativo para alertas em segundo plano.'
+          : 'Alertas nativos do navegador autorizados para este dispositivo.';
+        enableBtn.classList.add('hidden');
+      }
+      return;
+    }
+
+    if (perm === 'denied') {
+      banner.classList.add('is-denied');
+      titleEl.textContent = 'Permissão bloqueada no navegador';
+      descEl.textContent = 'Libere "Notificações" no ícone de cadeado da barra de endereço para receber alertas do PC. Alertas internos continuam ativos.';
+      enableBtn.classList.add('hidden');
+      return;
+    }
+
+    if (perm === 'unsupported' || perm === 'insecure') {
+      banner.classList.add('is-denied');
+      titleEl.textContent = perm === 'insecure' ? 'Requer conexão HTTPS segura' : 'Navegador sem suporte a alertas do PC';
+      descEl.textContent = 'Alertas em tempo real continuam funcionando dentro do painel.';
+      enableBtn.classList.add('hidden');
+      return;
+    }
+
+    titleEl.textContent = inIframe ? 'Ativar alertas nativos' : 'Alertas no PC desativados';
+    descEl.textContent = inIframe
+      ? 'Clique para autorizar alertas do PC. Se o preview embutido restringir popups do sistema, abra o console em uma aba dedicada.'
+      : 'Receba transferências e novas mensagens na área de trabalho, mesmo com o painel em segundo plano.';
+    enableBtn.classList.remove('hidden');
+    enableBtn.textContent = 'Ativar no PC';
+  }
+
+  function syncPrefsUi() {
+    const map = [
+      ['#notif-pref-desktop', 'desktop'],
+      ['#notif-pref-handoff', 'handoff'],
+      ['#notif-pref-message', 'message'],
+      ['#notif-pref-system', 'system'],
+      ['#notif-pref-sound', 'sound'],
+      ['#notif-pref-hidden-only', 'hiddenOnly']
+    ];
+    for (const [selector, key] of map) {
+      const el = $(selector);
+      if (el) el.checked = Boolean(prefs[key]);
+    }
+  }
+
+  function renderListUi() {
+    const unread = getUnreadCount();
+    const badge = $('#notif-unread-badge');
+    const bellBtn = $('#notif-center-btn');
+    if (badge) {
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      badge.classList.toggle('hidden', unread === 0);
+    }
+    bellBtn?.classList.toggle('has-unread', unread > 0);
+    updateDocumentTitle();
+
+    const listEl = $('#notif-list');
+    if (!listEl) return;
+    if (!items.length) {
+      listEl.innerHTML = '<div class="notif-empty">Nenhuma notificação recente.</div>';
+      return;
+    }
+
+    listEl.innerHTML = items.map((item) => {
+      const isUnread = Number(item.seq || 0) > readSeq;
+      const sev = ['urgent', 'warning', 'success', 'info'].includes(item.severity) ? item.severity : 'info';
+      return `
+        <button type="button" class="notif-item sev-${sev}${isUnread ? ' is-unread' : ''}" data-notif-id="${esc(item.id)}" role="listitem">
+          <span class="notif-item-dot" aria-hidden="true"></span>
+          <span class="notif-item-main">
+            <span class="notif-item-top">
+              <span class="notif-item-title">${esc(item.title || 'Notificação')}</span>
+              <span class="notif-item-time">${esc(formatRelativeTime(item.createdAt))}</span>
+            </span>
+            ${item.body ? `<span class="notif-item-body">${esc(item.body)}</span>` : ''}
+          </span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function ingestEvent(event, { live = false } = {}) {
+    if (!event || !event.id) return;
+    if (Number.isFinite(Number(event.seq))) {
+      lastSeq = Math.max(lastSeq, Number(event.seq));
+    }
+    if (seenIds.has(event.id)) return;
+    seenIds.add(event.id);
+    if (seenIds.size > 250) {
+      const first = seenIds.values().next().value;
+      if (first) seenIds.delete(first);
+    }
+
+    items = [event, ...items.filter((x) => x.id !== event.id)].slice(0, 40);
+    renderListUi();
+
+    if (!live) return;
+
+    // Atualiza o inbox em segundo plano imediatamente ao receber mensagem/transferência real (somente operator/admin)
+    const isOperatorOrAdmin = (ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator;
+    if (isOperatorOrAdmin && (event.type === 'inbound_message' || event.type === 'handoff')) {
+      clearTimeout(refreshDebounceTimer);
+      refreshDebounceTimer = setTimeout(() => {
+        if (typeof refresh === 'function') refresh({ background: true }).catch(() => {});
+      }, 450);
+    }
+
+    if (!isCategoryEnabled(event)) return;
+
+    const viewingSameChat = !document.hidden
+      && document.hasFocus()
+      && state.view === 'inbox'
+      && Boolean(event.sessionId)
+      && state.selected === event.sessionId;
+
+    const forceAlert = event.type === 'test' || event.severity === 'urgent' || event.type === 'handoff';
+    if (viewingSameChat && !forceAlert) return;
+
+    const wonDesktopClaim = claimEventForDesktop(event.id);
+    if (!wonDesktopClaim) return;
+
+    playNotificationChime(event.severity);
+
+    const shouldSendOs = prefs.desktop
+      && getOsPermissionState() === 'granted'
+      && (forceAlert || !prefs.hiddenOnly || document.hidden || !document.hasFocus());
+
+    const toastType = event.severity === 'urgent'
+      ? 'error'
+      : event.severity === 'warning'
+        ? 'warn'
+        : event.severity === 'success'
+          ? 'success'
+          : 'info';
+
+    const showInAppMirror = () => {
+      showToast({
+        title: event.title,
+        message: event.body,
+        type: toastType,
+        duration: event.severity === 'urgent' ? 7500 : 4800,
+        onClick: () => navigateFromNotification(event)
+      });
+    };
+
+    if (shouldSendOs) {
+      void dispatchOsNotification(event).then((sentOs) => {
+        if (!sentOs || !document.hidden) {
+          showInAppMirror();
+        }
+      });
+    } else {
+      showInAppMirror();
+    }
+  }
+
+  async function requestOsPermission() {
+    const current = getOsPermissionState();
+    if (current === 'unsupported' || current === 'insecure') {
+      renderPermissionState();
+      showToast({ title: 'Notificações do PC indisponíveis', message: 'Este ambiente não suporta alertas do sistema operacional. Os alertas no navegador continuam ativos.', type: 'warn' });
+      return current;
+    }
+    if (current === 'denied') {
+      renderPermissionState();
+      showToast({ title: 'Permissão bloqueada', message: 'Libere notificações no ícone de cadeado da barra de endereço do navegador.', type: 'warn' });
+      return 'denied';
+    }
+
+    let result = current;
+    try {
+      const maybePromise = Notification.requestPermission((cbResult) => {
+        if (cbResult) result = cbResult;
+      });
+      if (maybePromise && typeof maybePromise.then === 'function') {
+        result = await maybePromise;
+      }
+    } catch {
+      result = getOsPermissionState();
+    }
+
+    if (result === 'granted') {
+      await registerServiceWorker();
+      savePrefs({ desktop: true });
+      showToast({ title: 'Notificações no PC ativadas', message: 'Você receberá alertas em tempo real mesmo em segundo plano.', type: 'success' });
+      await dispatchOsNotification({
+        id: `ntf_welcome_${Date.now()}`,
+        type: 'test',
+        severity: 'success',
+        title: 'Lia Sync — Alertas do PC ativos',
+        body: 'Notificações nativas configuradas com sucesso neste dispositivo.',
+        view: 'overview',
+        tag: 'lia-welcome',
+        requireInteraction: false,
+        createdAt: new Date().toISOString()
+      });
+    } else if (result === 'denied') {
+      showToast({ title: 'Permissão negada', message: 'Você pode reativar depois nas permissões do site no navegador.', type: 'warn' });
+    } else if (isEmbeddedIframe()) {
+      showToast({ title: 'Ambiente embutido detectado', message: 'Para alertas nativos do Windows/macOS, abra o painel em uma aba própria. Alertas internos já estão ativos.', type: 'info' });
+    }
+    renderPermissionState();
+    return result;
+  }
+
+  async function loadRecent() {
+    try {
+      const data = await api(`/api/dashboard/notifications/recent?since=${encodeURIComponent(String(lastSeq))}&limit=30`);
+      if (Number.isFinite(Number(data?.lastSeq))) {
+        lastSeq = Math.max(lastSeq, Number(data.lastSeq));
+      }
+      const incoming = Array.isArray(data?.items) ? data.items : [];
+      for (const item of incoming) {
+        ingestEvent(item, { live: false });
+      }
+      // Na primeira carga sem histórico lido anterior, evita marcar backlog antigo como não-lido ruidoso
+      if (readSeq === 0 && lastSeq > 0) {
+        readSeq = lastSeq;
+        try { localStorage.setItem(READ_SEQ_KEY, String(readSeq)); } catch { /* ignore */ }
+        renderListUi();
+      }
+    } catch {
+      // ignora silenciosamente se rede oscilar; SSE reconecta automaticamente
+    }
+  }
+
+  function parseSseBuffer(buffer, onFrame) {
+    const normalized = buffer.replace(/\r\n/g, '\n');
+    const parts = normalized.split('\n\n');
+    const remainder = parts.pop() || '';
+
+    for (const block of parts) {
+      if (!block || block.startsWith(':')) continue;
+      let eventName = 'message';
+      let id = null;
+      const dataLines = [];
+      for (const line of block.split('\n')) {
+        if (!line || line.startsWith(':')) continue;
+        if (line.startsWith('event:')) eventName = line.slice(6).trim();
+        else if (line.startsWith('id:')) id = line.slice(3).trim();
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+      }
+      if (!dataLines.length) continue;
+      try {
+        onFrame({ event: eventName, id, data: JSON.parse(dataLines.join('\n')) });
+      } catch {
+        // ignora frame malformado
+      }
+    }
+    return remainder;
+  }
+
+  async function connectStream() {
+    if (!running) return;
+    if (abortController) {
+      try { abortController.abort(); } catch { /* ignore */ }
+    }
+    const controller = new AbortController();
+    abortController = controller;
+
+    try {
+      await syncSession({ forceRefresh: false });
+      const headers = { Accept: 'text/event-stream' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      if (lastSeq > 0) headers['Last-Event-ID'] = String(lastSeq);
+
+      const response = await fetch(`${API_BASE}/api/dashboard/notifications/stream`, {
+        method: 'GET',
+        headers,
+        cache: 'no-store',
+        signal: controller.signal
+      });
+
+      if (response.status === 401) {
+        const refreshed = await syncSession({ forceRefresh: true });
+        if (!refreshed) {
+          scheduleReconnect(5000);
+          return;
+        }
+        scheduleReconnect(1000);
+        return;
+      }
+
+      if (response.status === 403 || !response.ok || !response.body) {
+        scheduleReconnect();
+        return;
+      }
+
+      retryDelayMs = 1500;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (running) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        buffer = parseSseBuffer(buffer, ({ event, data }) => {
+          if (event === 'ready' && Number.isFinite(Number(data?.lastSeq))) {
+            lastSeq = Math.max(lastSeq, Number(data.lastSeq));
+          } else if (event === 'notification' && data) {
+            ingestEvent(data, { live: true });
+          }
+        });
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || !running) return;
+    }
+
+    if (running) scheduleReconnect();
+  }
+
+  function scheduleReconnect(explicitDelay = null) {
+    if (!running) return;
+    clearTimeout(reconnectTimer);
+    const base = explicitDelay ?? retryDelayMs;
+    const jitter = Math.floor(Math.random() * 600);
+    reconnectTimer = setTimeout(() => {
+      void connectStream();
+    }, base + jitter);
+    if (explicitDelay === null) {
+      retryDelayMs = Math.min(30000, Math.round(retryDelayMs * 1.8));
+    }
+  }
+
+  function markAllRead() {
+    const maxItemSeq = items.reduce((acc, item) => Math.max(acc, Number(item.seq || 0)), lastSeq);
+    readSeq = Math.max(readSeq, maxItemSeq);
+    try { localStorage.setItem(READ_SEQ_KEY, String(readSeq)); } catch { /* ignore */ }
+    broadcast({ type: 'mark_read', readSeq });
+    renderListUi();
+  }
+
+  function clearAll() {
+    markAllRead();
+    items = [];
+    broadcast({ type: 'clear' });
+    renderListUi();
+  }
+
+  function openPopover() {
+    popoverOpen = true;
+    $('#notif-popover')?.classList.remove('hidden');
+    $('#notif-center-btn')?.setAttribute('aria-expanded', 'true');
+    renderPermissionState();
+    renderListUi();
+  }
+
+  function closePopover() {
+    popoverOpen = false;
+    $('#notif-popover')?.classList.add('hidden');
+    $('#notif-center-btn')?.setAttribute('aria-expanded', 'false');
+  }
+
+  async function sendTestNotification() {
+    const btn = $('#notif-test-btn');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api('/api/dashboard/notifications/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: 'Teste de notificação — Lia Sync',
+          body: 'Motor em tempo real funcionando corretamente no navegador e no PC.',
+          severity: 'success'
+        })
+      });
+      // Fallback imediato caso o SSE ainda esteja reconectando (dedupado por event.id)
+      if (res?.event) {
+        setTimeout(() => ingestEvent(res.event, { live: true }), 250);
+      }
+    } catch (err) {
+      showToast({ title: 'Falha no teste', message: err?.message || 'Não foi possível enviar a notificação de teste.', type: 'error' });
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function bindUiOnce() {
+    if (uiBound) return;
+    uiBound = true;
+
+    $('#notif-center-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (popoverOpen) closePopover();
+      else openPopover();
+    });
+
+    $('#notif-prefs-toggle-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      prefsOpen = !prefsOpen;
+      $('#notif-prefs-panel')?.classList.toggle('hidden', !prefsOpen);
+      $('#notif-prefs-toggle-btn')?.classList.toggle('active', prefsOpen);
+      $('#notif-prefs-toggle-btn')?.setAttribute('aria-expanded', String(prefsOpen));
+      renderPermissionState();
+    });
+
+    $('#notif-enable-os-btn')?.addEventListener('click', () => {
+      void requestOsPermission();
+    });
+
+    $('#notif-mark-all-btn')?.addEventListener('click', () => markAllRead());
+    $('#notif-clear-btn')?.addEventListener('click', () => clearAll());
+    $('#notif-test-btn')?.addEventListener('click', () => { void sendTestNotification(); });
+
+    $('#notif-list')?.addEventListener('click', (e) => {
+      const itemBtn = e.target?.closest?.('.notif-item[data-notif-id]');
+      if (!itemBtn) return;
+      const id = itemBtn.getAttribute('data-notif-id');
+      const target = items.find((item) => item.id === id);
+      if (target) {
+        if (Number(target.seq || 0) > readSeq) {
+          readSeq = Number(target.seq || 0);
+          try { localStorage.setItem(READ_SEQ_KEY, String(readSeq)); } catch { /* ignore */ }
+          broadcast({ type: 'mark_read', readSeq });
+          renderListUi();
+        }
+        navigateFromNotification(target);
+      }
+    });
+
+    const prefBindings = [
+      ['#notif-pref-desktop', 'desktop'],
+      ['#notif-pref-handoff', 'handoff'],
+      ['#notif-pref-message', 'message'],
+      ['#notif-pref-system', 'system'],
+      ['#notif-pref-sound', 'sound'],
+      ['#notif-pref-hidden-only', 'hiddenOnly']
+    ];
+    for (const [selector, key] of prefBindings) {
+      $(selector)?.addEventListener('change', (e) => {
+        const checked = Boolean(e.target.checked);
+        savePrefs({ [key]: checked });
+        if (key === 'desktop' && checked && getOsPermissionState() === 'default') {
+          void requestOsPermission();
+        }
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!popoverOpen) return;
+      if (!e.target?.closest?.('#notif-anchor')) closePopover();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && popoverOpen) closePopover();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      updateDocumentTitle();
+      if (!document.hidden && running) {
+        renderPermissionState();
+      }
+    });
+
+    window.addEventListener('online', () => {
+      if (running) {
+        retryDelayMs = 1500;
+        void loadRecent().then(() => connectStream());
+      }
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (ev) => {
+        if (ev?.data?.type === 'lia:notification-click' && ev.data.data) {
+          navigateFromNotification(ev.data.data);
+        }
+      });
+    }
+  }
+
+  const apiObj = {
+    start() {
+      bindUiOnce();
+      initBroadcastChannel();
+      syncPrefsUi();
+      renderPermissionState();
+      renderListUi();
+      if (running) return;
+      running = true;
+      void registerServiceWorker().then(() => renderPermissionState());
+      void loadRecent().finally(() => {
+        if (running) void connectStream();
+      });
+    },
+    stop() {
+      running = false;
+      clearTimeout(reconnectTimer);
+      clearTimeout(refreshDebounceTimer);
+      if (abortController) {
+        try { abortController.abort(); } catch { /* ignore */ }
+        abortController = null;
+      }
+      closePopover();
+      items = [];
+      seenIds.clear();
+      document.title = BASE_TITLE;
+    },
+    requestPermission: requestOsPermission
+  };
+  return (getNotificationEngine._instance = apiObj);
+}
+
 

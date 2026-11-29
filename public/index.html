@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/dashboard/styles.css?v=20261128t" />
+  <link rel="stylesheet" href="/dashboard/styles.css?v=20261129b" />
   <script>try{if(localStorage.getItem('lia_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch{}</script>
 </head>
 <body>
@@ -268,6 +268,75 @@
             <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
             <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
           </button>
+          <div class="notif-anchor" id="notif-anchor">
+            <button type="button" class="icon-btn notif-bell-btn" id="notif-center-btn" title="Notificações do navegador e PC" aria-label="Central de notificações" aria-haspopup="dialog" aria-expanded="false" aria-controls="notif-popover">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span class="notif-unread-badge hidden" id="notif-unread-badge">0</span>
+            </button>
+
+            <div id="notif-popover" class="notif-popover hidden" role="dialog" aria-label="Central de Notificações">
+              <div class="notif-pop-header">
+                <div class="notif-pop-title-wrap">
+                  <strong class="notif-pop-title">Notificações</strong>
+                  <span class="notif-channel-pill" id="notif-channel-status">PC &amp; Navegador</span>
+                </div>
+                <div class="notif-pop-actions">
+                  <button type="button" class="notif-link-btn" id="notif-mark-all-btn" title="Marcar todas como lidas">Marcar lidas</button>
+                  <button type="button" class="icon-btn notif-gear-btn" id="notif-prefs-toggle-btn" title="Preferências de notificação" aria-label="Preferências de notificação" aria-expanded="false">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="notif-perm-banner" id="notif-perm-banner">
+                <div class="notif-perm-copy">
+                  <strong id="notif-perm-title">Alertas no PC desativados</strong>
+                  <p id="notif-perm-desc">Receba transferências e novas mensagens direto na área de trabalho, mesmo em outra aba.</p>
+                </div>
+                <button type="button" class="notif-perm-btn" id="notif-enable-os-btn">Ativar no PC</button>
+              </div>
+
+              <div class="notif-prefs hidden" id="notif-prefs-panel">
+                <label class="notif-pref-row">
+                  <span>Alertas nativos no PC / Navegador</span>
+                  <input type="checkbox" id="notif-pref-desktop" checked />
+                </label>
+                <label class="notif-pref-row" data-role="operator">
+                  <span>Transferências humanas e urgências</span>
+                  <input type="checkbox" id="notif-pref-handoff" checked />
+                </label>
+                <label class="notif-pref-row" data-role="operator">
+                  <span>Novas mensagens de clientes</span>
+                  <input type="checkbox" id="notif-pref-message" checked />
+                </label>
+                <label class="notif-pref-row">
+                  <span>Autonomia, aprovações e WhatsApp</span>
+                  <input type="checkbox" id="notif-pref-system" checked />
+                </label>
+                <label class="notif-pref-row">
+                  <span>Som de alerta ao receber</span>
+                  <input type="checkbox" id="notif-pref-sound" checked />
+                </label>
+                <label class="notif-pref-row">
+                  <span>Popup do PC somente em segundo plano</span>
+                  <input type="checkbox" id="notif-pref-hidden-only" />
+                </label>
+              </div>
+
+              <div class="notif-list" id="notif-list" role="list">
+                <div class="notif-empty">Nenhuma notificação recente.</div>
+              </div>
+
+              <div class="notif-pop-footer">
+                <button type="button" class="notif-test-btn" id="notif-test-btn">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                  <span>Testar notificação</span>
+                </button>
+                <button type="button" class="notif-clear-btn" id="notif-clear-btn">Limpar</button>
+              </div>
+            </div>
+          </div>
+
           <button type="button" class="icon-btn" id="sound-toggle-btn" title="Ativar/desativar som de clique" aria-label="Som de clique">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
           </button>

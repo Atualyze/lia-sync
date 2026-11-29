@@ -29,6 +29,7 @@ import { createRouter } from './http/router.mjs';
 import { checkReadiness } from './http/readiness.mjs';
 import { deliveryTarget, json } from './http/utils.mjs';
 import { broadcastBridgeEvent } from './http/bridge.mjs';
+import { emitNotification } from './notifications.mjs';
 import { CampaignStore } from './campaigns.mjs';
 import { OperationsStore } from './operations.mjs';
 import { AIBudgetGate } from './ai/budget.mjs';
@@ -617,6 +618,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
     return true;
   };
   const webhookEventStore = new WebhookEventStore({ client: supabaseRuntime.client });
+  let lastNotifiedBaileysState = null;
   const baileysProvider = new BaileysProvider({
     authDir: config.baileysAuthDir,
     client: store.client,
@@ -624,6 +626,38 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
     onStateChange: (status) => {
       if (status?.phone) cachedInstanceOwner = status.phone;
       broadcastBridgeEvent('baileys_status', { ...status, activeEngine: config.whatsappProvider });
+      const nextState = String(status?.status || '');
+      if (nextState && nextState !== lastNotifiedBaileysState) {
+        const prevState = lastNotifiedBaileysState;
+        lastNotifiedBaileysState = nextState;
+        if (nextState === 'logged_out' || (nextState === 'disconnected' && prevState === 'connected')) {
+          emitNotification({
+            type: 'whatsapp_status',
+            severity: nextState === 'logged_out' ? 'urgent' : 'warning',
+            title: nextState === 'logged_out' ? 'WhatsApp desconectado (sessão encerrada)' : 'Conexão WhatsApp interrompida',
+            body: nextState === 'logged_out'
+              ? 'Escaneie o QR Code novamente em Integrações para retomar o atendimento.'
+              : 'Tentando reconectar automaticamente ao WhatsApp.',
+            view: 'integrations',
+            tag: 'lia-whatsapp-status',
+            requireInteraction: nextState === 'logged_out',
+            dedupeKey: `wa-status:${nextState}`,
+            dedupeWindowMs: 15000
+          });
+        } else if (nextState === 'connected' && prevState && ['disconnected', 'logged_out', 'qr_ready', 'connecting'].includes(prevState)) {
+          emitNotification({
+            type: 'whatsapp_status',
+            severity: 'success',
+            title: 'WhatsApp conectado',
+            body: 'Sessão WhatsApp ativa e pronta para receber mensagens.',
+            view: 'integrations',
+            tag: 'lia-whatsapp-status',
+            requireInteraction: false,
+            dedupeKey: 'wa-status:connected',
+            dedupeWindowMs: 15000
+          });
+        }
+      }
     },
     onEvent: async (payload) => {
       await processWhatsAppWebhookPayload({

@@ -14,6 +14,7 @@ import {
   buildGroundedPersonalization,
   decideNextCadenceStep
 } from './domains.mjs';
+import { emitNotification } from '../notifications.mjs';
 
 export const AUTONOMY_DECISIONS = Object.freeze([
   'observe',
@@ -221,6 +222,18 @@ export function createAutonomyEngine({
       if (auth.decision === 'requires_confirmation' || auth.decision === 'requires_authorization' || auth.decision === 'blocked_uncertain') {
         audit.increment('human_escalations');
         presence.transition('needs_human', { humanRequest: `${proposedAction}: ${auth.reason}` });
+        emitNotification({
+          type: 'autonomy_approval',
+          severity: auth.decision === 'blocked_uncertain' ? 'urgent' : 'warning',
+          title: 'Aprovação humana necessária',
+          body: `${proposedAction}: ${auth.reason || 'Ação aguardando liberação do operador.'}`,
+          sessionId: null,
+          view: 'runtime',
+          tag: `lia-autonomy-${proposedAction}`,
+          requireInteraction: true,
+          dedupeKey: `autonomy:${proposedAction}:${auth.decision}`,
+          dedupeWindowMs: 10000
+        });
       } else {
         presence.transition('blocked', { blocker: auth.reason });
       }

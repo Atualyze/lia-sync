@@ -1,5 +1,6 @@
 import { resolveIdentity } from './core/identity.mjs';
 import { enterHumanHandoff } from './flow/human-handoff-state.mjs';
+import { emitNotification, resolveContactLabel } from './notifications.mjs';
 
 export function summary(session, reason = 'solicitação de atendimento', urgency = 'normal', identityInput = {}) {
   const identity = resolveIdentity(identityInput);
@@ -69,6 +70,25 @@ export async function triggerHandoff(session, {
       console.error('[handoff] Falha ao notificar responsável:', e.message);
     }
   }
+
+  const contactLabel = resolveContactLabel(session.clientName || session.contactName || '', session.phone || '');
+  emitNotification({
+    type: 'handoff',
+    severity: urgency === 'emergencia' ? 'urgent' : 'warning',
+    title: urgency === 'emergencia'
+      ? `Urgente · ${contactLabel}`
+      : `Transferência humana · ${contactLabel}`,
+    body: session.sectorName
+      ? `[${session.sectorName}] ${reason}`
+      : reason,
+    sessionId: session.phone || null,
+    contactLabel,
+    view: 'inbox',
+    tag: `lia-handoff-${String(session.phone || 'unknown').slice(-10)}`,
+    requireInteraction: true,
+    dedupeKey: `handoff:${session.phone || ''}:${urgency}:${reason.slice(0, 40)}`,
+    dedupeWindowMs: 5000
+  });
 
   session.handoffReminderAt = now + 15 * 60000;
   return session;

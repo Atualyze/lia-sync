@@ -12,6 +12,7 @@ import { enterHumanHandoff, resumeHumanHandoff } from '../flow/human-handoff-sta
 import { parseManyChatWebhookPayload } from '../whatsapp/manychat-provider.mjs';
 import { parseGhlWebhookPayload } from '../whatsapp/ghl-provider.mjs';
 import { evaluateInboundAccess } from '../access-control.mjs';
+import { emitNotification, resolveContactLabel } from '../notifications.mjs';
 
 export function stableIdlessEventKey(item, event) {
   const timestamp = item.eventTimestamp;
@@ -334,6 +335,22 @@ export async function processWhatsAppWebhookPayload({ payload, store, f, adminCo
       fromMe: false,
       pushName: item.pushName,
       timestamp: Date.now()
+    });
+    const existingSession = store.get?.(item.phone);
+    const contactLabel = resolveContactLabel(item.pushName || existingSession?.clientName || existingSession?.contactName || '', item.phone);
+    const isHumanWaiting = Boolean(existingSession?.mode === 'human');
+    emitNotification({
+      type: 'inbound_message',
+      severity: isHumanWaiting ? 'warning' : 'info',
+      title: isHumanWaiting ? `Mensagem (atendimento humano) · ${contactLabel}` : `Nova mensagem · ${contactLabel}`,
+      body: item.text || (item.mediaType ? `Mídia recebida (${item.mediaType})` : 'Áudio ou mídia recebido'),
+      sessionId: item.phone,
+      contactLabel,
+      view: 'inbox',
+      tag: `lia-msg-${String(item.phone || '').slice(-10)}`,
+      requireInteraction: false,
+      dedupeKey: `inbound:${id || `${item.phone}:${String(item.text || '').slice(0, 32)}`}`,
+      dedupeWindowMs: 4000
     });
     await schedule({
       phone: item.phone,

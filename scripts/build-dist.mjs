@@ -11,7 +11,7 @@ const distDashboardDir = path.join(distDir, 'dashboard');
 // Allowlist explícita: só entra no dist o que o painel realmente serve
 // (ver src/dashboard.mjs serveStatic). Nunca copiar README, fontes de build
 // ou qualquer arquivo novo que apareça em public/ por acidente.
-const REQUIRED_FILES = ['index.html', 'conectar.html', 'app.js', 'styles.css', 'logo.png', 'logo.webp', 'qrcode.png'];
+const REQUIRED_FILES = ['index.html', 'conectar.html', 'app.js', 'sw.js', 'styles.css', 'logo.png', 'logo.webp', 'qrcode.png'];
 const REQUIRED_DIRS = ['vendor'];
 
 async function assertPresent(target, label) {

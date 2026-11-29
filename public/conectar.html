@@ -9,6 +9,40 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --bg-page: #151515;
+            --bg-card: #1b1c1f;
+            --bg-subtle: #222428;
+            --border: #292b31;
+            --text-primary: #f3f5f6;
+            --text-secondary: #a5acb3;
+            --text-muted: #747c84;
+            --brand-emerald: #4e8c6e;
+            --brand-mint: #70b393;
+            --brand-petrol: #325563;
+            --tag-bg: rgba(78, 140, 110, 0.14);
+            --tag-border: rgba(112, 179, 147, 0.3);
+            --tag-text: #70b393;
+            --card-shadow: 0 18px 42px rgba(0, 0, 0, 0.48);
+        }
+        @media (prefers-color-scheme: light) {
+            :root {
+                --bg-page: #f4f6f7;
+                --bg-card: #ffffff;
+                --bg-subtle: #f7f9fa;
+                --border: #dfe5e9;
+                --text-primary: #182024;
+                --text-secondary: #424e54;
+                --text-muted: #5d6b72;
+                --brand-emerald: #3b7258;
+                --brand-mint: #32644d;
+                --brand-petrol: #325563;
+                --tag-bg: #eaf3ee;
+                --tag-border: #b7d9c7;
+                --tag-text: #2e5d47;
+                --card-shadow: 0 12px 32px rgba(24, 32, 36, 0.08);
+            }
+        }
         * { box-sizing: border-box; }
         body {
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -19,18 +53,18 @@
             min-height: 100dvh;
             margin: 0;
             padding: 20px;
-            background: #111215;
-            color: #f4f5f7;
+            background: var(--bg-page);
+            color: var(--text-primary);
             -webkit-font-smoothing: antialiased;
         }
         .card {
-            background: #1b1d22;
+            background: var(--bg-card);
             padding: 32px 28px;
             border-radius: 12px;
             text-align: center;
-            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+            box-shadow: var(--card-shadow);
             width: min(410px, 100%);
-            border: 1px solid #262932;
+            border: 1px solid var(--border);
         }
         .brand-tag {
             display: inline-flex;
@@ -40,9 +74,9 @@
             font-weight: 600;
             letter-spacing: 0.06em;
             text-transform: uppercase;
-            color: #86deba;
-            background: rgba(72, 170, 126, 0.12);
-            border: 1px solid rgba(72, 170, 126, 0.28);
+            color: var(--tag-text);
+            background: var(--tag-bg);
+            border: 1px solid var(--tag-border);
             border-radius: 4px;
             padding: 3px 8px;
             margin-bottom: 14px;
@@ -53,27 +87,27 @@
             border-radius: 10px;
             display: inline-block;
             margin: 22px 0;
-            border: 1px solid rgba(255, 255, 255, 0.14);
+            border: 1px solid var(--border);
         }
         img { display: block; max-width: 100%; height: auto; }
-        h1 { margin: 0 0 8px 0; color: #f4f5f7; font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
-        p { color: #a1a7b5; font-size: 13.5px; line-height: 1.5; margin: 0; }
+        h1 { margin: 0 0 8px 0; color: var(--text-primary); font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+        p { color: var(--text-secondary); font-size: 13.5px; line-height: 1.5; margin: 0; }
         .steps {
             text-align: left;
-            background: #16171b;
-            border: 1px solid #262932;
+            background: var(--bg-subtle);
+            border: 1px solid var(--border);
             padding: 14px 16px;
             border-radius: 8px;
             margin-top: 18px;
             font-size: 13px;
-            color: #d1d5de;
+            color: var(--text-secondary);
             line-height: 1.5;
         }
         .steps ol { margin: 0; padding-left: 18px; }
         .steps li { margin-bottom: 6px; }
         .steps li:last-child { margin-bottom: 0; }
-        .steps b { color: #f4f5f7; font-weight: 600; }
-        .refresh-note { margin-top: 14px; font-size: 11.5px; color: #717786; }
+        .steps b { color: var(--text-primary); font-weight: 600; }
+        .refresh-note { margin-top: 14px; font-size: 11.5px; color: var(--text-muted); }
     </style>
 </head>
 <body>

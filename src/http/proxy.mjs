@@ -69,6 +69,7 @@ export function isLegacyStaticPath(pathname) {
     isDashboardViewPath(pathname) ||
     pathname === '/dashboard/index.html' ||
     pathname === '/dashboard/app.js' ||
+    pathname === '/dashboard/sw.js' ||
     pathname === '/dashboard/styles.css' ||
     pathname === '/dashboard/logo.webp' ||
     pathname === '/dashboard/logo.png' ||
@@ -78,6 +79,7 @@ export function isLegacyStaticPath(pathname) {
     pathname === '/logo.webp' ||
     pathname === '/logo.png' ||
     pathname === '/app.js' ||
+    pathname === '/sw.js' ||
     pathname === '/styles.css' ||
     pathname.startsWith('/vendor/')
   );

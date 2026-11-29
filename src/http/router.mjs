@@ -19,6 +19,8 @@ import { checkReadiness } from './readiness.mjs';
 import { createApiV1Handler } from './api-v1.mjs';
 import { renderPayHomePage } from './pay-home.mjs';
 import { infinitePayOrders } from '../tools/gerenciar_cobranca_pagamento.mjs';
+import { handleNotificationRoutes } from './notifications-routes.mjs';
+import { notificationHub as defaultNotificationHub } from '../notifications.mjs';
 
 // Monta o handler de requests do createApp. A ponte de máquina continua independente
 // do guard humano do dashboard; rotas administrativas usam papéis Supabase explícitos.
@@ -38,6 +40,9 @@ const DASHBOARD_ROLE_RULES = Object.freeze([
   { method: 'GET', path: '/api/dashboard/health-summary', role: 'viewer' },
   { method: 'GET', path: '/api/dashboard/integrations', role: 'viewer' },
   { method: 'GET', path: '/api/dashboard/tools', role: 'viewer' },
+  { method: 'GET', path: '/api/dashboard/notifications/stream', role: 'viewer' },
+  { method: 'GET', path: '/api/dashboard/notifications/recent', role: 'viewer' },
+  { method: 'POST', path: '/api/dashboard/notifications/test', role: 'viewer' },
   // Leitura operacional sensível: exige operator.
   { method: 'GET', path: '/api/dashboard/state', role: 'operator' },
   { method: 'GET', path: '/api/dashboard/metrics', role: 'operator' },
@@ -86,7 +91,7 @@ export function requiredRole(pathname, method) {
   return rule ? rule.role : 'admin';
 }
 
-export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, runtimeAI, faqFor, rateMessage, schedule, getHumanPhone, getCachedInstanceOwner, updateInstanceOwner, proxyToChatwoot, readinessCheck = checkReadiness, campaignStore, operationsStore, webhookEventStore, aiBudgetGate, sectorProjection, tenantStore = null, customSectorStore = null, prospecting = null, askAI = null, integrationsStore = null, liaRuntime = null, liaLearning = null, liaAutonomy = null, apiSettingsStore = null, customProviderStore = null, baileysProvider = null, copilotTaskStore = null, agendaStore = null, reminderStore = null, onAIConfigUpdated = null, deliverReactivationReply = null, getActiveInstancePhone = null, notifyCopilot = null, searchWebFn = null, apiV1 = createApiV1Handler({ integrationsStore }) }) {
+export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, runtimeAI, faqFor, rateMessage, schedule, getHumanPhone, getCachedInstanceOwner, updateInstanceOwner, proxyToChatwoot, readinessCheck = checkReadiness, campaignStore, operationsStore, webhookEventStore, aiBudgetGate, sectorProjection, tenantStore = null, customSectorStore = null, prospecting = null, askAI = null, integrationsStore = null, liaRuntime = null, liaLearning = null, liaAutonomy = null, apiSettingsStore = null, customProviderStore = null, baileysProvider = null, copilotTaskStore = null, agendaStore = null, reminderStore = null, onAIConfigUpdated = null, deliverReactivationReply = null, getActiveInstancePhone = null, notifyCopilot = null, searchWebFn = null, notificationHub = defaultNotificationHub, apiV1 = createApiV1Handler({ integrationsStore }) }) {
   const publicPayRateLimit = createPublicRateLimiter({ limitPerMin: Number(process.env.PAY_PUBLIC_RATE_LIMIT_PER_MIN) || undefined });
   return async (req, res) => {
     const u = new URL(req.url, 'http://localhost');
@@ -97,7 +102,7 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
     }
     if (req.method === 'OPTIONS') {
       if (!config.dashboardOrigin || requestOrigin !== config.dashboardOrigin) { res.writeHead(403, { vary: 'Origin' }); return res.end(); }
-      res.writeHead(204, { 'access-control-allow-origin': config.dashboardOrigin, 'access-control-allow-methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,authorization', vary: 'Origin' });
+      res.writeHead(204, { 'access-control-allow-origin': config.dashboardOrigin, 'access-control-allow-methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,authorization,last-event-id', vary: 'Origin' });
       return res.end();
     }
     if (req.method === 'GET' && u.pathname === '/health') return json(res, 200, { ok: true });
@@ -124,7 +129,7 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
     }
     const renderPixLinkUnavailable = () => {
       res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      return res.end('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Link Pix indisponível</title></head><body style="margin:0;min-height:100dvh;display:grid;place-items:center;background:#07131a;color:#f5fbff;font:500 16px system-ui,sans-serif"><main style="max-width:420px;padding:28px;text-align:center"><h1>Link Pix indisponível</h1><p>Este link não existe ou não está mais disponível. Solicite uma nova cobrança pelo WhatsApp.</p></main></body></html>');
+      return res.end('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Link Pix indisponível</title></head><body style="margin:0;min-height:100dvh;display:grid;place-items:center;background:#151515;color:#f3f5f6;font:500 16px system-ui,sans-serif"><main style="max-width:420px;padding:28px;text-align:center"><h1>Link Pix indisponível</h1><p>Este link não existe ou não está mais disponível. Solicite uma nova cobrança pelo WhatsApp.</p></main></body></html>');
     };
     const dashboardHost = (() => { try { return new URL(config.dashboardOrigin || '').host.replace(/:\d+$/, '').toLowerCase(); } catch { return ''; } })();
     if (req.method === 'GET' && u.pathname === '/' && dashboardHost && requestHost === dashboardHost) {
@@ -238,6 +243,8 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
       if (!authorizedRequest) return json(res, authResult && typeof authResult === 'object' ? authResult.status || 401 : 401, { error: 'dashboard_auth_required' });
       return proxyToChatwoot(req, res, () => serveStatic(req, res, config));
     }
+    const notificationsResult = await handleNotificationRoutes({ req, res, u, authContext: req.dashboardAuth || {}, hub: notificationHub });
+    if (notificationsResult !== NOT_HANDLED) return notificationsResult;
     const dashboardResult = await handleDashboardRoutes({ req, res, u, store, f, deliverReactivationReply, getActiveInstancePhone, notifyCopilot });
     if (dashboardResult !== NOT_HANDLED) return dashboardResult;
     const agendaResult = await handleAgendaRoutes({ req, res, u, store, adminConfig, agendaStore, reminderStore, liaRuntime });
