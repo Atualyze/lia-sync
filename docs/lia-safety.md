@@ -31,3 +31,9 @@ Esta documentação define explicitamente os limites operacionais do **Lia Runti
 - **Provedor sem créditos (`AI_PROVIDER_CREDITS_EXHAUSTED`):** pausa ações dependentes de LLM sem loop de retry e aciona fallback determinístico.
 - **Efeitos externos (`outbound`, `pix`, `payment`, `irreversible`) e estados `uncertain`:** **NUNCA** recebem retry automático; escalam para `needs_human`.
 - **Ambiguidade contextual (`resolveContextualConflict`):** mensagens curtas como `"sim"` diante de estado `uncertain` ou múltiplos contextos concorrentes exigem esclarecimento explícito.
+
+## Guardrails reforçados na versão 3.10.0
+- **Confirmação Pix imutável:** `approval_policy.requireHumanForPix` é fixado como `true` em `normalizeOrgAutonomyPolicy`, vencendo qualquer tentativa de sobrescrita por configuração.
+- **Isolamento Pix vs. Checkout:** o fluxo de cliente impede que uma resposta de checkout sobrescreva um retorno Pix (ou vice-versa) no mesmo turno.
+- **Higienização ponta a ponta:** tanto respostas humanizadas ao cliente (`humanizeConsultativeReply`) quanto notificações proativas ao responsável (`notifyProactive`) passam obrigatoriamente por `filterReply`.
+- **Auditoria de bloqueios:** toda ação barrada por permissão ou orçamento fica registrada na trilha auditável sem executar efeito colateral.

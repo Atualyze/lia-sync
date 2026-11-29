@@ -1,6 +1,6 @@
 # Arquitetura do Lia Sync
 
-Versão: **3.6.0**
+Versão: **3.10.0**
 
 ## Objetivo
 
@@ -46,12 +46,12 @@ WhatsApp (Baileys Nativo / Evolution) · Chatwoot · Dashboard
 | `flow/media.mjs` | Transcrição de áudio recebido e resposta em voz. |
 | `flow/pdf.mjs` | Entrega de PDF gerado como documento no WhatsApp. |
 | `flow/text.mjs` | Normalização, intenção e humanização de mensagens. |
-| `ai/` | Seleção de provedor/modelo, catálogo consultado no backend, chamadas, parsing, busca web, documentos, voz e orquestração de ferramentas. |
+| `ai/` | Seleção de provedor/modelo (incl. Gemini 4 `thinkingLevel`), schema dinâmico (`buildGeminiResponseSchema`), Google Search Grounding (`@google/genai`), embeddings unificados (`gemini-embedding-2`), documentos multimodais, voz neural e orquestração de ferramentas. |
 | `ai/custom-providers.mjs` e `ai/errors.mjs` | Provedores OpenAI-compatible cadastrados pelo painel, roteamento por prioridade e classificação diagnóstica de falhas de IA. |
 | `api-settings.mjs` | Hot-reload e persistência segura de chaves/configurações de API em `runtime_projections` no Supabase. |
 | `whatsapp/baileys-provider.mjs` e `whatsapp/baileys-auth.mjs` | Motor WhatsApp Nativo por WebSocket (QR/Pairing Code), Message Gate P0+P1, `BoundedLruCache`, sessão compacta (`auth-snapshot.json`) e backup no Supabase. |
-| `ai/catalog.mjs` | Consulta os catálogos de Gemini, OpenRouter, Qwen e OpenAI no servidor, usando credenciais de ambiente e cache temporário. |
-| `ai/budget.mjs` | Reserva e liquida orçamento mensal por provedor/modelo; usa RPCs atômicas no Supabase quando disponíveis. |
+| `ai/catalog.mjs` | Consulta os catálogos de Gemini, Groq, NVIDIA, OpenRouter, Qwen, Cloudflare, OpenAI e provedores customizados no servidor, usando credenciais de ambiente e cache temporário. |
+| `ai/budget.mjs` | Reserva e liquida orçamento mensal por provedor/modelo (`gemini`, `openrouter`, `qwen`, `openai`); usa RPCs atômicas no Supabase quando disponíveis. |
 | `core/identity.mjs` | Identidade configurada no painel e reconhecimento do responsável. |
 | `core/messages.mjs` | Mensagens padrão derivadas da identidade publicada. |
 | `admin-config.mjs` | Rascunho, publicação, revisão e rollback da configuração. |
@@ -89,9 +89,12 @@ Aliases e textos históricos são aceitos somente para migrar dados e conversas 
 - O dashboard não retorna chaves, tokens, prompts, respostas completas ou telefones sem mascaramento.
 - Testes de integração do painel são simulados por padrão e não enviam mensagens reais.
 
-## Escopo adiado
+## Busca Híbrida, Humanização e Aprendizado em Runtime (3.10.0)
 
-A expansão de busca semântica/conhecimento descrita como item 4 permanece adiada e fora da versão 2.3.0. Esta release não introduz embeddings, índice vetorial ou um novo pipeline de recuperação semântica.
+- **Recuperação híbrida (`src/ai/embeddings.mjs`, `src/knowledge-bases.mjs`, `src/core/memory.mjs`, `src/knowledge.mjs`):** combina embeddings (`gemini-embedding-2` / `text-embedding-3-small`, com degradação segura para léxica quando indisponível) com pontuação morfológica em português (radicais e sinônimos), cotas balanceadas por escopo na memória, ranqueamento por seção `##` nas bases `.md` e seleção ranqueada de FAQ (`selectRelevantFaqForPrompt`).
+- **Humanização consultiva (`src/core/personality.mjs`, `src/flow/client.mjs`):** `humanizeConsultativeReply` refina o ritmo conversacional antes do `filterReply` obrigatório, removendo clichês robóticos sem violar restrições de preço ou segurança.
+- **Insights consolidados no prompt (`src/learning/reflection.mjs`, `src/knowledge.mjs`):** somente aprendizados nos estados `supported` ou `consolidated` (após validação de fronteira) são injetados via `getPromptInsights` no atendimento ao cliente.
+- **Auditoria completa de autonomia (`src/autonomy/engine.mjs`, `src/runtime/index.mjs`):** decisões bloqueadas por política ou aguardando orçamento são persistidas na trilha de auditoria e consideradas no `runDailyReview`; todas as notificações proativas ao responsável passam por `filterReply`.
 
 ## Desenvolvimento e validação
 

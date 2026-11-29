@@ -9,8 +9,8 @@ import { isHumanHandoffActive, enterHumanHandoff, resumeHumanHandoff } from './h
 const LIA_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-    return String(pkg?.version || '3.9.0');
-  } catch { return '3.9.0'; }
+    return String(pkg?.version || '3.10.0');
+  } catch { return '3.10.0'; }
 })();
 
 function todayInTimezone(nowMs, timezone) {
@@ -118,10 +118,10 @@ export async function handleOwnerQuickCommands({
 }) {
   // 1.0.4 Versão exata e atualizações do sistema
   if (/(?:qual [ée] a (?:sua )?vers[ãa]o|sua vers[ãa]o atual|n[úu]mero da vers[ãa]o|vers[ãa]o do sistema)/i.test(norm)) {
-    return recordSelfTurn(filterReply(`🤖 *Lia Sync v${LIA_VERSION}*\n\nEstou rodando na versão *${LIA_VERSION}* com suporte a Baileys, ManyChat, GoHighLevel, Funil Kanban, Cadências, Ligação Perdida, Reputação Google, 10 Setores e Multi-tenant.`, { isCopilot: true }).text);
+    return recordSelfTurn(filterReply(`🤖 *Lia Sync v${LIA_VERSION}*\n\nEstou rodando na versão *${LIA_VERSION}* com motor Gemini 4 + Google Search, busca híbrida nas bases de conhecimento e memória, humanização consultiva, autonomia supervisionada auditável, Baileys/ManyChat/GoHighLevel, CRM Avançado, Agenda Unificada, Voz Neural Multi-Provedor e Multi-tenant.`, { isCopilot: true }).text);
   }
   if (/(?:quais (?:foram as )?atualiza[çc][õo]es|atualiza[çc][õo]es (?:vc|voc[êe]) recebeu|novidades da vers[ãa]o|o que foi atualizado|o que mudou)/i.test(norm)) {
-    return recordSelfTurn(filterReply(`🚀 *Atualizações da Lia Sync v${LIA_VERSION}:*\n\n• *Voz Neural Multi-Provedor (TTS):* suporte a **Azure AI Speech** (vozes \`pt-BR-*Neural\`, tier Free F0), **Gemini Neural TTS** e **Azure OpenAI TTS**, com seleção de provedor/modelo, filtro de vozes compatíveis, Diretriz Acústica (\`voice.tone\`) e audição no painel.\n• *Identidade, Vínculo & Prompts Editáveis:* prompts separados para **Modo Copiloto** (\`ai.copilotPrompt\`) e **Atendimento ao Cliente** (\`ai.clientPrompt\`), além de vínculo natural com o admin no Copiloto.\n• *Azure OpenAI & Provedores:* integração pronta com \`gpt-4.1-mini\` via \`/openai/v1\`.\n• *Painel & Publicação:* correção de exibição de erros (\`errors[]\` / \`noChanges\`) e contador exato de campos alterados no botão Publicar.`, { isCopilot: true }).text);
+    return recordSelfTurn(filterReply(`🚀 *Atualizações da Lia Sync v${LIA_VERSION}:*\n\n• *Motor Cognitivo & Gemini 4:* suporte a Gemini 4 (\`thinkingLevel\`), schema JSON dinâmico, testador de Google Search Grounding, upgrade multimodal de documentos/áudio e correção da sobrescrita entre Pix e Checkout.\n• *Busca Híbrida & Memória:* embeddings unificados (\`gemini-embedding-2\`), radicais e sinônimos em PT-BR nas bases \`.md\` e memória, cotas balanceadas por escopo, seleção ranqueada de FAQ e fim de vazamento de histórico após ferramentas.\n• *Humanização Consultiva:* remoção automática de clichês robóticos e ajustes de ritmo para WhatsApp antes do \`filterReply\`.\n• *Autonomia & Aprendizado:* decisões bloqueadas/orçamento registradas em auditoria, reflexão assistida por IA com injeção segura de insights consolidados e painéis reorganizados de KPIs, Motor de IA, Autonomia e Memória.`, { isCopilot: true }).text);
   }
 
   // 1.0.5 Auto-conhecimento e Capacidades da assistente

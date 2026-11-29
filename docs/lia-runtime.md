@@ -20,6 +20,11 @@ O **Lia Runtime** fornece continuidade operacional persistente separada das sess
 - Eventos que exigem decisão humana também geram pedido de revisão com tipo e motivo, sem o payload. Compromissos mantêm o fluxo de notificação dedicado.
 - Uma reserva em `lia_proactive_notifications` é gravada antes do envio. A chave única do Supabase evita duplicidade entre réplicas e persiste através de reinicializações; o fallback em arquivo é para uma única instância. A tabela pertence à migration `20261121150000_lia_autonomy.sql`; o release 3.3.0 não acrescenta migration.
 
+## Refinamentos da versão 3.10.0
+- Corrigida a formatação de quebras de linha (`\n`) e resolução de fuso horário nos resumos proativos e revisões do Runtime.
+- Todas as notificações proativas enviadas ao responsável (`notifyProactive`) passam obrigatoriamente por `filterReply` antes da entrega no WhatsApp.
+- `runDailyReview` incorpora sinais de decisões bloqueadas ou aguardando orçamento registradas pela trilha de auditoria.
+
 ## Recuperação após Restart
 
 Ao reiniciar (`runtime.start()` / `runtime.wake()`):

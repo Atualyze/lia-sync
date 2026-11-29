@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.10.0 - Auditoria do Motor Cognitivo, Gemini 4, Busca Híbrida, Humanização Consultiva & Autonomia Supervisionada
+- **Motor Cognitivo & Gemini 4 (`src/ai/call.mjs`, `src/ai/parsing.mjs`, `src/ai/search.mjs`, `src/ai/documents.mjs`, `src/ai/voice.mjs`, `src/flow/client.mjs`):** schema dinâmico (`buildGeminiResponseSchema`), roteamento com `thinkingLevel` para Gemini 4, busca web via SDK `@google/genai` com testador no painel, upgrade dos modelos de documentos/transcrição e correção da sobrescrita entre Pix e Checkout.
+- **Busca Híbrida, FAQ & Memória (`src/ai/embeddings.mjs`, `src/core/memory.mjs`, `src/knowledge-bases.mjs`, `src/tools/consultar_base_conhecimento.mjs`, `src/knowledge.mjs`, `src/flow/client.mjs`):** embeddings unificados (`gemini-embedding-2`), radicais e sinônimos PT-BR na memória e bases `.md`, cotas balanceadas por escopo, ranqueamento por seção no Copiloto, fallback para FAQ no cliente, seleção ranqueada `selectRelevantFaqForPrompt`, enriquecimento não bloqueante de memória e correção de vazamento de histórico pós-ferramenta.
+- **Humanização Consultiva (`src/core/personality.mjs`, `src/flow/client.mjs`):** camada `humanizeConsultativeReply` integrada antes de `filterReply` para respostas diretas e naturais sem clichês robóticos.
+- **Autonomia Auditada & Aprendizado (`src/autonomy/engine.mjs`, `src/runtime/index.mjs`, `src/learning/reflection.mjs`, `src/server.mjs`, `src/flow.mjs`):** persistência auditada de decisões bloqueadas/orçamento, `runDailyReview` enriquecido, correção de `\n`/fuso e `filterReply` em `notifyProactive`, além de `getPromptInsights` conectando aprendizados `supported`/`consolidated` ao prompt com validação de fronteira.
+- **Painel & CI (`public/index.html`, `public/app.js`, `public/styles.css`, `package-lock.json`):** KPIs de volume e tempo médio de resposta no Início, reorganização dos painéis de Motor de IA & APIs, Autonomia e Memória, e `package-lock.json` sincronizado para `npm ci` e Docker.
+- **Validação:** `src/engine-audit-upgrades.test.mjs` adicionado; **300 módulos** no lint, `eslint --max-warnings=0`, **761/761** testes e **52/52** contratos aprovados.
+
 ## 3.9.0 - Sincronização AI Studio, Refinamentos de UI/UX & Fluxo Contextual de Custos/Agenda
 - **Interface & Painel (`public/index.html`, `public/app.js`, `public/styles.css`, `public/conectar.html`):** atualizações visuais e de usabilidade trazidas do Google AI Studio.
 - **Fluxo Contextual (`src/flow/client.mjs`, `src/flow/owner.mjs`):** resposta contextual via IA para dúvidas de custos/preços (sem corte genérico para humano) e síntese natural de Agenda no Copiloto.

@@ -104,8 +104,8 @@ export function selectRelevantFaqForPrompt(queryText = '', faqItems = [], { maxC
 const LIA_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-    return String(pkg?.version || '3.6.0');
-  } catch { return '3.6.0'; }
+    return String(pkg?.version || '3.10.0');
+  } catch { return '3.10.0'; }
 })();
 const companySuffix = companyName => (companyName ? ` da ${companyName}` : '');
 
@@ -306,7 +306,7 @@ Você está conversando diretamente com ${owner}${aliasesLabel} em seu canal int
 - Tom de voz configurado: ${identity.tone || 'Acolhedor, dinâmico e próximo'}.
 [/IDENTIDADE_E_VINCULO_COM_ADMIN]${customCopilotPrompt}
 Identificação técnica real do sistema: você roda no motor *Lia Sync v${LIA_VERSION}* (provedor WhatsApp ativo: ${config.whatsappProvider || 'baileys'}). Quando perguntada sobre sua versão, informe exatamente *v${LIA_VERSION}* (nunca invente outro número).
-Capacidades da versão v${LIA_VERSION}: canais Baileys, ManyChat (/webhook/manychat) e GoHighLevel (/webhook/ghl), Funil Kanban (5 etapas), Agenda Unificada, Cadências de Follow-up, Ligação Perdida (Missed Call Text-Back), Avaliação Pós-Atendimento (1–5 + Google Meu Negócio), 10 Setores customizáveis e Multi-tenant (subcontas).
+Capacidades da versão v${LIA_VERSION}: motor cognitivo com Gemini 4 (thinkingLevel e schema dinâmico), Google Search Grounding, busca híbrida em bases de conhecimento e memória (embeddings + radicais PT-BR), humanização consultiva, autonomia supervisionada auditável com aprendizado consolidado, canais Baileys, ManyChat (/webhook/manychat) e GoHighLevel (/webhook/ghl), CRM Avançado + Funil Kanban, Agenda Unificada, Voz Neural Multi-Provedor, Cadências, Ligação Perdida, Reputação Google, 10 Setores e Multi-tenant.
 Seu tom é acolhedor, parceiro, perspicaz, ágil e com ótima comunicação. Você atua como seu braço direito operacional.
 
 ${buildPersonalityPrompt({ botName, isOwner: true, botConfig })}

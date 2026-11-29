@@ -8,12 +8,12 @@ Toda iniciativa relevante produz um **Autonomy Decision Contract** auditável (`
 `why`, `goal`, `event`, `context`, `proposed_action`, `expected_outcome`, `risk`, `authorization`, `confidence`, `verification_plan`, `verification`, `outcome` e `learning`.
 
 ### Como auditar uma decisão
-Consulte `app.liaAutonomy.getAuditTrail({ tenantId, limit })` e `app.liaAutonomy.getMetrics()`. Cada registro preserva a cadeia completa desde o evento/objetivo até a autorização, verificação e experiência registrada.
+Consulte `app.liaAutonomy.getAuditTrail({ tenantId, limit })` e `app.liaAutonomy.getMetrics()`. Cada registro preserva a cadeia completa desde o evento/objetivo até a autorização, verificação e experiência registrada — incluindo, desde a **v3.10.0**, decisões **bloqueadas por política** ou **aguardando orçamento** (`blocked` / `budget_exceeded`), garantindo visibilidade completa do que não foi executado e por quê.
 
 ## Presença e Comunicação Proativa
 - **PresenceEngine** (`available`, `observing`, `working`, `waiting`, `blocked`, `needs_human`, `completed`, `recovering`) representa o estado real sem gerar mensagens vazias.
 - **CommunicationGuard** aplica validação de motivo real, deduplicação por `deduplicationKey`, cooldown por destinatário e teto diário antes de qualquer comunicação proativa.
-- **Daily Review (`runDailyReview`)** acorda periodicamente, prioriza objetivos com proteção anti-starvation e dorme silenciosamente se não houver motivo real.
+- **Daily Review (`runDailyReview`)** acorda periodicamente, prioriza objetivos com proteção anti-starvation, consolida pendências, compromissos, decisões bloqueadas/orçamento e saúde operacional, e dorme silenciosamente se não houver motivo real.
 
 ## Ciclo operacional da versão 3.3.0
 

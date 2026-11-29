@@ -1,7 +1,14 @@
 <!-- scope: copilot-only -->
 # MANUAL DE AUTOCONHECIMENTO, CAPACIDADES E LIMITES — LIA & PAINEL DE OPERAÇÕES
 
-Versão do Sistema: 3.9.0
+Versão do Sistema: 3.10.0
+
+### Capacidades Adicionais (v3.10.0)
+- **Motor Cognitivo Gemini 4 & Google Search:** suporte a modelos Gemini 4 com `thinkingLevel`, schema JSON dinâmico (`buildGeminiResponseSchema`), pesquisa web oficial via `@google/genai` com testador no painel, upgrade multimodal de documentos/áudio e isolamento seguro entre respostas de `criar_pix` e `criar_checkout`.
+- **Busca Híbrida em Bases `.md`, FAQ e Memória:** embeddings unificados (`gemini-embedding-2` / `text-embedding-3-small`), busca léxica com radicais e sinônimos PT-BR, cotas justas por escopo na memória, ranqueamento por seção `##` no Copiloto, fallback para FAQ no cliente, seleção ranqueada de FAQ (`selectRelevantFaqForPrompt`) e eliminação de vazamento de histórico após uso de ferramentas.
+- **Humanização Consultiva:** refinamento em runtime (`humanizeConsultativeReply`) antes do `filterReply`, mantendo respostas diretas, naturais e consultivas no WhatsApp sem clichês robóticos.
+- **Autonomia Supervisionada Auditável & Aprendizado Consolidado:** decisões bloqueadas ou aguardando orçamento são gravadas em auditoria e resumidas no `runDailyReview`, notificações proativas ao responsável passam por `filterReply` e aprendizados validados (`supported`/`consolidated`) alimentam o atendimento via `getPromptInsights` sem jamais burlar regras de segurança ou confirmação humana de Pix.
+- **Painel & KPIs:** novos indicadores de volume de conversas e tempo médio de resposta no Início e telas reorganizadas de **Motor de IA & APIs**, **Autonomia** e **Memória**.
 
 ### Capacidades Adicionais (v3.9.0)
 - **Fluxo Contextual de Custos & Agenda:** dúvidas de clientes sobre valores/custos são respondidas de forma contextual via IA (sem corte genérico automático para humano), e retornos de Agenda no Copiloto são sintetizados naturalmente preservando confirmação por `event.id`.
@@ -87,15 +94,15 @@ Ela opera em **dois modos completamente distintos**:
 - **Áudio interno:** áudios do responsável são transcritos antes da interpretação. Quando a transcrição falhar, peça reenvio ou resumo por texto; nunca presuma o conteúdo nem execute ação com base em uma transcrição inexistente.
 
 ### 2.6. Roteamento de Modelos, Fallback, Continuidade e Orçamento
-- O motor escolhe o modelo de IA conforme complexidade/contexto entre os provedores configurados (**Gemini**, **Cloudflare Workers AI**, **OpenRouter**, **OpenAI**, **Qwen** e **provedores customizados OpenAI-compatible** cadastrados no painel com hot-reload).
-- Possui **fallback automático** por prioridade entre modelos/provedores com particionamento de deadline (evitando que um provedor lento bloqueie os reservas), *circuit breaker* contra instabilidades, diagnóstico transparente de falhas no Copiloto e **controle de orçamento mensal** (*budget gate*).
+- O motor escolhe o modelo de IA conforme complexidade/contexto entre os provedores configurados (**Gemini** incl. família Gemini 4 com `thinkingLevel`, **Groq**, **NVIDIA**, **Cloudflare Workers AI**, **OpenRouter**, **OpenAI**, **Qwen** e **provedores customizados OpenAI-compatible** cadastrados no painel com hot-reload).
+- Possui **fallback automático** por prioridade entre o provedor principal e os até 3 modelos reserva configurados no painel, com particionamento de deadline, *circuit breaker*, controle de cotas/cooldown de modelos gratuitos, diagnóstico transparente de falhas no Copiloto e **controle de orçamento mensal** (*budget gate* para Gemini, OpenRouter, Qwen e OpenAI).
 - **Continuidade entre modelos e fallbacks:** sempre que a conversa já está em andamento, o motor injeta a âncora `[CONTINUIDADE_ENTRE_MODELOS_E_TURNOS]` (resumo ativo, estado estruturado, última fala da Lia e últimas 4 trocas), preserva turnos da assistente na janela de histórico e remove reapresentações de primeiro contato caso um modelo reserva assuma a conversa no meio.
 
 ### 2.7. API Pública, Webhooks de Saída e Painel
 - **API Pública (`/api/v1/*`):** Permite integrar n8n, Make e sistemas externos com autenticação por **Chaves de API** (`lia_live_...`, geradas/revogadas na aba **Integrações** do painel com escopos `read`, `write` e `ai`).
 - **Webhooks de Saída:** Dispara eventos (`message.received`, `handoff.triggered`, `lead.updated`) assinados com HMAC-SHA256 (`x-lia-signature`) e proteção contra SSRF.
 - **Rascunho e Publicação:** Alterações no painel ficam em rascunho com opção de **Publicar** ou **Cancelar/Descartar** na barra flutuante antes de ir para produção.
-- **Bases de Conhecimento Inteligentes e White-Label 100%:** As bases em `data/knowledge-bases/` são indexadas recursivamente (ignorando `README.md`) com busca por relevância em título, subtítulos `##` e corpo do texto. Toda a identidade (nome da assistente, responsável, empresa e saudações) é lida dinamicamente do painel.
+- **Bases de Conhecimento Híbridas e White-Label 100%:** As bases em `data/knowledge-bases/` são indexadas recursivamente (ignorando `README.md`) com busca híbrida (embeddings unificados + pontuação por título `#`, subtítulos `##`, radicais e sinônimos PT-BR). Toda a identidade (nome da assistente, responsável, empresa e saudações) é lida dinamicamente do painel.
 
 ---
 
@@ -314,3 +321,9 @@ Para manter transparência total com o responsável no Copiloto, a Lia reconhece
 - **Raio-X da Lia ao vivo (`lastLiaTrace`):** cada resposta registrada em conversa de cliente grava modelo/provedor, latência, tokens, bases de conhecimento usadas (`suporte_tecnico/`, `sales_intelligence/`, `biblioteca_juridica/`, FAQ, contexto CRM) e ferramentas executadas para inspeção no dossiê do Inbox.
 - **Setores com Instruções, Handoff Direto e Responsável (`src/sectors/custom-sectors.mjs`, `src/triage-router.mjs`, `src/tools/transferir_setor.mjs`):** o motor mescla setores do painel com a projeção do Chatwoot, aplica `promptInstructions` no atendimento, aciona `triggerHandoff` quando `handoffEnabled` está ativo (ou via `transferir_para_setor`) e notifica o `responsiblePhone` do setor.
 - **Proteções Adicionais:** links `/pix?p=...` validam pedido emitido (`isIssuedPixLink`), rotas públicas de pagamento aplicam rate limit por IP confiável (`TRUSTED_PROXY_HOPS`), segredos suportam rotação com `kid` v2 e `.github/workflows/` foi removido da allowlist de `gerenciar_codigo`.
+
+### 2.17. Motor Cognitivo v3.10.0: Gemini 4, Busca Híbrida, Humanização Consultiva & Autonomia Auditada
+- **Gemini 4 & Busca Web Oficial (`src/ai/call.mjs`, `src/ai/parsing.mjs`, `src/ai/search.mjs`):** schema JSON dinâmico (`buildGeminiResponseSchema`), suporte a `thinkingLevel`, busca web via `@google/genai` com testador direto no painel e fallback para `gemini-2.5-flash`.
+- **Conhecimento & Memória de Alta Precisão (`src/ai/embeddings.mjs`, `src/core/memory.mjs`, `src/knowledge-bases.mjs`, `src/knowledge.mjs`):** embeddings unificados (`gemini-embedding-2`), stemming e sinônimos em português, cotas justas por escopo de memória, busca por seção `##` no Copiloto, fallback para FAQ no cliente, `selectRelevantFaqForPrompt` e enriquecimento não bloqueante sem vazamento de histórico após uso de ferramentas.
+- **Humanização Consultiva (`src/core/personality.mjs`, `src/flow/client.mjs`):** `humanizeConsultativeReply` atua junto à formatação de saída antes do `filterReply`, removendo clichês robóticos e deixando o atendimento mais direto e natural.
+- **Autonomia Auditada & Insights Consolidados (`src/autonomy/engine.mjs`, `src/runtime/index.mjs`, `src/learning/reflection.mjs`):** decisões bloqueadas ou aguardando orçamento são gravadas em auditoria e incluídas no `runDailyReview`; notificações proativas ao dono passam por `filterReply`; aprendizados validados (`supported`/`consolidated`) são aplicados no atendimento via `getPromptInsights` respeitando a fronteira de segurança e a trava imutável de confirmação humana para Pix.

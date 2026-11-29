@@ -2,7 +2,17 @@
 
 Bot Node 22 ESM de alta performance com motor **WhatsApp Nativo via Baileys** (WebSocket direto, baixo consumo de RAM) e suporte opcional à Evolution API v2, integrado ao Supabase CRM e ao Chatwoot Lia.
 
-**Versão atual: 3.9.0** (pacote, painel, metadata, Runtime, autoconhecimento e documentação sincronizados).
+**Versão atual: 3.10.0** (pacote, lockfile, painel, metadata, Runtime, autoconhecimento e documentação sincronizados).
+
+## Novidades da Versão 3.10.0 — Auditoria do Motor Cognitivo, Gemini 4, Busca Híbrida, Humanização Consultiva & Autonomia Supervisionada
+
+- **Motor Cognitivo & Gemini 4 (`src/ai/call.mjs`, `src/ai/parsing.mjs`, `src/ai/search.mjs`, `src/ai/documents.mjs`, `src/ai/voice.mjs`):** suporte a **Gemini 4** (`thinkingLevel`), `buildGeminiResponseSchema` dinâmico, **Google Search Grounding** via `@google/genai` com testador integrado no painel, upgrade dos modelos de PDF/imagem e transcrição de áudio, e correção de conflito entre respostas Pix e Checkout em `src/flow/client.mjs`.
+- **Busca Híbrida em Conhecimento & Memória (`src/ai/embeddings.mjs`, `src/core/memory.mjs`, `src/knowledge-bases.mjs`, `src/tools/consultar_base_conhecimento.mjs`, `src/knowledge.mjs`):** embeddings unificados (`gemini-embedding-2`), radicais e sinônimos PT-BR, cotas balanceadas por escopo na memória, ranqueamento por seção `##` no Copiloto, fallback para FAQ no cliente, `selectRelevantFaqForPrompt` e correção de vazamento de histórico após uso de ferramentas.
+- **Humanização Consultiva (`src/core/personality.mjs`, `src/flow/client.mjs`):** refinamento `humanizeConsultativeReply` aplicado antes do `filterReply`, eliminando aberturas clichês e listas mecânicas no WhatsApp.
+- **Autonomia Supervisionada, Aprendizado & Painel (`src/autonomy/engine.mjs`, `src/runtime/index.mjs`, `src/learning/reflection.mjs`, `public/`):** auditoria completa de decisões bloqueadas ou aguardando orçamento, `runDailyReview` enriquecido, `filterReply` garantido nas notificações proativas ao dono, injeção de aprendizados validados (`getPromptInsights`), novos KPIs de volume/tempo de resposta no Início e painéis reorganizados de Motor de IA & APIs, Autonomia e Memória.
+- **CI/CD & Regressões (`package-lock.json`, `src/engine-audit-upgrades.test.mjs`):** lockfile sincronizado com `@google/genai`, **761/761** testes aprovados e **52/52** contratos `PASS`.
+
+Detalhes técnicos: [`docs/release-3.10.0.md`](docs/release-3.10.0.md).
 
 ## Novidades da Versão 3.9.0 — Sincronização AI Studio, Refinamentos de UI/UX & Fluxo Contextual de Custos/Agenda
 

@@ -14,3 +14,7 @@ O **Learning Engine** permite que a Lia melhore progressivamente estratégias, p
 - Conflitos (`resolveConflict`) são decididos por confiança, volume de evidências, especificidade de escopo e recência — nunca por "última memória vence".
 - Preferências `individual`/`relationship` são bloqueadas de promoção para `global`.
 - Erros corrigidos podem ser registrados em `RegressionKnowledgeStore` e exportados como especificações de teste.
+
+## Reflexão assistida por IA e injeção segura no atendimento (v3.10.0)
+- Quando a reflexão utiliza IA, o retorno passa por parsing estruturado e validação obrigatória na fronteira `enforceSelfImprovementBoundary` antes de criar qualquer registro de conhecimento.
+- O método `getPromptInsights` seleciona exclusivamente itens nos estados `supported` ou `consolidated` (nunca `candidate`, `deprecated` ou `contradicted`) para compor orientações operacionais injetadas em `buildSystemPrompt` durante o atendimento ao cliente.
