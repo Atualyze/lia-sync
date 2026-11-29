@@ -1346,16 +1346,17 @@
            VIEW 4: CENTRAL DE MOTOR DE IA, MODELOS, PROVEDORES & CHAVES DE API
            ==================================================================== -->
       <section id="ai-hub-view" class="view">
-        <div class="ops-container">
+        <div class="ops-container ai-hub-shell">
           <div class="ops-hero panel">
             <div class="hero-copy">
               <h2>Motor de IA &amp; APIs</h2>
-              <p>Central unificada de provedor principal, modelos reserva, provedores customizados, chaves de API (hot-reload) e roteador de capacidades.</p>
+              <p>Gerencie o modelo principal, cadeia de contingência, credenciais dos provedores e limites operacionais em um só lugar.</p>
             </div>
             <div class="hero-actions">
+              <button type="button" class="btn-secondary" id="ai-hub-ping-btn" title="Executar teste rápido de resposta no motor selecionado">Testar Motor</button>
               <button type="button" class="btn-secondary" id="ai-hub-save-draft" data-role="admin">Salvar Rascunho</button>
               <button type="button" class="btn-primary" id="ai-hub-publish" data-role="admin">Publicar Motor IA</button>
-              <button class="icon-btn action-btn-ping" id="agent-refresh-btn" title="Atualizar arquitetura e modelos" aria-label="Atualizar arquitetura e modelos">
+              <button type="button" class="icon-btn action-btn-ping" id="agent-refresh-btn" title="Atualizar catálogo, provedores e saúde" aria-label="Atualizar catálogo, provedores e saúde">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
               </button>
             </div>
@@ -1363,46 +1364,80 @@
 
           <div id="ai-hub-feedback" class="admin-feedback hidden" role="status"></div>
 
-          <!-- 1. MOTOR PRINCIPAL, MODELO ATIVO & CADEIA DE FALLBACKS -->
-          <details class="config-accordion panel" id="acc-ai" open data-section-keys="ai.activeProvider,ai.activeModel,ai.fallbackModels,ai.agentMode,ai.autoRouting,ai.contextTurns,ai.maxStoredHistory,ai.maxOutputTokens,ai.openrouterFreeOnly,ai.structuredOutputs,ai.requireParameters">
-            <summary class="config-accordion-head">
-              <div class="acc-title-group">
-                <span class="acc-icon tint-purple">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                </span>
-                <div>
-                  <strong>Motor de IA &amp; Cadeia de Reservas (Fallbacks)</strong>
-                  <span>Provedor principal, modelo ativo, reservas #1/#2/#3, modo agente e janela de contexto</span>
+          <!-- RESUMO OPERACIONAL EM TEMPO REAL -->
+          <div id="ai-hub-summary-strip" class="ai-hub-kpi-strip" aria-label="Resumo do motor de IA">
+            <article class="ai-hub-kpi">
+              <span class="ai-hub-kpi-label">Motor Ativo</span>
+              <strong id="ai-hub-kpi-model" class="ai-hub-kpi-value">—</strong>
+              <span id="ai-hub-kpi-mode" class="ai-hub-kpi-meta">Carregando configuração…</span>
+            </article>
+            <article class="ai-hub-kpi">
+              <span class="ai-hub-kpi-label">Cadeia de Reserva</span>
+              <strong id="ai-hub-kpi-fallbacks" class="ai-hub-kpi-value">0 / 3</strong>
+              <span id="ai-hub-kpi-fallbacks-meta" class="ai-hub-kpi-meta">Sem reservas configuradas</span>
+            </article>
+            <article class="ai-hub-kpi">
+              <span class="ai-hub-kpi-label">Provedores Conectados</span>
+              <strong id="ai-hub-kpi-providers" class="ai-hub-kpi-value">—</strong>
+              <span id="ai-hub-kpi-providers-meta" class="ai-hub-kpi-meta">Verificando credenciais…</span>
+            </article>
+            <article class="ai-hub-kpi">
+              <span class="ai-hub-kpi-label">Saúde &amp; Estado</span>
+              <strong id="ai-hub-kpi-health" class="ai-hub-kpi-value">Operacional</strong>
+              <span id="ai-hub-kpi-sync" class="ai-hub-kpi-meta">Sincronizado</span>
+            </article>
+          </div>
+
+          <!-- NAVEGAÇÃO SEGMENTADA DO PAINEL -->
+          <div class="ai-hub-toolbar">
+            <div class="ai-hub-tabs" role="tablist" aria-label="Seções do Motor de IA">
+              <button type="button" class="ai-hub-tab is-active" role="tab" aria-selected="true" data-ai-tab="engine">Motor &amp; Reservas</button>
+              <button type="button" class="ai-hub-tab" role="tab" aria-selected="false" data-ai-tab="providers" data-role="admin">Provedores &amp; Chaves</button>
+              <button type="button" class="ai-hub-tab" role="tab" aria-selected="false" data-ai-tab="advanced">Avançado &amp; Diagnóstico</button>
+            </div>
+            <span class="admin-status" id="ai-hub-section-badge" data-section-badge="ai">Sincronizado</span>
+          </div>
+
+          <!-- FORMULÁRIO PRINCIPAL DE CONFIGURAÇÃO (mantém #acc-ai e todos data-config montados) -->
+          <div id="acc-ai" class="config-accordion ai-hub-config-root" data-section-keys="ai.activeProvider,ai.activeModel,ai.fallbackModels,ai.agentMode,ai.autoRouting,ai.contextTurns,ai.maxStoredHistory,ai.maxOutputTokens,ai.openrouterFreeOnly,ai.structuredOutputs,ai.requireParameters,ai.embeddingEnabled,ai.embeddingProvider,ai.embeddingModel">
+
+            <!-- ABA 1: MOTOR PRINCIPAL & CADEIA DE RESERVAS -->
+            <div class="ai-hub-pane" data-ai-pane="engine">
+              <section class="panel ai-hub-card">
+                <div class="ai-hub-card-head">
+                  <div>
+                    <h3>Motor Principal &amp; Comportamento</h3>
+                    <p>Define qual provedor e modelo conduzem o atendimento e se a Lia pode acionar ferramentas autônomas.</p>
+                  </div>
                 </div>
-              </div>
-              <div class="acc-meta">
-                <span class="admin-status" data-section-badge="ai">Sincronizado</span>
-                <svg class="chevron-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-              </div>
-            </summary>
-            <div class="config-accordion-body">
-              <div class="admin-form-grid">
-                <label>Provedor Principal
-                  <select id="admin-ai-provider" data-config="ai.activeProvider">
-                    <option value="gemini">Google Gemini</option>
-                    <option value="groq">Groq Cloud</option>
-                    <option value="nvidia">NVIDIA NIM</option>
-                    <option value="openrouter">OpenRouter</option>
-                    <option value="cloudflare">Cloudflare Workers AI</option>
-                    <option value="openai">OpenAI (ChatGPT)</option>
-                    <option value="qwen">Qwen (Alibaba)</option>
-                  </select>
-                </label>
-                <label>Modo Operacional da Lia
-                  <select id="admin-agent-mode" data-config="ai.agentMode">
-                    <option value="super_agente">Super Agente (Tool Calling + Web + Agenda + CRM)</option>
-                    <option value="assistente">Assistente Padrão (Conversacional sem Tools)</option>
-                  </select>
-                </label>
-                <div class="wide model-selector-box">
+
+                <div class="ai-hub-grid-2">
+                  <label class="ai-hub-field">
+                    <span>Provedor Principal</span>
+                    <select id="admin-ai-provider" data-config="ai.activeProvider">
+                      <option value="gemini">Google Gemini</option>
+                      <option value="groq">Groq Cloud</option>
+                      <option value="nvidia">NVIDIA NIM</option>
+                      <option value="openrouter">OpenRouter</option>
+                      <option value="cloudflare">Cloudflare Workers AI</option>
+                      <option value="openai">OpenAI (ChatGPT)</option>
+                      <option value="qwen">Qwen (Alibaba)</option>
+                    </select>
+                  </label>
+
+                  <label class="ai-hub-field">
+                    <span>Modo Operacional da Lia</span>
+                    <select id="admin-agent-mode" data-config="ai.agentMode">
+                      <option value="super_agente">Super Agente (Tools + Web + Agenda + CRM)</option>
+                      <option value="assistente">Assistente Padrão (Apenas Conversa)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="ai-hub-model-row model-selector-box">
                   <div class="model-selector-header">
-                    <div>
-                      <span class="section-tag">Modelo Principal Selecionado</span>
+                    <div class="ai-hub-model-meta">
+                      <span class="ai-hub-field-kicker">Modelo Principal Ativo</span>
                       <strong id="admin-ai-active-model" class="active-model-display">Carregando…</strong>
                     </div>
                     <div class="hero-actions">
@@ -1412,131 +1447,226 @@
                       </button>
                     </div>
                   </div>
-                  <select id="admin-ai-model" data-config="ai.activeModel" class="hidden" aria-label="Selecionar novo modelo" style="margin-top:10px;">
+                  <select id="admin-ai-model" data-config="ai.activeModel" class="hidden" aria-label="Selecionar novo modelo">
                     <option value="">Selecione um provedor e carregue os modelos</option>
                   </select>
                   <span id="admin-ai-models-status" class="field-hint" aria-live="polite"></span>
                 </div>
 
-                <div class="wide fallback-section-box">
-                  <div class="fallback-section-head">
-                    <strong>Cadeia de Modelos Reserva / Fallback (até 3)</strong>
-                    <small class="field-hint">Acionados automaticamente em caso de timeout, erro 429/5xx ou incompatibilidade.</small>
+                <div class="ai-hub-toggle-stack">
+                  <label class="ai-hub-switch-row">
+                    <input data-config="ai.autoRouting" type="checkbox" />
+                    <div>
+                      <strong>Roteamento dinâmico por complexidade</strong>
+                      <span id="ai-hub-routing-hint" class="field-hint">Alterna automaticamente entre modelos rápidos e avançados conforme a tarefa (ativo no Google Gemini).</span>
+                    </div>
+                  </label>
+
+                  <label id="ai-hub-openrouter-box" class="ai-hub-switch-row hidden">
+                    <input type="checkbox" data-config="ai.openrouterFreeOnly" />
+                    <div>
+                      <strong>Restringir OpenRouter a modelos gratuitos (<code>:free</code>)</strong>
+                      <span class="field-hint">Bloqueia cobrança acidental no OpenRouter usando apenas variantes gratuitas na rota principal e reservas.</span>
+                    </div>
+                  </label>
+                </div>
+              </section>
+
+              <section class="panel ai-hub-card">
+                <div class="ai-hub-card-head">
+                  <div>
+                    <h3>Cadeia de Contingência (Fallbacks)</h3>
+                    <p>Acionada automaticamente em ordem de prioridade caso o motor principal sofra timeout, limite de cota (429) ou erro 5xx.</p>
                   </div>
+                </div>
+                <div class="fallback-section-box ai-hub-fallback-wrap">
                   <div id="admin-fallback-rows" class="fallback-rows-grid"></div>
                   <textarea id="admin-ai-fallbacks" data-config="ai.fallbackModels" class="hidden" aria-hidden="true"></textarea>
                 </div>
+              </section>
+            </div>
 
-                <label class="toggle-field">
-                  <input data-config="ai.autoRouting" type="checkbox" />
-                  <span>Roteamento dinâmico por capacidades (Fast / Tools / Web / Docs / Pro)</span>
+            <!-- ABA 2: PROVEDORES NATIVOS, CHAVES DE API & PROVEDORES CUSTOMIZADOS -->
+            <div class="ai-hub-pane hidden" data-ai-pane="providers" data-role="admin">
+              <section class="panel ai-hub-card" id="api-settings-panel">
+                <div class="ai-hub-card-head">
+                  <div>
+                    <h3>Provedores Nativos &amp; Credenciais (Hot-Reload)</h3>
+                    <p>Agrupados por provedor com status em tempo real. Chaves salvas ficam criptografadas e nunca são exibidas em texto claro.</p>
+                  </div>
+                  <button type="button" class="btn-primary" id="api-settings-save">Aplicar &amp; Salvar Chaves</button>
+                </div>
+                <div id="api-settings-feedback" class="admin-feedback hidden" role="status"></div>
+                <div id="api-settings-grid" class="ai-providers-grid">
+                  <p class="muted">Carregando provedores de IA…</p>
+                </div>
+              </section>
+
+              <section class="panel ai-hub-card" id="overview-providers-manager">
+                <div class="ai-hub-card-head">
+                  <div>
+                    <h3>Provedores Customizados (OpenAI-Compatible)</h3>
+                    <p>Conecte endpoints extras como DeepSeek, Mistral, xAI, Ollama ou vLLM para usar como motor principal ou reserva.</p>
+                  </div>
+                  <button type="button" class="btn-secondary btn-sm" id="ai-hub-toggle-custom-form" aria-expanded="false">+ Novo Provedor</button>
+                </div>
+                <div id="overview-providers-feedback" class="admin-feedback hidden" role="status"></div>
+
+                <div id="ai-hub-custom-form-wrap" class="ai-hub-custom-form-wrap hidden">
+                  <form id="custom-provider-form" class="ai-hub-custom-form">
+                    <label class="ai-hub-field">
+                      <span>ID único</span>
+                      <input type="text" id="cp-id" placeholder="ex: deepseek, ollama" pattern="[a-z][a-z0-9_-]{1,31}" required>
+                    </label>
+                    <label class="ai-hub-field">
+                      <span>Nome de exibição</span>
+                      <input type="text" id="cp-name" placeholder="ex: DeepSeek Cloud" required>
+                    </label>
+                    <label class="ai-hub-field ai-hub-col-2">
+                      <span>Base URL (compatível com /chat/completions)</span>
+                      <input type="url" id="cp-url" placeholder="https://api.deepseek.com/v1" required>
+                    </label>
+                    <label class="ai-hub-field">
+                      <span>API Key (write-only)</span>
+                      <input type="password" id="cp-key" placeholder="Cole a chave secreta" required>
+                    </label>
+                    <label class="ai-hub-field">
+                      <span>Modelo padrão</span>
+                      <input type="text" id="cp-model" placeholder="ex: deepseek-chat" required>
+                    </label>
+                    <label class="ai-hub-field">
+                      <span>Custo entrada (USD / 1M · opcional)</span>
+                      <input type="number" step="0.001" min="0" id="cp-rate-in" placeholder="0.27">
+                    </label>
+                    <label class="ai-hub-field">
+                      <span>Custo saída (USD / 1M · opcional)</span>
+                      <input type="number" step="0.001" min="0" id="cp-rate-out" placeholder="1.10">
+                    </label>
+                    <div class="ai-hub-custom-actions">
+                      <button type="button" class="btn-secondary btn-sm" id="ai-hub-cancel-custom-form">Cancelar</button>
+                      <button type="submit" class="btn-primary btn-sm">Salvar Provedor</button>
+                    </div>
+                  </form>
+                </div>
+
+                <div id="custom-providers-list" class="ai-custom-providers-list"></div>
+              </section>
+            </div>
+
+            <!-- ABA 3: AJUSTES AVANÇADOS, EMBEDDINGS & MATRIZ TÉCNICA -->
+            <div class="ai-hub-pane hidden" data-ai-pane="advanced">
+              <section class="panel ai-hub-card">
+                <div class="ai-hub-card-head">
+                  <div>
+                    <h3>Memória, Contexto &amp; Limites de Saída</h3>
+                    <p>Equilibra profundidade de memória, latência e consumo de tokens por atendimento.</p>
+                  </div>
+                </div>
+                <div class="ai-hub-grid-3">
+                  <label class="ai-hub-field">
+                    <span>Turnos enviados à IA (4–100)</span>
+                    <input data-config="ai.contextTurns" type="number" min="4" max="100" step="1" />
+                    <small class="field-hint">Mensagens recentes enviadas a cada resposta.</small>
+                  </label>
+                  <label class="ai-hub-field">
+                    <span>Histórico salvo por sessão (20–500)</span>
+                    <input data-config="ai.maxStoredHistory" type="number" min="20" max="500" step="1" />
+                    <small class="field-hint">Limite retido no banco antes de compactar.</small>
+                  </label>
+                  <label class="ai-hub-field">
+                    <span>Limite de tokens na saída (256–8192)</span>
+                    <input data-config="ai.maxOutputTokens" type="number" min="256" max="8192" step="128" />
+                    <small class="field-hint">Teto de tamanho por resposta gerada.</small>
+                  </label>
+                </div>
+              </section>
+
+              <section class="panel ai-hub-card">
+                <div class="ai-hub-card-head">
+                  <div>
+                    <h3>Busca Semântica (Embeddings)</h3>
+                    <p>Ranqueia trechos de conhecimento por similaridade vetorial antes de montar o prompt.</p>
+                  </div>
+                </div>
+                <label class="ai-hub-switch-row">
+                  <input type="checkbox" id="admin-embedding-enabled" data-config="ai.embeddingEnabled" />
+                  <div>
+                    <strong>Ativar busca semântica por embeddings</strong>
+                    <span class="field-hint">Consome uma chamada leve de embedding por consulta quando habilitado.</span>
+                  </div>
                 </label>
-                <label class="toggle-field">
-                  <input type="checkbox" data-config="ai.openrouterFreeOnly" />
-                  <span>Restringir OpenRouter apenas a modelos gratuitos (<code>:free</code>)</span>
-                </label>
-                <label class="toggle-field">
-                  <input type="checkbox" data-config="ai.structuredOutputs" />
-                  <span>Forçar saída estruturada estrita (Structured Outputs)</span>
-                </label>
-                <label class="toggle-field">
-                  <input type="checkbox" data-config="ai.requireParameters" />
-                  <span>Exigir validação estrita de parâmetros nas ferramentas</span>
-                </label>
-                <label class="toggle-field">
-                  <input type="checkbox" data-config="ai.embeddingEnabled" />
-                  <span>Busca Semântica (Embeddings) nas bases de conhecimento e memória</span>
-                </label>
-                <div class="admin-form-grid" style="margin-top:8px;">
-                  <label>Provedor de Embeddings
+
+                <div id="ai-hub-embedding-fields" class="ai-hub-grid-2 ai-hub-conditional-box hidden">
+                  <label class="ai-hub-field">
+                    <span>Provedor de Embeddings</span>
                     <select data-config="ai.embeddingProvider" id="admin-embedding-provider">
-                      <option value="auto">Automático (provedor ativo / OpenAI / Gemini)</option>
-                      <option value="azure-openai">Azure OpenAI (customizado)</option>
+                      <option value="auto">Automático (Provedor ativo / OpenAI / Gemini)</option>
                       <option value="openai">OpenAI (/v1/embeddings)</option>
                       <option value="openrouter">OpenRouter (/embeddings)</option>
-                      <option value="gemini">Google Gemini (text-embedding-004)</option>
+                      <option value="gemini">Google Gemini (Embed API)</option>
+                      <option value="azure-openai">Azure OpenAI (customizado)</option>
                     </select>
                   </label>
-                  <label>Modelo / Deployment de Embedding
+                  <label class="ai-hub-field">
+                    <span>Modelo / Deployment</span>
                     <input type="text" data-config="ai.embeddingModel" id="admin-embedding-model" maxlength="120" placeholder="text-embedding-3-small" />
                   </label>
                 </div>
-                <label>Turnos de contexto enviados à IA (4–100)
-                  <input data-config="ai.contextTurns" type="number" min="4" max="100" step="1" />
-                </label>
-                <label>Histórico máximo armazenado por sessão (20–500)
-                  <input data-config="ai.maxStoredHistory" type="number" min="20" max="500" step="1" />
-                </label>
-                <label class="wide">Limite máximo de tokens de saída (Max Output Tokens)
-                  <input data-config="ai.maxOutputTokens" type="number" min="256" max="8192" step="128" />
-                </label>
-              </div>
-            </div>
-          </details>
+              </section>
 
-          <!-- 2. PROVEDORES CUSTOMIZADOS (OPENAI-COMPATIBLE) -->
-          <section class="panel ops-panel" id="overview-providers-manager" data-role="admin">
-            <div class="panel-head">
-              <div>
-                <h3>Provedores de IA Customizados (OpenAI-Compatible)</h3>
-                <p>Cadastre provedores adicionais (DeepSeek, Mistral, xAI, Ollama, vLLM…) com roteamento e custo integrados.</p>
-              </div>
-            </div>
-            <div id="overview-providers-feedback" class="admin-feedback hidden" role="status"></div>
-            <form id="custom-provider-form" class="auto-grid-form">
-              <input type="text" id="cp-id" placeholder="ID (ex: deepseek, ollama)" pattern="[a-z][a-z0-9_-]{1,31}" required>
-              <input type="text" id="cp-name" placeholder="Nome (ex: DeepSeek Cloud)" required>
-              <input type="url" id="cp-url" placeholder="Base URL (ex: https://api.deepseek.com/v1)" required>
-              <input type="password" id="cp-key" placeholder="API Key (write-only)" required>
-              <input type="text" id="cp-model" placeholder="Modelo padrão" required>
-              <input type="number" step="0.001" min="0" id="cp-rate-in" placeholder="USD / 1M input (opcional)">
-              <input type="number" step="0.001" min="0" id="cp-rate-out" placeholder="USD / 1M output (opcional)">
-              <button type="submit" class="btn-primary">Salvar Provedor</button>
-            </form>
-            <div id="custom-providers-list" class="stack-list"></div>
-          </section>
-
-          <!-- 3. CHAVES DE API DOS PROVEDORES DE IA (HOT-RELOAD) -->
-          <section class="panel ops-panel" id="api-settings-panel" data-role="admin">
-            <div class="panel-head">
-              <div>
-                <h3>Chaves de API dos Provedores de IA (Hot-Reload)</h3>
-                <p>Atualize chaves de Gemini, Groq, NVIDIA NIM, OpenRouter, Cloudflare, OpenAI e Qwen em tempo real sem entrar na VPS. Chaves salvas nunca são exibidas em texto claro.</p>
-              </div>
-              <button type="button" class="btn-primary" id="api-settings-save">Aplicar &amp; Salvar Chaves de IA</button>
-            </div>
-            <div id="api-settings-feedback" class="admin-feedback hidden" role="status"></div>
-            <div id="api-settings-grid" class="api-settings-grid">
-              <p class="muted">Carregando configurações de API…</p>
-            </div>
-          </section>
-
-          <!-- 4. ROTEADOR DE CAPACIDADES & ARQUITETURA (MoA) -->
-          <div class="stack-section">
-            <section class="panel ops-section">
-              <div class="panel-head">
-                <div>
-                  <strong>Matriz de Modelos &amp; Capacidades Suportadas</strong>
-                  <span>Catálogo técnico usado pelo motor para seleção automática e fallback</span>
+              <section class="panel ai-hub-card" id="ai-hub-protocol-card">
+                <div class="ai-hub-card-head">
+                  <div>
+                    <h3>Protocolo Estrito (OpenRouter)</h3>
+                    <p id="ai-hub-openrouter-protocol-note">Estas opções são aplicadas apenas quando o tráfego passa pelo OpenRouter.</p>
+                  </div>
                 </div>
-              </div>
-              <div class="metrics-table-wrapper">
-                <table class="metrics-table">
-                  <thead>
-                    <tr>
-                      <th>Modelo</th>
-                      <th>Provedor</th>
-                      <th>Capacidades Habilitadas</th>
-                      <th>Thinking Budget</th>
-                      <th>Papel no Runtime</th>
-                    </tr>
-                  </thead>
-                  <tbody id="agent-capabilities-tbody">
-                    <tr><td colspan="5" class="table-empty">Carregando matriz de capacidades…</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
+                <div class="ai-hub-toggle-stack">
+                  <label class="ai-hub-switch-row">
+                    <input type="checkbox" data-config="ai.structuredOutputs" />
+                    <div>
+                      <strong>Forçar saída JSON Schema estrita (Structured Outputs)</strong>
+                      <span class="field-hint">Exige aderência estrita ao schema de resposta em modelos compatíveis no OpenRouter.</span>
+                    </div>
+                  </label>
+                  <label class="ai-hub-switch-row">
+                    <input type="checkbox" data-config="ai.requireParameters" />
+                    <div>
+                      <strong>Exigir suporte completo a parâmetros (<code>require_parameters</code>)</strong>
+                      <span class="field-hint">Filtra rotas do OpenRouter que ignoram parâmetros de ferramentas ou formato.</span>
+                    </div>
+                  </label>
+                </div>
+              </section>
+
+              <details class="panel ai-hub-disclosure" id="ai-hub-capabilities-disclosure">
+                <summary class="ai-hub-disclosure-head">
+                  <div>
+                    <strong>Matriz Técnica de Capacidades do Roteador</strong>
+                    <span>Referência dos modelos internos, capacidades suportadas e papel atual no runtime</span>
+                  </div>
+                  <svg class="chevron-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
+                <div class="ai-hub-disclosure-body">
+                  <div class="metrics-table-wrapper">
+                    <table class="metrics-table">
+                      <thead>
+                        <tr>
+                          <th>Modelo</th>
+                          <th>Provedor</th>
+                          <th>Capacidades</th>
+                          <th>Thinking Budget</th>
+                          <th>Papel no Runtime</th>
+                        </tr>
+                      </thead>
+                      <tbody id="agent-capabilities-tbody">
+                        <tr><td colspan="5" class="table-empty">Carregando matriz de capacidades…</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
+            </div>
           </div>
         </div>
       </section>
@@ -2022,186 +2152,313 @@
            VIEW 6.5: AUTONOMIA, RUNTIME, OBJETIVOS & APIS (RUNTIME)
            ==================================================================== -->
       <section id="runtime-view" class="view">
-        <div class="ops-container">
-          <div class="admin-hero panel">
+        <div class="ops-container rt-shell">
+          <div class="ops-hero panel">
             <div class="hero-copy">
-              <h2>Lia Runtime, Autonomia &amp; Memória</h2>
-              <p>Controle completo de objetivos, compromissos, políticas de autonomia, propostas de melhoria e credenciais de API sem precisar entrar na VPS.</p>
+              <h2>Autonomia &amp; Memória</h2>
+              <p>Defina limites de atuação autônoma, acompanhe objetivos e compromissos, organize a memória PARA e audite decisões da Lia.</p>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <button type="button" class="btn-secondary" id="runtime-wake-btn" data-role="admin"><svg class="svg-icon xs" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Acordar Runtime</button>
+            <div class="hero-actions">
+              <button type="button" class="btn-secondary" id="runtime-wake-btn" data-role="admin">
+                <svg class="svg-icon xs" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                Acordar Runtime
+              </button>
               <button type="button" class="icon-btn action-btn-ping" id="runtime-refresh-btn" title="Atualizar estado do Runtime" aria-label="Atualizar estado do Runtime">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
               </button>
             </div>
           </div>
+
           <div id="runtime-feedback" class="admin-feedback hidden" role="status"></div>
 
-          <div id="runtime-status-cards" class="overview-grid"></div>
+          <!-- RESUMO OPERACIONAL EM TEMPO REAL -->
+          <div id="runtime-status-cards" class="rt-kpi-strip" aria-label="Resumo do Runtime e Autonomia">
+            <article class="rt-kpi">
+              <span class="rt-kpi-label">Estado do Runtime</span>
+              <strong class="rt-kpi-value">—</strong>
+              <span class="rt-kpi-meta">Carregando…</span>
+            </article>
+            <article class="rt-kpi">
+              <span class="rt-kpi-label">Nível de Autonomia</span>
+              <strong class="rt-kpi-value">—</strong>
+              <span class="rt-kpi-meta">Carregando…</span>
+            </article>
+            <article class="rt-kpi">
+              <span class="rt-kpi-label">Decisões &amp; Guardrails</span>
+              <strong class="rt-kpi-value">0 / 0</strong>
+              <span class="rt-kpi-meta">Bloqueadas: 0 · Escalações: 0</span>
+            </article>
+            <article class="rt-kpi">
+              <span class="rt-kpi-label">Memória &amp; Revisões</span>
+              <strong class="rt-kpi-value">—</strong>
+              <span class="rt-kpi-meta">Verificando fila…</span>
+            </article>
+          </div>
 
-          <!-- POLÍTICA DE AUTONOMIA CUSTOMIZÁVEL -->
-          <section class="panel ops-panel" data-role="admin">
-            <div class="panel-head">
-              <div>
-                <h3>Política de Autonomia &amp; Limites</h3>
-                <p>Defina o nível de autonomia, ações pré-autorizadas (Categoria B) e tetos operacionais. Pix e alterações de código/segurança permanecem sempre protegidos.</p>
-              </div>
-              <button type="button" class="btn-primary" id="runtime-policy-save">Salvar Política</button>
+          <!-- NAVEGAÇÃO SEGMENTADA -->
+          <div class="rt-toolbar">
+            <div class="rt-tabs" role="tablist" aria-label="Seções de Autonomia e Memória">
+              <button type="button" class="rt-tab is-active" role="tab" aria-selected="true" data-rt-tab="policy" data-role="admin">Autonomia &amp; Limites</button>
+              <button type="button" class="rt-tab" role="tab" aria-selected="false" data-rt-tab="routines">Objetivos &amp; Compromissos</button>
+              <button type="button" class="rt-tab" role="tab" aria-selected="false" data-rt-tab="memory" data-role="admin">Memória PARA</button>
+              <button type="button" class="rt-tab" role="tab" aria-selected="false" data-rt-tab="audit">
+                Auditoria &amp; Revisão <span id="rt-audit-tab-count" class="rt-tab-count hidden">0</span>
+              </button>
             </div>
-            <form id="runtime-policy-form" class="form-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;padding:12px 0">
-              <label class="field">
-                <span>Nível de Autonomia</span>
-                <select id="rt-policy-level">
-                  <option value="passive">Passivo (somente observa)</option>
-                  <option value="assisted">Assistido (padrão recomendado)</option>
-                  <option value="supervised_autonomous">Autônomo Supervisionado</option>
-                </select>
-              </label>
-              <label class="field">
-                <span>Máx. ações / hora</span>
-                <input type="number" id="rt-limit-actions" min="1" max="500" value="30">
-              </label>
-              <label class="field">
-                <span>Máx. outbound / dia</span>
-                <input type="number" id="rt-limit-outbound" min="0" max="1000" value="50">
-              </label>
-              <label class="field">
-                <span>Máx. experimentos / dia</span>
-                <input type="number" id="rt-limit-experiments" min="0" max="50" value="3">
-              </label>
-              <label class="field">
-                <span>Cooldown proativo (min)</span>
-                <input type="number" id="rt-comm-cooldown" min="1" max="1440" value="30">
-              </label>
-              <label class="field">
-                <span>Máx. alertas proativos / dia</span>
-                <input type="number" id="rt-comm-max-day" min="1" max="100" value="12">
-              </label>
-              <div class="field" style="grid-column:1/-1">
-                <span>Ações pré-autorizadas (Categoria B)</span>
-                <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px">
-                  <label><input type="checkbox" class="rt-action-cb" value="follow_up"> Follow-up</label>
-                  <label><input type="checkbox" class="rt-action-cb" value="commercial_message"> Mensagem comercial</label>
-                  <label><input type="checkbox" class="rt-action-cb" value="crm_update"> Atualizar CRM</label>
-                  <label><input type="checkbox" class="rt-action-cb" value="create_calendar_event"> Criar evento Agenda</label>
-                  <label><input type="checkbox" class="rt-action-cb" value="support_action"> Ação de suporte</label>
+          </div>
+
+          <!-- ABA 1: POLÍTICA DE AUTONOMIA & LIMITES -->
+          <div class="rt-pane" data-rt-pane="policy" data-role="admin">
+            <form id="runtime-policy-form" class="rt-policy-layout">
+              <section class="panel rt-card">
+                <div class="rt-card-head">
+                  <div>
+                    <h3>Nível de Autonomia &amp; Ações Pré-Autorizadas</h3>
+                    <p>Controle até onde a Lia pode agir sozinha. Pagamentos Pix e alterações de código/segurança seguem sempre bloqueados para aprovação humana.</p>
+                  </div>
+                  <button type="button" class="btn-primary" id="runtime-policy-save">Salvar Política</button>
                 </div>
-              </div>
-              <div class="field" style="grid-column:1/-1;display:flex;gap:18px;flex-wrap:wrap">
-                <label><input type="checkbox" id="rt-toggle-learning" checked> Aprendizado contínuo ativo</label>
-                <label><input type="checkbox" id="rt-toggle-experiments" checked> Experimentos controlados ativos</label>
-                <label><input type="checkbox" id="rt-toggle-outbound-human" checked> Exigir aprovação humana para outbound</label>
-              </div>
+
+                <div class="rt-level-row">
+                  <label class="rt-field">
+                    <span>Nível de Autonomia</span>
+                    <select id="rt-policy-level">
+                      <option value="passive">Passivo (somente observa)</option>
+                      <option value="assisted">Assistido (padrão recomendado)</option>
+                      <option value="supervised_autonomous">Autônomo Supervisionado</option>
+                    </select>
+                  </label>
+                  <div class="rt-level-explainer" id="rt-level-explainer">
+                    No modo Assistido, a Lia executa ações pré-autorizadas dentro dos limites abaixo e escala exceções para humanos.
+                  </div>
+                </div>
+
+                <div id="rt-actions-section" class="rt-subsection">
+                  <div class="rt-subhead">
+                    <strong>Ações pré-autorizadas (Categoria B)</strong>
+                    <span id="rt-actions-hint" class="field-hint">Selecione quais ações operacionais podem rodar sem aprovação manual prévia.</span>
+                  </div>
+                  <div class="rt-actions-grid">
+                    <label class="rt-check-tile"><input type="checkbox" class="rt-action-cb" value="follow_up"> <span>Follow-up</span></label>
+                    <label class="rt-check-tile"><input type="checkbox" class="rt-action-cb" value="commercial_message"> <span>Mensagem comercial</span></label>
+                    <label class="rt-check-tile"><input type="checkbox" class="rt-action-cb" value="crm_update"> <span>Atualizar CRM</span></label>
+                    <label class="rt-check-tile"><input type="checkbox" class="rt-action-cb" value="create_calendar_event"> <span>Criar evento Agenda</span></label>
+                    <label class="rt-check-tile"><input type="checkbox" class="rt-action-cb" value="support_action"> <span>Ação de suporte</span></label>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel rt-card">
+                <div class="rt-card-head">
+                  <div>
+                    <h3>Guardrails, Aprendizado &amp; Tetos Operacionais</h3>
+                    <p>Limites de segurança por hora e por dia para evitar disparos excessivos e manter a autonomia previsível.</p>
+                  </div>
+                </div>
+
+                <div class="rt-toggle-stack">
+                  <label class="rt-switch-row">
+                    <input type="checkbox" id="rt-toggle-outbound-human" checked>
+                    <div>
+                      <strong>Exigir aprovação humana para outbound</strong>
+                      <span class="field-hint">Mantém revisão obrigatória antes de iniciar contatos proativos externos.</span>
+                    </div>
+                  </label>
+                  <label class="rt-switch-row">
+                    <input type="checkbox" id="rt-toggle-learning" checked>
+                    <div>
+                      <strong>Aprendizado contínuo ativo</strong>
+                      <span class="field-hint">Extrai padrões recorrentes de atendimento com pontuação de confiança.</span>
+                    </div>
+                  </label>
+                  <label class="rt-switch-row">
+                    <input type="checkbox" id="rt-toggle-experiments" checked>
+                    <div>
+                      <strong>Experimentos controlados ativos</strong>
+                      <span class="field-hint">Permite testar variações leves de abordagem dentro do teto diário configurado.</span>
+                    </div>
+                  </label>
+                </div>
+
+                <div id="rt-limits-section" class="rt-limits-grid">
+                  <label class="rt-field">
+                    <span>Máx. ações / hora</span>
+                    <input type="number" id="rt-limit-actions" min="1" max="500" value="30">
+                  </label>
+                  <label class="rt-field">
+                    <span>Máx. outbound / dia</span>
+                    <input type="number" id="rt-limit-outbound" min="0" max="1000" value="50">
+                  </label>
+                  <label class="rt-field">
+                    <span>Cooldown proativo (min)</span>
+                    <input type="number" id="rt-comm-cooldown" min="1" max="1440" value="30">
+                  </label>
+                  <label class="rt-field">
+                    <span>Máx. alertas proativos / dia</span>
+                    <input type="number" id="rt-comm-max-day" min="1" max="100" value="12">
+                  </label>
+                  <label class="rt-field" id="rt-experiments-limit-field">
+                    <span>Máx. experimentos / dia</span>
+                    <input type="number" id="rt-limit-experiments" min="0" max="50" value="3">
+                  </label>
+                </div>
+              </section>
             </form>
-          </section>
+          </div>
 
-          <!-- OBJETIVOS & COMPROMISSOS -->
-          <div class="runtime-dual-grid">
-            <section class="panel ops-panel">
-              <div class="panel-head">
+          <!-- ABA 2: OBJETIVOS & COMPROMISSOS -->
+          <div class="rt-pane hidden" data-rt-pane="routines">
+            <div class="rt-dual-grid">
+              <section class="panel rt-card">
+                <div class="rt-card-head">
+                  <div>
+                    <h3>Objetivos Persistentes</h3>
+                    <p>Metas acompanhadas continuamente pelo Runtime.</p>
+                  </div>
+                  <button type="button" class="btn-secondary btn-sm" id="rt-toggle-goal-form" data-role="admin" aria-expanded="false">+ Novo Objetivo</button>
+                </div>
+
+                <div id="rt-goal-form-wrap" class="rt-inline-form-wrap hidden" data-role="admin">
+                  <form id="runtime-goal-form" class="rt-compact-form">
+                    <label class="rt-field">
+                      <span>Objetivo</span>
+                      <input type="text" id="rt-goal-title" placeholder="Ex.: Aumentar conversão de leads qualificados" required>
+                    </label>
+                    <div class="rt-grid-2">
+                      <label class="rt-field">
+                        <span>Indicador (opcional)</span>
+                        <input type="text" id="rt-goal-indicator" placeholder="ex: qualified_leads">
+                      </label>
+                      <label class="rt-field">
+                        <span>Prioridade</span>
+                        <select id="rt-goal-priority">
+                          <option value="medium">Média</option>
+                          <option value="high">Alta</option>
+                          <option value="critical">Crítica</option>
+                          <option value="low">Baixa</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="rt-form-actions">
+                      <button type="button" class="btn-secondary btn-sm" id="rt-cancel-goal-form">Cancelar</button>
+                      <button type="submit" class="btn-primary btn-sm">Adicionar Objetivo</button>
+                    </div>
+                  </form>
+                </div>
+
+                <div id="runtime-goals-list" class="rt-list"><p class="rt-empty">Carregando objetivos…</p></div>
+              </section>
+
+              <section class="panel rt-card">
+                <div class="rt-card-head">
+                  <div>
+                    <h3>Compromissos com Prazo</h3>
+                    <p>Promessas que acordam a Lia automaticamente perto do vencimento.</p>
+                  </div>
+                  <button type="button" class="btn-secondary btn-sm" id="rt-toggle-commit-form" data-role="admin" aria-expanded="false">+ Novo Compromisso</button>
+                </div>
+
+                <div id="rt-commit-form-wrap" class="rt-inline-form-wrap hidden" data-role="admin">
+                  <form id="runtime-commitment-form" class="rt-compact-form">
+                    <label class="rt-field">
+                      <span>Compromisso</span>
+                      <input type="text" id="rt-commit-title" placeholder="Ex.: Retornar proposta para João" required>
+                    </label>
+                    <div class="rt-grid-2">
+                      <label class="rt-field">
+                        <span>Contato / Telefone</span>
+                        <input type="text" id="rt-commit-subject" placeholder="Nome ou telefone">
+                      </label>
+                      <label class="rt-field">
+                        <span>Prazo</span>
+                        <input type="datetime-local" id="rt-commit-due" required>
+                      </label>
+                    </div>
+                    <div class="rt-form-actions">
+                      <button type="button" class="btn-secondary btn-sm" id="rt-cancel-commit-form">Cancelar</button>
+                      <button type="submit" class="btn-primary btn-sm">Registrar Compromisso</button>
+                    </div>
+                  </form>
+                </div>
+
+                <div id="runtime-commitments-list" class="rt-list"><p class="rt-empty">Carregando compromissos…</p></div>
+              </section>
+            </div>
+          </div>
+
+          <!-- ABA 3: MEMÓRIA ESTRUTURADA PARA -->
+          <div class="rt-pane hidden" data-rt-pane="memory" data-role="admin">
+            <section class="panel rt-card" id="para-memory-panel">
+              <div class="rt-card-head">
                 <div>
-                  <h3>Objetivos Persistentes (Goals)</h3>
-                  <p>Metas acompanhadas continuamente pelo Runtime</p>
+                  <h3>Memória Estruturada (PARA)</h3>
+                  <p>Conhecimento operacional organizado em Projetos, Áreas, Recursos e Arquivo. Edite ou filtre em tempo real.</p>
                 </div>
               </div>
-              <form id="runtime-goal-form" data-role="admin" class="runtime-compact-form">
-                <input type="text" id="rt-goal-title" placeholder="Ex.: Aumentar conversão de leads qualificados" required>
-                <div class="inline-grid-2">
-                  <input type="text" id="rt-goal-indicator" placeholder="Indicador (ex: qualified_leads)">
-                  <select id="rt-goal-priority">
-                    <option value="medium">Prioridade Média</option>
-                    <option value="high">Prioridade Alta</option>
-                    <option value="critical">Crítica</option>
-                    <option value="low">Baixa</option>
-                  </select>
-                </div>
-                <button type="submit" class="btn-primary">Adicionar Objetivo</button>
-              </form>
-              <div id="runtime-goals-list" class="stack-list"><p class="muted">Carregando objetivos…</p></div>
-            </section>
 
-            <section class="panel ops-panel">
-              <div class="panel-head">
-                <div>
-                  <h3>Compromissos (Commitments)</h3>
-                  <p>Promessas com prazo que acordam a Lia automaticamente</p>
-                </div>
-              </div>
-              <form id="runtime-commitment-form" data-role="admin" class="runtime-compact-form">
-                <input type="text" id="rt-commit-title" placeholder="Ex.: Retornar proposta para João" required>
-                <div class="inline-grid-2">
-                  <input type="text" id="rt-commit-subject" placeholder="Contato / Telefone">
-                  <input type="datetime-local" id="rt-commit-due" required>
-                </div>
-                <button type="submit" class="btn-primary">Registrar Compromisso</button>
+              <form id="para-memory-form" class="rt-para-create">
+                <input type="text" id="para-memory-content" placeholder="Adicionar memória (ex.: regra comercial, projeto ativo, preferência operacional…)" required>
+                <select id="para-memory-category" aria-label="Categoria PARA">
+                  <option value="area">Área (Regra / Operação)</option>
+                  <option value="project">Projeto</option>
+                  <option value="resource">Recurso</option>
+                  <option value="archive">Arquivo</option>
+                </select>
+                <button type="submit" class="btn-primary">Salvar Memória</button>
               </form>
-              <div id="runtime-commitments-list" class="stack-list"><p class="muted">Carregando compromissos…</p></div>
+
+              <div class="rt-para-controls">
+                <div class="rt-para-filters" id="para-filter-bar">
+                  <button type="button" class="rt-filter-btn active para-filter-btn" data-para-cat="">Todos</button>
+                  <button type="button" class="rt-filter-btn para-filter-btn" data-para-cat="project">Projetos</button>
+                  <button type="button" class="rt-filter-btn para-filter-btn" data-para-cat="area">Áreas</button>
+                  <button type="button" class="rt-filter-btn para-filter-btn" data-para-cat="resource">Recursos</button>
+                  <button type="button" class="rt-filter-btn para-filter-btn" data-para-cat="archive">Arquivo</button>
+                </div>
+                <input type="search" id="para-memory-search" class="rt-search-input" placeholder="Filtrar memórias por palavra-chave…" aria-label="Buscar memórias PARA">
+              </div>
+
+              <div id="para-memories-list" class="rt-list"><p class="rt-empty">Carregando memórias…</p></div>
             </section>
           </div>
 
-          <section class="panel ops-panel" id="runtime-uncertain-panel" data-role="admin">
-            <div class="panel-head">
-              <div>
-                <h3>Reconciliação de tarefas incertas</h3>
-                <p>Conferência administrativa de execuções e entregas externas. Este painel não repete cobranças, Pix, mensagens nem outras ferramentas.</p>
-              </div>
-              <button type="button" class="btn-secondary btn-sm" id="runtime-uncertain-refresh">Atualizar</button>
-            </div>
-            <div id="runtime-uncertain-tasks-list" class="stack-list">
-              <p class="muted">Carregando tarefas incertas…</p>
-            </div>
-          </section>
-
-          <!-- MEMÓRIA ESTRUTURADA PARA (PROJETOS, ÁREAS, RECURSOS, ARQUIVO) -->
-          <section class="panel ops-panel" id="para-memory-panel" data-role="admin">
-            <div class="panel-head">
-              <div>
-                <h3>Memória Estruturada (PARA)</h3>
-                <p>Conhecimento aprendido pela Lia organizado em Projetos, Áreas, Recursos e Arquivo</p>
-              </div>
-              <div class="hero-actions" id="para-filter-bar">
-                <button type="button" class="btn-secondary btn-sm para-filter-btn active" data-para-cat="">Todos</button>
-                <button type="button" class="btn-secondary btn-sm para-filter-btn" data-para-cat="project">Projetos</button>
-                <button type="button" class="btn-secondary btn-sm para-filter-btn" data-para-cat="area">Áreas</button>
-                <button type="button" class="btn-secondary btn-sm para-filter-btn" data-para-cat="resource">Recursos</button>
-                <button type="button" class="btn-secondary btn-sm para-filter-btn" data-para-cat="archive">Arquivo</button>
-              </div>
-            </div>
-            <form id="para-memory-form" class="para-memory-form">
-              <input type="text" id="para-memory-content" placeholder="Adicionar memória (ex.: Regra de entrega, projeto ativo, preferência...)" required>
-              <select id="para-memory-category">
-                <option value="area">Área (Regra/Operação)</option>
-                <option value="project">Projeto</option>
-                <option value="resource">Recurso</option>
-                <option value="archive">Arquivo</option>
-              </select>
-              <button type="submit" class="btn-primary">Salvar Memória</button>
-            </form>
-            <div id="para-memories-list" class="stack-list"><p class="muted">Carregando memórias…</p></div>
-          </section>
-
-          <!-- PROPOSTAS DE MELHORIA & AUDITORIA -->
-          <div class="runtime-dual-grid">
-            <section class="panel ops-panel">
-              <div class="panel-head">
+          <!-- ABA 4: AUDITORIA, RECONCILIAÇÃO & APRENDIZADOS -->
+          <div class="rt-pane hidden" data-rt-pane="audit">
+            <section class="panel rt-card" id="runtime-uncertain-panel" data-role="admin">
+              <div class="rt-card-head">
                 <div>
-                  <h3>Propostas de Melhoria &amp; Aprendizados</h3>
-                  <p>Sugestões bloqueadas pela fronteira de código/segurança e conhecimentos com confiança</p>
+                  <h3>Reconciliação de Tarefas Incertas</h3>
+                  <p>Conferência administrativa de entregas ou execuções externas. Nenhuma cobrança, Pix ou mensagem é reenviada automaticamente.</p>
                 </div>
+                <button type="button" class="btn-secondary btn-sm" id="runtime-uncertain-refresh">Atualizar Fila</button>
               </div>
-              <div id="runtime-proposals-list" class="stack-list"><p class="muted">Nenhuma proposta pendente.</p></div>
-              <div id="runtime-knowledge-list" class="stack-list" style="margin-top:12px"></div>
+              <div id="runtime-uncertain-tasks-list" class="rt-list">
+                <p class="rt-empty">Carregando tarefas incertas…</p>
+              </div>
             </section>
 
-            <section class="panel ops-panel">
-              <div class="panel-head">
-                <div>
-                  <h3>Trilha Auditável de Decisões</h3>
-                  <p>Registro de por que a Lia agiu ou bloqueou uma ação</p>
+            <div class="rt-dual-grid">
+              <section class="panel rt-card">
+                <div class="rt-card-head">
+                  <div>
+                    <h3>Propostas de Melhoria &amp; Aprendizados</h3>
+                    <p>Sugestões que exigem revisão humana e conhecimentos extraídos com pontuação de confiança.</p>
+                  </div>
                 </div>
-              </div>
-              <div id="runtime-decisions-list" class="stack-list"><p class="muted">Nenhuma decisão autônoma registrada ainda.</p></div>
-            </section>
+                <div id="runtime-proposals-list" class="rt-list"><p class="rt-empty">Nenhuma proposta pendente.</p></div>
+                <div id="runtime-knowledge-list" class="rt-knowledge-section"></div>
+              </section>
+
+              <section class="panel rt-card">
+                <div class="rt-card-head">
+                  <div>
+                    <h3>Trilha Auditável de Decisões</h3>
+                    <p>Registro cronológico explicando por que a Lia agiu, bloqueou ou escalou uma ação.</p>
+                  </div>
+                </div>
+                <div id="runtime-decisions-list" class="rt-list"><p class="rt-empty">Nenhuma decisão autônoma registrada ainda.</p></div>
+              </section>
+            </div>
           </div>
         </div>
       </section>

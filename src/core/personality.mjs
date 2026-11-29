@@ -77,3 +77,39 @@ export function evaluateNaturalnessReply(reply, { maxQuestions = 1 } = {}) {
   const score = Math.max(0, 100 - issues.length * 25);
   return { ok: issues.length === 0, score, issues };
 }
+
+const STRIP_CLICHE_OPENER_RE = /^\s*(?:claro|com certeza|perfeito|ótimo|otimo|certamente|sem problemas)\s*[!.,:\-–—]+\s+/i;
+const STRIP_ROBOTIC_CLOSER_RE = /(?:\s*\n+\s*|\s+)(?:posso ajudar em algo mais|como posso ajudar(?: você| hoje)?|estou à disposição para qualquer dúvida)[!?.]*\s*$/i;
+
+/**
+ * Higienizador determinístico de naturalidade consultiva em runtime.
+ * Remove aberturas clichês e fechamentos robóticos preservando códigos Pix, URLs e cards de ferramenta.
+ */
+export function humanizeConsultativeReply(reply, { maxQuestions = 1, isToolOutput = false } = {}) {
+  const original = String(reply || '').trim();
+  if (!original || isToolOutput) return original;
+  // Nunca alterar payloads financeiros/técnicos (Pix EMV, links de pagamento, blocos de código)
+  if (/000201|br\.gov\.bcb\.pix|```/i.test(original)) return original;
+
+  const evalRes = evaluateNaturalnessReply(original, { maxQuestions });
+  if (evalRes.ok) return original;
+
+  let out = original;
+
+  if (evalRes.issues.includes('cliche_opener')) {
+    const stripped = out.replace(STRIP_CLICHE_OPENER_RE, '').trim();
+    if (stripped.length >= 18) {
+      out = stripped.charAt(0).toUpperCase() + stripped.slice(1);
+    }
+  }
+
+  if (evalRes.issues.includes('robotic_closer')) {
+    const stripped = out.replace(STRIP_ROBOTIC_CLOSER_RE, '').trim();
+    if (stripped.length >= 25) {
+      out = stripped;
+    }
+  }
+
+  return out || original;
+}
+

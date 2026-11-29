@@ -27,6 +27,7 @@ export function createFlow({
   operationsStore = null,
   copilotTaskStore = null,
   liaRuntime = null,
+  liaLearning = null,
   campaignStore = null,
   getTelemetry = async () => ({}),
   // Projeção de runtime dos setores vindos do Chatwoot; nunca duplicada na config publicada.
@@ -242,7 +243,7 @@ export function createFlow({
       return handleClientMessage({
         store, ai, whatsapp, faq, reminderStore, operationsStore, logger, now,
         allowClientResume, maxInputChars, notify, isOwnerSender,
-        botConfig, identity, messages, owner, assistant, sectors, liaRuntime,
+        botConfig, identity, messages, owner, assistant, sectors, liaRuntime, liaLearning,
         phone, text, origin, nonText, mediaType, rawItem, pushName, messageId, contextText
       });
     },

@@ -1,6 +1,6 @@
 import { config } from '../config.mjs';
 
-const TRANSCRIBE_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
+const TRANSCRIBE_MODELS = ['gemini-3.5-transcribe', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
 
 const GEMINI_VOICE_MAP = {
   'Aoede': 'Aoede',
@@ -130,7 +130,6 @@ export function pcm16ToWavBase64(rawBase64, sampleRate = 24000, numChannels = 1,
   header.write('WAVE', 8);
   header.write('fmt ', 12);
   header.writeUInt32LE(16, 16); // Subchunk1Size (PCM)
-  header.writeUInt32LE ? null : null;
   header.writeUInt16LE(1, 20);  // AudioFormat (1 = PCM)
   header.writeUInt16LE(numChannels, 22);
   header.writeUInt32LE(sampleRate, 24);
@@ -242,7 +241,13 @@ export async function transcribeAudio(base64, mimetype = 'audio/ogg', { timeoutM
 async function synthesizeWithGemini(cleanText, { selectedVoice, model, tone = '', timeoutMs }) {
   if (!config.geminiKey) return null;
   const geminiVoice = GEMINI_VOICE_MAP[selectedVoice] || 'Aoede';
-  const primaryTtsModel = (model && /gemini/i.test(model)) ? model : 'gemini-2.5-flash-preview-tts';
+  const requestedTtsModel = (model && /gemini/i.test(model)) ? model : null;
+  const candidateTtsModels = [...new Set([
+    requestedTtsModel,
+    'gemini-3.8-flash-lite-tts',
+    'gemini-3.8-flash-tts',
+    'gemini-2.5-flash-preview-tts'
+  ].filter(Boolean))];
   const toneCue = tone ? ` Estilo vocal: ${tone}.` : ' Estilo vocal: acolhedor, dinâmico e profissional.';
   const directedPrompt = `Fale em português do Brasil (pt-BR) com voz humana brasileira natural, fluida e timbre fixo consistente.${toneCue} Leia exatamente o seguinte texto: ${cleanText}`;
 
@@ -257,40 +262,43 @@ async function synthesizeWithGemini(cleanText, { selectedVoice, model, tone = ''
     }
   };
 
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(primaryTtsModel)}:generateContent`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-goog-api-key': config.geminiKey
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) {
-      const err = await res.text().catch(() => '');
-      console.warn(`[ai] synthesizeVoice (${primaryTtsModel}) HTTP ${res.status}:`, err.slice(0, 150));
-      return null;
-    }
-    const data = await res.json();
-    const parts = data?.candidates?.[0]?.content?.parts || [];
-    for (const p of parts) {
-      if (p.inlineData?.data) {
-        const rawMime = String(p.inlineData.mimeType || 'audio/L16;rate=24000');
-        const rateMatch = rawMime.match(/rate=(\d+)/i);
-        const sampleRate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
-        const finalBase64 = pcm16ToWavBase64(p.inlineData.data, sampleRate);
-        return {
-          base64: finalBase64,
-          mimeType: 'audio/wav',
-          voiceName: selectedVoice,
-          engine: 'gemini-neural-pt-br'
-        };
+  for (const ttsModel of candidateTtsModels) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ttsModel)}:generateContent`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-goog-api-key': config.geminiKey
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const err = await res.text().catch(() => '');
+        console.warn(`[ai] synthesizeVoice (${ttsModel}) HTTP ${res.status}:`, err.slice(0, 150));
+        if (res.status === 404 || res.status === 400 || res.status === 429 || res.status >= 500) continue;
+        return null;
       }
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      for (const p of parts) {
+        if (p.inlineData?.data) {
+          const rawMime = String(p.inlineData.mimeType || 'audio/L16;rate=24000');
+          const rateMatch = rawMime.match(/rate=(\d+)/i);
+          const sampleRate = rateMatch ? Number(rateMatch[1]) || 24000 : 24000;
+          const finalBase64 = pcm16ToWavBase64(p.inlineData.data, sampleRate);
+          return {
+            base64: finalBase64,
+            mimeType: 'audio/wav',
+            voiceName: selectedVoice,
+            engine: 'gemini-neural-pt-br'
+          };
+        }
+      }
+    } catch (e) {
+      console.warn(`[ai] synthesizeVoice (${ttsModel}) aviso:`, e.message);
     }
-  } catch (err) {
-    console.warn(`[ai] synthesizeVoice (${primaryTtsModel}) erro:`, err.message);
   }
   return null;
 }

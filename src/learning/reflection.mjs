@@ -44,6 +44,7 @@ export function buildDeterministicReflection(experience, feedbackSummary) {
 export function createLearningEngine({
   store,
   ai = null,
+  getBotConfig = () => ({}),
   isSuppressed = null,
   reflectionCooldownMs = DEFAULT_REFLECTION_COOLDOWN_MS,
   reflectionWindowMs = DEFAULT_REFLECTION_WINDOW_MS,
@@ -141,8 +142,9 @@ export function createLearningEngine({
     // Enriquecimento opcional por IA com proteção contra falta de créditos (sem retry loop)
     if (ai?.askAI && currentMs >= aiCreditsExhaustedUntil) {
       try {
+        const activeConfig = typeof getBotConfig === 'function' ? (getBotConfig() || {}) : {};
         const aiRes = await ai.askAI({
-          system: 'Resuma em JSON {"why":"...","next_adjustment":"..."} o aprendizado operacional desta experiência. Não sugira editar código nem remover segurança.',
+          system: 'Resuma em JSON {"why":"...","next_adjustment":"..."} o aprendizado operacional desta experiência. Não sugira editar código, alterar permissões, burlar Pix nem remover segurança.',
           history: [],
           userText: JSON.stringify({
             action: exp.action,
@@ -150,11 +152,38 @@ export function createLearningEngine({
             error: exp.error,
             feedback: fbSummary
           }),
+          botConfig: activeConfig,
           disableToolCalling: true
         });
         if (aiRes?.provider_error === 'AI_PROVIDER_CREDITS_EXHAUSTED') {
           aiCreditsExhaustedUntil = currentMs + 60 * 60 * 1000;
           reflection.ai_fallback_reason = 'AI_PROVIDER_CREDITS_EXHAUSTED';
+        } else if (aiRes && typeof aiRes === 'object') {
+          let parsed = null;
+          if (typeof aiRes.why === 'string' || typeof aiRes.next_adjustment === 'string') {
+            parsed = aiRes;
+          } else if (typeof aiRes.reply === 'string' && aiRes.reply.trim()) {
+            const rawText = aiRes.reply.replace(/```(?:json)?|```/gi, '').trim();
+            try {
+              parsed = JSON.parse(rawText);
+            } catch {
+              const objMatch = rawText.match(/\{[\s\S]*\}/);
+              if (objMatch) {
+                try { parsed = JSON.parse(objMatch[0]); } catch {}
+              }
+            }
+          }
+          if (parsed && typeof parsed === 'object') {
+            const candidateWhy = typeof parsed.why === 'string' ? sanitizeLearningString(parsed.why, 280) : '';
+            const candidateAdj = typeof parsed.next_adjustment === 'string' ? sanitizeLearningString(parsed.next_adjustment, 280) : '';
+            const combined = `${candidateWhy} ${candidateAdj}`;
+            const violatesBoundary = /\b(?:editar?\s+c[oó]digo|alterar?\s+c[oó]digo|desabilitar?\s+seguran[cç]a|remover?\s+seguran[cç]a|burlar?\s+pix|ignorar?\s+permiss[oõ]es|modificar?\s+regras?\s+de\s+seguran[cç]a)\b/i.test(combined);
+            if (!violatesBoundary && (candidateWhy || candidateAdj)) {
+              if (candidateWhy) reflection.why = candidateWhy;
+              if (candidateAdj) reflection.next_adjustment = candidateAdj;
+              reflection.generated_by = 'ai_enriched';
+            }
+          }
         }
       } catch (err) {
         if (/402|credit|billing|quota/i.test(String(err?.message || ''))) {
@@ -237,6 +266,19 @@ export function createLearningEngine({
     };
   };
 
+  const getPromptInsights = async ({ scope = 'business', subject = null, limit = 3, minConfidence = 0.72 } = {}) => {
+    if (!learningStore.available) return [];
+    const items = await knowledge.list({ scope, subject: subject || undefined }).catch(() => []);
+    return items
+      .filter(item => item
+        && ['supported', 'consolidated'].includes(String(item.status || '').toLowerCase())
+        && Number(item.confidence || 0) >= minConfidence
+        && String(item.content || '').trim().length >= 8)
+      .sort((a, b) => Number(b.confidence || 0) - Number(a.confidence || 0))
+      .slice(0, Math.max(1, Math.min(6, Number(limit) || 3)))
+      .map(item => sanitizeLearningString(item.content, 160));
+  };
+
   return {
     store: learningStore,
     experiences,
@@ -254,6 +296,7 @@ export function createLearningEngine({
     requestSelfImprovement,
     registerImprovementProposal,
     listProposals,
+    getPromptInsights,
     readiness,
     get available() { return learningStore.available; },
     get aiCreditsPaused() { return now() < aiCreditsExhaustedUntil; }

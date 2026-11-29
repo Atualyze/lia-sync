@@ -109,6 +109,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
   const liaLearning = createLearningEngine({
     store: liaLearningStore,
     ai: copilotAI,
+    getBotConfig: () => adminConfig.active,
     isSuppressed: phone => campaignStore.isSuppressed(phone),
     logger: console
   });
@@ -233,9 +234,14 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
     isSuppressed: phone => campaignStore.isSuppressed(phone),
     notifyProactive: async ({ subject, message }) => {
       const rawSubject = String(subject || '').trim();
-      const target = /^owner(?::|$)/i.test(rawSubject) ? getHumanPhone() : rawSubject.replace(/\D/g, '');
+      const isOwnerTarget = /^owner(?::|$)/i.test(rawSubject);
+      const target = isOwnerTarget ? getHumanPhone() : rawSubject.replace(/\D/g, '');
       if (!target || !message) throw new Error('proactive_message_target_or_body_missing');
-      const filtered = filterReply(String(message), { allowedPrices: getAllowedPrices(), strictPrices: true });
+      const filtered = filterReply(String(message), {
+        isCopilot: isOwnerTarget,
+        allowedPrices: getAllowedPrices(),
+        strictPrices: !isOwnerTarget
+      });
       if (filtered.blocked || !filtered.text) throw new Error('proactive_message_blocked_by_safety_filter');
       await sendText(target, formatOutgoingMessage(filtered.text));
     },
@@ -437,6 +443,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
     operationsStore,
     copilotTaskStore,
     liaRuntime,
+    liaLearning,
     campaignStore,
     getTelemetry,
     getSectors: () => {

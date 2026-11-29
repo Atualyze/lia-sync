@@ -29,16 +29,21 @@ export function cosineSimilarity(a = [], b = []) {
   return denom > 0 ? dot / denom : 0;
 }
 
-function resolveEmbeddingTarget(botConfig = {}) {
+function resolveEmbeddingTarget(botConfig = {}, { allowImplicitGemini = false } = {}) {
   const ai = botConfig?.ai || {};
   const enabled = ai.embeddingEnabled === true;
-  if (!enabled) return null;
+  if (!enabled && !allowImplicitGemini) return null;
 
   const rawProvider = String(ai.embeddingProvider || 'auto').trim();
-  const provider = rawProvider === 'auto'
-    ? (String(ai.activeProvider || '').trim() || (config.openaiKey ? 'openai' : (config.geminiKey ? 'gemini' : '')))
-    : rawProvider;
-  const model = String(ai.embeddingModel || '').trim() || (provider === 'gemini' ? 'text-embedding-004' : 'text-embedding-3-small');
+  const provider = enabled
+    ? (rawProvider === 'auto'
+      ? (String(ai.activeProvider || '').trim() || (config.openaiKey ? 'openai' : (config.geminiKey ? 'gemini' : '')))
+      : rawProvider)
+    : (config.geminiKey ? 'gemini' : '');
+  const configuredModel = String(ai.embeddingModel || '').trim();
+  const model = (configuredModel && configuredModel !== 'text-embedding-004')
+    ? configuredModel
+    : (provider === 'gemini' ? 'gemini-embedding-2' : 'text-embedding-3-small');
 
   const custom = provider ? getCustomProvider(provider) : null;
   if (custom?.baseUrl && custom?.apiKey) {
@@ -80,10 +85,10 @@ function resolveEmbeddingTarget(botConfig = {}) {
   return null;
 }
 
-export async function generateEmbedding(text, { botConfig = {}, timeoutMs = 8000 } = {}) {
+export async function generateEmbedding(text, { botConfig = {}, timeoutMs = 8000, allowImplicitGemini = false, fetchImpl = globalThis.fetch } = {}) {
   const clean = String(text || '').trim().slice(0, 4000);
-  if (!clean) return null;
-  const target = resolveEmbeddingTarget(botConfig);
+  if (!clean || typeof fetchImpl !== 'function') return null;
+  const target = resolveEmbeddingTarget(botConfig, { allowImplicitGemini });
   if (!target) return null;
 
   const cacheKey = `${target.provider}:${target.model}:${clean}`;
@@ -93,11 +98,14 @@ export async function generateEmbedding(text, { botConfig = {}, timeoutMs = 8000
 
   try {
     if (target.kind === 'gemini') {
-      const res = await fetch(target.url, {
+      const res = await fetchImpl(target.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': target.apiKey },
         signal: AbortSignal.timeout(timeoutMs),
-        body: JSON.stringify({ content: { parts: [{ text: clean }] } })
+        body: JSON.stringify({
+          model: `models/${target.model}`,
+          content: { parts: [{ text: clean }] }
+        })
       });
       if (!res.ok) return null;
       const data = await res.json();
@@ -109,7 +117,7 @@ export async function generateEmbedding(text, { botConfig = {}, timeoutMs = 8000
       return null;
     }
 
-    const res = await fetch(target.url, {
+    const res = await fetchImpl(target.url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',

@@ -107,7 +107,7 @@ export async function handleOwnerSession({
             createdAt: sSelf.pendingPixRequest.requestedAt,
             originCommand: 'Solicitação de cobrança Pix',
             lastQuestion: String(sSelf.pendingPixRequest.lastQuestion || ''),
-            allowedTools: ['gerenciar_cobranca_pagamento', 'gerenciar_cobranca_pagamento']
+            allowedTools: ['gerenciar_cobranca_pagamento']
           };
         }
 

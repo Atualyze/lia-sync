@@ -1,5 +1,5 @@
 import { FAQ, findFaqInItems } from '../knowledge.mjs';
-import { findMatchingKnowledgeBaseSync, findGuidanceKnowledgeSync, getRelevantKnowledgeBaseContentSync, listKnowledgeBasesSync } from '../knowledge-bases.mjs';
+import { findMatchingKnowledgeBasesSync, findGuidanceKnowledgeSync, getRelevantKnowledgeBaseContentSync, listKnowledgeBasesSync } from '../knowledge-bases.mjs';
 
 /**
  * Tool: consultar_base_conhecimento
@@ -19,6 +19,8 @@ export const toolConsultarBaseConhecimento = {
     required: ['termo']
   },
   async execute({ termo }, context = {}) {
+    const rawFaq = (context.botConfig?.knowledge?.faq || FAQ || []).filter(item => item?.enabled !== false);
+
     if (context.actor === 'client') {
       const session = context.session || {};
       const kbIds = [...new Set([
@@ -31,20 +33,27 @@ export const toolConsultarBaseConhecimento = {
         : [];
       if (assignedKbs.length) {
         const perMax = assignedKbs.length > 1 ? Math.max(2000, Math.floor(7500 / assignedKbs.length)) : 6500;
+        let hasDirectKbMatch = false;
         const excerpts = assignedKbs.map(kb => {
-          const relevant = getRelevantKnowledgeBaseContentSync(kb.id, termo, undefined, { maxChars: perMax });
-          return `[${kb.title} v${kb.version}]\n${relevant?.content || kb.content.slice(0, 1800)}`;
+          const relevant = getRelevantKnowledgeBaseContentSync(kb.id, termo, undefined, { maxChars: perMax, maxSections: 8 });
+          const text = relevant?.content || kb.content.slice(0, 1800);
+          if (!text.includes('[Demais seções disponíveis na base vinculada; consulte somente se necessário.]')) {
+            hasDirectKbMatch = true;
+          }
+          return `[${kb.title} v${kb.version}]\n${text}`;
         });
+        const faqAnswer = !hasDirectKbMatch ? findFaqInItems(termo, rawFaq) : null;
         return {
           found: true,
           termo,
           base: assignedKbs.map(k => k.title).join(', '),
           versao: assignedKbs[0].version,
-          resposta: excerpts.join('\n\n---\n\n')
+          resposta: faqAnswer
+            ? `[FAQ Oficial]\n${faqAnswer}\n\n---\n\n${excerpts.join('\n\n---\n\n')}`
+            : excerpts.join('\n\n---\n\n')
         };
       }
 
-      const rawFaq = (context.botConfig?.knowledge?.faq || FAQ || []).filter(item => item?.enabled !== false);
       const answer = findFaqInItems(termo, rawFaq);
       if (answer) {
         return { found: true, termo, resposta: answer };
@@ -64,21 +73,29 @@ export const toolConsultarBaseConhecimento = {
       return { found: false, termo, mensagem: 'Nenhum item espec\u00edfico encontrado na base.' };
     }
 
-    const matchedKb = findMatchingKnowledgeBaseSync(termo, undefined, { includeCopilotOnly: true });
-    if (matchedKb && matchedKb.content) {
+    const matchedKbs = findMatchingKnowledgeBasesSync(termo, undefined, {
+      includeCopilotOnly: true,
+      limit: 2,
+      maxChars: 10000,
+      maxSections: 12
+    });
+    if (matchedKbs.length > 0) {
+      const combined = matchedKbs
+        .map(kb => `[${kb.title} v${kb.version}]\n${kb.content}`)
+        .join('\n\n---\n\n')
+        .slice(0, 12000);
       return {
         found: true,
         termo,
-        base: matchedKb.title,
-        versao: matchedKb.version,
-        resposta: matchedKb.content.slice(0, 12000)
+        base: matchedKbs.map(k => k.title).join(', '),
+        versao: matchedKbs[0].version,
+        resposta: combined
       };
     }
 
     const sessionKbId = context.session?.knowledgeBaseId;
     if (sessionKbId) {
-      const allKbs = listKnowledgeBasesSync();
-      const linked = allKbs.find(k => k.id === sessionKbId);
+      const linked = getRelevantKnowledgeBaseContentSync(sessionKbId, termo, undefined, { maxChars: 10000, maxSections: 12 });
       if (linked && linked.content) {
         return {
           found: true,
@@ -90,7 +107,6 @@ export const toolConsultarBaseConhecimento = {
       }
     }
 
-    const rawFaq = (context.botConfig?.knowledge?.faq || FAQ || []).filter(item => item?.enabled !== false);
     const answer = findFaqInItems(termo, rawFaq);
     if (answer) {
       return {

@@ -217,11 +217,15 @@ export function createAutonomyEngine({
 
     if (!auth.allowed) {
       audit.increment('blocked_actions');
+      audit.updateDecision(contract.id, { outcome: auth.decision || 'blocked' });
       if (auth.decision === 'requires_confirmation' || auth.decision === 'requires_authorization' || auth.decision === 'blocked_uncertain') {
         audit.increment('human_escalations');
         presence.transition('needs_human', { humanRequest: `${proposedAction}: ${auth.reason}` });
       } else {
         presence.transition('blocked', { blocker: auth.reason });
+      }
+      if (autonomyStore?.available) {
+        await autonomyStore.saveDecision(contract).catch(() => {});
       }
       return {
         decision: auth.decision === 'forbidden' ? 'escalate' : 'ask_human',
@@ -237,6 +241,9 @@ export function createAutonomyEngine({
       audit.increment('blocked_actions');
       presence.transition('waiting', { waitingFor: budgetCheck.reason });
       audit.updateDecision(contract.id, { outcome: budgetCheck.reason });
+      if (autonomyStore?.available) {
+        await autonomyStore.saveDecision(contract).catch(() => {});
+      }
       return {
         decision: 'wait',
         executed: false,
@@ -426,9 +433,12 @@ export function createAutonomyEngine({
       return { woke: true, notified: false, prioritizedGoals: [], pendingCommitments: 0, health };
     }
 
+    const overdueOrUncertain = pendingCommitments.filter(c => ['overdue', 'uncertain', 'failed', 'missed'].includes(c.status));
+    const upcomingCount = Math.max(0, pendingCommitments.length - overdueOrUncertain.length);
     const lines = [
       prioritized.length ? `• Objetivos ativos priorizados: ${prioritized.length} (topo: ${prioritized[0].goal.title})` : '',
-      pendingCommitments.length ? `• Compromissos pendentes: ${pendingCommitments.length}` : '',
+      overdueOrUncertain.length ? `• Compromissos vencidos/incertos para revisão: ${overdueOrUncertain.length}` : '',
+      upcomingCount > 0 ? `• Compromissos pendentes agendados: ${upcomingCount}` : '',
       !health.healthy ? `• Alertas operacionais: ${health.alerts.map(a => a.code).join(', ')}` : ''
     ].filter(Boolean).join('\n');
 
@@ -446,6 +456,7 @@ export function createAutonomyEngine({
       notified: comm.sent,
       prioritizedGoals: prioritized.map(p => p.goal),
       pendingCommitments: pendingCommitments.length,
+      overdueCommitments: overdueOrUncertain.length,
       health
     };
   };

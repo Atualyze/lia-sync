@@ -384,12 +384,12 @@ export function createLiaRuntime({
                 const label = evt.payload?.title || 'Compromisso agendado';
                 const subject = evt.payload?.conversation_id || evt.subject;
                 const reason = recipientResult?.reason
-                  ? '\\n• *Motivo:* ' + String(recipientResult.reason).slice(0, 180)
+                  ? '\n• *Motivo:* ' + String(recipientResult.reason).slice(0, 180)
                   : '';
                 await notifyOwner(
-                  '⚠️ *Compromisso vencido — precisa de conferência*\\n\\n• *Tarefa:* ' + label
-                  + (subject ? '\\n• *Conversa/Contato:* ' + subject : '') + reason
-                  + '\\n\\nO compromisso continua rastreado até ser cumprido ou cancelado.'
+                  '⚠️ *Compromisso vencido — precisa de conferência*\n\n• *Tarefa:* ' + label
+                  + (subject ? '\n• *Conversa/Contato:* ' + subject : '') + reason
+                  + '\n\nO compromisso continua rastreado até ser cumprido ou cancelado.'
                 ).catch(() => {});
               }
               if (commitmentId) {
@@ -401,7 +401,8 @@ export function createLiaRuntime({
             }
             // Se for rotina recorrente, agenda automaticamente a próxima ocorrência preservando metadata
             if (meta.recurrence && typeof meta.recurrence === 'object') {
-              const tz = getBotConfig()?.businessHours?.timezone || 'America/Sao_Paulo';
+              const cfg = typeof getBotConfig === 'function' ? (getBotConfig() || {}) : {};
+              const tz = cfg?.business?.hoursConfig?.timezone || cfg?.business?.timezone || cfg?.businessHours?.timezone || 'America/Sao_Paulo';
               const nextDueAt = computeNextRecurrenceIso(meta.recurrence, now(), tz);
               if (nextDueAt) {
                 await commitments.create({

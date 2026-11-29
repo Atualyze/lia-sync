@@ -58,8 +58,13 @@ export const responseSchema = {
               asAudio: { type: 'BOOLEAN', nullable: true },
               query: { type: 'STRING', nullable: true },
               action: { type: 'STRING', nullable: true },
+              acao: { type: 'STRING', nullable: true },
               date: { type: 'STRING', nullable: true },
+              data: { type: 'STRING', nullable: true },
               startTime: { type: 'STRING', nullable: true },
+              endTime: { type: 'STRING', nullable: true },
+              start: { type: 'STRING', nullable: true },
+              end: { type: 'STRING', nullable: true },
               time: { type: 'STRING', nullable: true },
               summary: { type: 'STRING', nullable: true },
               target: { type: 'STRING', nullable: true },
@@ -67,7 +72,55 @@ export const responseSchema = {
               titulo: { type: 'STRING', nullable: true },
               destinatario: { type: 'STRING', nullable: true },
               conteudo: { type: 'STRING', nullable: true },
+              content: { type: 'STRING', nullable: true },
               valor: { type: 'STRING', nullable: true },
+              valorLivre: { type: 'BOOLEAN', nullable: true },
+              quantidade: { type: 'NUMBER', nullable: true },
+              descricao: { type: 'STRING', nullable: true },
+              description: { type: 'STRING', nullable: true },
+              chavePix: { type: 'STRING', nullable: true },
+              enviarWhatsApp: { type: 'BOOLEAN', nullable: true },
+              formato: { type: 'STRING', nullable: true },
+              orderNsu: { type: 'STRING', nullable: true },
+              transactionNsu: { type: 'STRING', nullable: true },
+              slug: { type: 'STRING', nullable: true },
+              cep: { type: 'STRING', nullable: true },
+              cnpj: { type: 'STRING', nullable: true },
+              ano: { type: 'NUMBER', nullable: true },
+              busca: { type: 'STRING', nullable: true },
+              fileId: { type: 'STRING', nullable: true },
+              intervalo: { type: 'STRING', nullable: true },
+              spreadsheetId: { type: 'STRING', nullable: true },
+              range: { type: 'STRING', nullable: true },
+              values: { type: 'STRING', nullable: true },
+              inMinutes: { type: 'NUMBER', nullable: true },
+              dueAt: { type: 'STRING', nullable: true },
+              actionTool: { type: 'STRING', nullable: true },
+              actionArgs: { type: 'STRING', nullable: true },
+              assunto: { type: 'STRING', nullable: true },
+              prioridade: { type: 'STRING', nullable: true },
+              indicador: { type: 'STRING', nullable: true },
+              commitmentId: { type: 'STRING', nullable: true },
+              recurrence: { type: 'STRING', nullable: true },
+              recurrenceLabel: { type: 'STRING', nullable: true },
+              referencia: { type: 'STRING', nullable: true },
+              attendeeEmail: { type: 'STRING', nullable: true },
+              subject: { type: 'STRING', nullable: true },
+              to: { type: 'STRING', nullable: true },
+              body: { type: 'STRING', nullable: true },
+              messageId: { type: 'STRING', nullable: true },
+              draftId: { type: 'STRING', nullable: true },
+              email: { type: 'STRING', nullable: true },
+              tags: { type: 'ARRAY', items: { type: 'STRING' }, nullable: true },
+              notes: { type: 'STRING', nullable: true },
+              stage: { type: 'STRING', nullable: true },
+              category: { type: 'STRING', nullable: true },
+              status: { type: 'STRING', nullable: true },
+              limit: { type: 'NUMBER', nullable: true },
+              id: { type: 'STRING', nullable: true },
+              key: { type: 'STRING', nullable: true },
+              value: { type: 'STRING', nullable: true },
+              section: { type: 'STRING', nullable: true },
               setor: { type: 'STRING', nullable: true },
               motivo: { type: 'STRING', nullable: true },
               phone: { type: 'STRING', nullable: true },
@@ -111,6 +164,68 @@ export const responseSchema = {
   },
   required: ['reply', 'intent', 'red_flags', 'handoff', 'handoff_category', 'commitment_required', 'commitment', 'needs_tool', 'conversation_state']
 };
+
+function toGeminiSchemaProperty(propDef = {}) {
+  const rawType = String(propDef?.type || 'STRING').toUpperCase();
+  if (rawType === 'BOOLEAN') return { type: 'BOOLEAN', nullable: true };
+  if (rawType === 'INTEGER') return { type: 'INTEGER', nullable: true };
+  if (rawType === 'NUMBER') return { type: 'NUMBER', nullable: true };
+  if (rawType === 'ARRAY') {
+    const itemType = String(propDef?.items?.type || 'STRING').toUpperCase();
+    const safeItemType = ['STRING', 'NUMBER', 'INTEGER', 'BOOLEAN'].includes(itemType) ? itemType : 'STRING';
+    return { type: 'ARRAY', items: { type: safeItemType }, nullable: true };
+  }
+  if (rawType === 'OBJECT') {
+    // Gemini responseSchema rejeita OBJECT sem properties; convertemos objetos livres para STRING JSON
+    if (propDef?.properties && typeof propDef.properties === 'object' && Object.keys(propDef.properties).length > 0) {
+      const nested = {};
+      for (const [k, v] of Object.entries(propDef.properties)) {
+        nested[k] = toGeminiSchemaProperty(v);
+      }
+      return { type: 'OBJECT', properties: nested, nullable: true };
+    }
+    return { type: 'STRING', nullable: true };
+  }
+  return { type: 'STRING', nullable: true };
+}
+
+export function buildGeminiResponseSchema(nativeTools = []) {
+  if (!Array.isArray(nativeTools) || nativeTools.length === 0) {
+    return responseSchema;
+  }
+  const mergedArgsProps = {
+    ...responseSchema.properties.tool_calls.items.properties.args.properties
+  };
+  for (const tool of nativeTools) {
+    const props = tool?.parameters?.properties;
+    if (!props || typeof props !== 'object') continue;
+    for (const [key, def] of Object.entries(props)) {
+      if (!key || typeof key !== 'string') continue;
+      if (!Object.prototype.hasOwnProperty.call(mergedArgsProps, key)) {
+        mergedArgsProps[key] = toGeminiSchemaProperty(def);
+      }
+    }
+  }
+  return {
+    ...responseSchema,
+    properties: {
+      ...responseSchema.properties,
+      tool_calls: {
+        ...responseSchema.properties.tool_calls,
+        items: {
+          ...responseSchema.properties.tool_calls.items,
+          properties: {
+            ...responseSchema.properties.tool_calls.items.properties,
+            args: {
+              type: 'OBJECT',
+              properties: mergedArgsProps
+            }
+          }
+        }
+      }
+    }
+  };
+}
 
 const openRouterSchema = {
   type: 'object',
@@ -305,12 +420,25 @@ export function parseAIResponse(raw) {
     category: candidateCommitment.category
   } : null;
   const candidateToolCalls = o.needs_tool === false ? [] : (Array.isArray(o.tool_calls) ? o.tool_calls : []);
+  const JSON_STRUCTURED_ARG_KEYS = new Set(['actionArgs', 'values', 'metadata', 'payload', 'items', 'filters']);
   const cleanToolCalls = candidateToolCalls
     .filter(t => t && typeof t.name === 'string' && t.name.trim())
     .map(t => ({
       name: t.name.trim(),
       args: t.args && typeof t.args === 'object'
-        ? Object.fromEntries(Object.entries(t.args).filter(([, v]) => v !== null && v !== undefined))
+        ? Object.fromEntries(
+            Object.entries(t.args)
+              .filter(([, v]) => v !== null && v !== undefined)
+              .map(([k, v]) => {
+                if (typeof v === 'string' && JSON_STRUCTURED_ARG_KEYS.has(k)) {
+                  const trimmed = v.trim();
+                  if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+                    try { return [k, JSON.parse(trimmed)]; } catch {}
+                  }
+                }
+                return [k, v];
+              })
+          )
         : {}
     }));
   const rawState = o.conversation_state && typeof o.conversation_state === 'object' ? o.conversation_state : null;

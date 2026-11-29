@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { generateEmbedding, cosineSimilarity } from './ai/embeddings.mjs';
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CWD_KB_DIR = path.resolve(process.cwd(), 'data', 'knowledge-bases');
@@ -237,6 +238,62 @@ function normalizeSearchText(text = '') {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+const KB_SYNONYM_GROUPS = [
+  ['preco', 'precos', 'valor', 'valores', 'custo', 'custos', 'mensalidade', 'anuidade', 'investimento'],
+  ['cancelar', 'cancelamento', 'estorno', 'reembolso', 'desistencia', 'arrependimento'],
+  ['agendar', 'agendamento', 'marcar', 'horario', 'horarios', 'agenda', 'consulta'],
+  ['pagar', 'pagamento', 'pagamentos', 'pix', 'boleto', 'cartao', 'cobranca', 'fatura'],
+  ['plano', 'planos', 'assinatura', 'pacote', 'pacotes', 'clube', 'clubinho'],
+  ['privacidade', 'lgpd', 'dados', 'consentimento', 'titular', 'exclusao'],
+  ['reclamacao', 'problema', 'erro', 'defeito', 'suporte', 'atendimento']
+];
+
+const KB_SYNONYM_MAP = (() => {
+  const map = new Map();
+  for (const group of KB_SYNONYM_GROUPS) {
+    for (const term of group) {
+      map.set(term, group.filter(t => t !== term));
+    }
+  }
+  return map;
+})();
+
+function stemKbToken(token = '') {
+  if (token.length <= 4) return token;
+  if (token.endsWith('coes') && token.length > 6) return `${token.slice(0, -4)}cao`;
+  if (token.endsWith('oes') && token.length > 5) return `${token.slice(0, -3)}ao`;
+  if (token.endsWith('ais') && token.length > 5) return `${token.slice(0, -3)}al`;
+  if (token.endsWith('eis') && token.length > 5) return `${token.slice(0, -3)}el`;
+  if (token.endsWith('ns') && token.length > 4) return `${token.slice(0, -2)}m`;
+  if (token.endsWith('es') && token.length > 5 && !/(?:mes|ves|res)$/.test(token)) return token.slice(0, -2);
+  if (token.endsWith('s') && !token.endsWith('ss') && token.length > 4) return token.slice(0, -1);
+  return token;
+}
+
+function tokenVariants(token = '') {
+  const variants = new Set([token]);
+  const stemmed = stemKbToken(token);
+  if (stemmed && stemmed.length >= 3) variants.add(stemmed);
+  return [...variants];
+}
+
+function textMatchesToken(normText = '', token = '') {
+  if (!normText || !token) return false;
+  for (const variant of tokenVariants(token)) {
+    if (normText.includes(variant)) return true;
+  }
+  return false;
+}
+
+function textMatchesTokenOrSynonym(normText = '', token = '') {
+  if (textMatchesToken(normText, token)) return 'direct';
+  const synonyms = KB_SYNONYM_MAP.get(token) || KB_SYNONYM_MAP.get(stemKbToken(token)) || [];
+  for (const syn of synonyms) {
+    if (syn.length >= 4 && normText.includes(syn)) return 'synonym';
+  }
+  return null;
+}
+
 function extractQueryTokens(text = '') {
   const norm = normalizeSearchText(text);
   const parts = norm.split(/[^a-z0-9]+/).filter(t => t.length >= 3 && !SEARCH_STOPWORDS.has(t));
@@ -288,16 +345,26 @@ function scoreKbRelevance(kb, queryTokens) {
   let hasTitleMatch = false;
 
   for (const token of queryTokens) {
-    if (token.length >= 4 && idAndTitleNorm.includes(token)) {
+    if (token.length >= 4 && textMatchesToken(idAndTitleNorm, token)) {
       docScore += 8;
       distinctMatches++;
       hasTitleMatch = true;
-    } else if (sections.some(sec => sec.normHeading && sec.normHeading.includes(token))) {
+    } else if (sections.some(sec => sec.normHeading && textMatchesToken(sec.normHeading, token))) {
       docScore += 5;
       distinctMatches++;
-    } else if (fullBodyNorm.includes(token)) {
+    } else if (textMatchesToken(fullBodyNorm, token)) {
       docScore += 2.5;
       distinctMatches++;
+    } else {
+      const headingSyn = sections.some(sec => sec.normHeading && textMatchesTokenOrSynonym(sec.normHeading, token) === 'synonym');
+      const bodySyn = !headingSyn && textMatchesTokenOrSynonym(fullBodyNorm, token) === 'synonym';
+      if (headingSyn) {
+        docScore += 4;
+        distinctMatches++;
+      } else if (bodySyn) {
+        docScore += 1.8;
+        distinctMatches++;
+      }
     }
   }
 
@@ -308,11 +375,19 @@ function scoreKbRelevance(kb, queryTokens) {
     let secScore = 0;
     const matchedTokens = [];
     for (const token of queryTokens) {
-      if (sec.normHeading && sec.normHeading.includes(token)) {
+      const hMatch = sec.normHeading ? textMatchesTokenOrSynonym(sec.normHeading, token) : null;
+      const bMatch = sec.normBody ? textMatchesTokenOrSynonym(sec.normBody, token) : null;
+      if (hMatch === 'direct') {
         secScore += SPECIFIC_KB_TERMS.has(token) ? 12 : 5;
         matchedTokens.push(token);
-      } else if (sec.normBody && sec.normBody.includes(token)) {
+      } else if (bMatch === 'direct') {
         secScore += SPECIFIC_KB_TERMS.has(token) ? 12 : 2.5;
+        matchedTokens.push(token);
+      } else if (hMatch === 'synonym') {
+        secScore += 3;
+        matchedTokens.push(token);
+      } else if (bMatch === 'synonym') {
+        secScore += 1.5;
         matchedTokens.push(token);
       }
     }
@@ -451,6 +526,81 @@ export function findGuidanceKnowledgeSync(queryText = '', dir = DEFAULT_KB_DIR, 
     onlyFolders: ['sales_intelligence', 'biblioteca_juridica'],
     maxChars
   });
+}
+
+/**
+ * Busca híbrida (léxica com stemming/sinônimos + reordenação semântica por embeddings quando habilitada).
+ * Mantém fallback instantâneo puramente léxico se embeddings estiverem desligados ou indisponíveis.
+ */
+export async function findRelevantKnowledgeHybrid(
+  queryText = '',
+  {
+    dir = DEFAULT_KB_DIR,
+    ids = null,
+    includeCopilotOnly = false,
+    excludeFolders = null,
+    onlyFolders = null,
+    botConfig = {},
+    limit = 3,
+    maxChars = 6500,
+    maxSections = 8,
+    timeoutMs = 3500
+  } = {}
+) {
+  const queryTokens = extractQueryTokens(queryText);
+  const all = listKnowledgeBasesSync(dir);
+  const allowedIds = Array.isArray(ids) && ids.length ? new Set(ids.map(x => String(x || '').trim().toLowerCase())) : null;
+
+  const candidates = [];
+  for (const kb of all) {
+    if (kb.copilotOnly && !includeCopilotOnly) continue;
+    if (allowedIds && !allowedIds.has(String(kb.id || '').toLowerCase())) continue;
+    const folder = String(kb.folder || '');
+    if (Array.isArray(onlyFolders) && !onlyFolders.some(f => folder === f || folder.startsWith(`${f}/`))) continue;
+    if (Array.isArray(excludeFolders) && excludeFolders.some(f => folder === f || folder.startsWith(`${f}/`))) continue;
+    const match = queryTokens.length ? scoreKbRelevance(kb, queryTokens) : null;
+    if (match) {
+      candidates.push(match);
+    } else if (allowedIds) {
+      candidates.push({ kb, score: 0.1, scoredSections: splitMarkdownSections(kb.content).slice(0, 6).map(s => ({ ...s, score: 0.1, matchedTokens: [] })) });
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const topCandidates = candidates.slice(0, Math.max(1, Math.min(8, Number(limit) || 3)));
+  if (!topCandidates.length) return [];
+
+  const canUseSemantic = Boolean(botConfig?.ai?.embeddingEnabled && String(queryText || '').trim().length >= 6);
+  if (canUseSemantic) {
+    const queryVec = await generateEmbedding(queryText, { botConfig, timeoutMs }).catch(() => null);
+    if (queryVec) {
+      for (const item of topCandidates) {
+        for (const sec of item.scoredSections.slice(0, 8)) {
+          const secText = `${sec.heading ? `${sec.heading}\n` : ''}${String(sec.body || '').slice(0, 900)}`.trim();
+          if (!secText) continue;
+          const secVec = await generateEmbedding(secText, { botConfig, timeoutMs }).catch(() => null);
+          if (secVec) {
+            const sim = cosineSimilarity(queryVec, secVec);
+            sec.semanticScore = sim;
+            sec.score = Number(sec.score || 0) + sim * 10;
+          }
+        }
+        item.scoredSections.sort((a, b) => b.score - a.score);
+        if (item.scoredSections[0]?.semanticScore) {
+          item.score += item.scoredSections[0].semanticScore * 6;
+        }
+      }
+      topCandidates.sort((a, b) => b.score - a.score);
+    }
+  }
+
+  return topCandidates.map(match => ({
+    ...match.kb,
+    score: match.score,
+    content: maxChars > 0
+      ? buildRelevantSnippet(match.kb, match.scoredSections, maxChars, maxSections)
+      : match.kb.content
+  }));
 }
 
 export async function saveKnowledgeBase({ id, title, content }, dir = DEFAULT_KB_DIR) {

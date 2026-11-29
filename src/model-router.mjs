@@ -15,7 +15,8 @@ export const MODEL_CAPABILITIES = Object.freeze({
     supportsTools: true,
     supportsWebSearch: true,
     supportsVision: true,
-    defaultThinkingBudget: null
+    defaultThinkingBudget: null,
+    defaultThinkingLevel: 'LOW'
   },
   'gemini-3.1-flash-lite': {
     resolvedModel: 'gemini-3.1-flash-lite',
@@ -176,6 +177,7 @@ export function decidirModeloPorContexto({
       tier: 'custom',
       capabilities,
       thinkingBudget: capMeta?.defaultThinkingBudget ?? 0,
+      thinkingLevel: capMeta?.defaultThinkingLevel || (capabilities.includes('deep_reasoning') ? 'HIGH' : 'LOW'),
       reason: 'Modelo fixo configurado manualmente'
     };
   }
@@ -190,6 +192,7 @@ export function decidirModeloPorContexto({
         tier: 'pro',
         capabilities,
         thinkingBudget: 2048,
+        thinkingLevel: 'HIGH',
         reason: 'Copiloto: Análise profunda e raciocínio estratégico'
       };
     }
@@ -199,6 +202,7 @@ export function decidirModeloPorContexto({
       tier: 'flash',
       capabilities,
       thinkingBudget: 1024,
+      thinkingLevel: 'MEDIUM',
       reason: 'Copiloto: Interação operacional com raciocínio prévio e ferramentas'
     };
   }
@@ -212,23 +216,26 @@ export function decidirModeloPorContexto({
 
   if (!needsFullFlashCapabilities && capabilities.includes('fast_chat')) {
     return {
-        model: publishedModel,
-        resolvedModel: publishedMeta?.resolvedModel || publishedModel,
+      model: publishedModel,
+      resolvedModel: publishedMeta?.resolvedModel || publishedModel,
       tier: 'lite',
       capabilities,
       thinkingBudget: 0,
+      thinkingLevel: 'LOW',
       reason: 'Linha de Frente: Saudação ou dúvida breve com latência mínima'
     };
   }
 
   // 3. CASO SUPER AGENTE COM FERRAMENTAS / BUSCA WEB / CONSULTAS AO CRM / ATENDIMENTO COMPLETO
   if (isSuperAgent || needsFullFlashCapabilities) {
+    const isDeep = capabilities.includes('deep_reasoning');
     return {
-        model: publishedModel,
-        resolvedModel: publishedMeta?.resolvedModel || publishedModel,
+      model: publishedModel,
+      resolvedModel: publishedMeta?.resolvedModel || publishedModel,
       tier: 'flash',
       capabilities,
-      thinkingBudget: capabilities.includes('deep_reasoning') ? 1536 : 1024,
+      thinkingBudget: isDeep ? 1536 : 1024,
+      thinkingLevel: isDeep ? 'HIGH' : 'MEDIUM',
       reason: 'Super Agente: Raciocínio prévio antes de agir, ferramentas e CRM'
     };
   }
@@ -240,6 +247,7 @@ export function decidirModeloPorContexto({
     tier: 'flash',
     capabilities,
     thinkingBudget: 512,
+    thinkingLevel: 'LOW',
     reason: 'Atendimento Conversacional Padrão com Thinking'
   };
 }

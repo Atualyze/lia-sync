@@ -37,19 +37,21 @@ export function cosineSimilarity(a, b) {
 
 export async function generateMemoryEmbedding(text = '', {
   apiKey = config.geminiKey,
+  model = 'gemini-embedding-2',
   fetchImpl = globalThis.fetch,
   timeoutMs = 4000
 } = {}) {
   const clean = String(text || '').trim();
   if (!clean || !apiKey || typeof fetchImpl !== 'function') return null;
+  const resolvedModel = String(model || 'gemini-embedding-2').trim() || 'gemini-embedding-2';
   try {
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(resolvedModel)}:embedContent`;
     const res = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
       signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
-        model: 'models/text-embedding-004',
+        model: `models/${resolvedModel}`,
         content: { parts: [{ text: clean.slice(0, 1000) }] }
       })
     });
@@ -83,6 +85,18 @@ export function buildMemoryScopeKey({ tenantId = 'default', phone = '', isOwner 
   return digits ? `${cleanTenant}:${digits}` : `${cleanTenant}:anon`;
 }
 
+function stemPtBr(word = '') {
+  if (word.length <= 4) return word;
+  if (word.endsWith('coes') && word.length > 6) return `${word.slice(0, -4)}cao`;
+  if (word.endsWith('oes') && word.length > 5) return `${word.slice(0, -3)}ao`;
+  if (word.endsWith('ais') && word.length > 5) return `${word.slice(0, -3)}al`;
+  if (word.endsWith('eis') && word.length > 5) return `${word.slice(0, -3)}el`;
+  if (word.endsWith('ns') && word.length > 4) return `${word.slice(0, -2)}m`;
+  if (word.endsWith('es') && word.length > 5 && !/(?:mes|ves|res)$/.test(word)) return word.slice(0, -2);
+  if (word.endsWith('s') && !word.endsWith('ss') && word.length > 4) return word.slice(0, -1);
+  return word;
+}
+
 function tokenize(text = '') {
   return String(text || '')
     .toLowerCase()
@@ -90,7 +104,8 @@ function tokenize(text = '') {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 3 && !MEMORY_STOP_WORDS.has(w));
+    .filter((w) => w.length >= 3 && !MEMORY_STOP_WORDS.has(w))
+    .map(stemPtBr);
 }
 
 function tokenSimilarity(a = '', b = '') {
@@ -128,13 +143,42 @@ export class MemoryStore {
     }
   }
 
+  _enforceFairQuotas({ maxPerScope = 150, maxTotal = 5000 } = {}) {
+    const byScope = new Map();
+    for (const item of this.items.values()) {
+      const scope = item.scopeKey || 'default:anon';
+      if (!byScope.has(scope)) byScope.set(scope, []);
+      byScope.get(scope).push(item);
+    }
+    const kept = [];
+    for (const list of byScope.values()) {
+      if (list.length <= maxPerScope) {
+        kept.push(...list);
+      } else {
+        // Mantém preferências e itens mais recentes/importantes dentro de cada escopo
+        list.sort((a, b) => {
+          const prefDelta = (b.type === 'preference' ? 1 : 0) - (a.type === 'preference' ? 1 : 0);
+          if (prefDelta !== 0) return prefDelta;
+          return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+        });
+        kept.push(...list.slice(0, maxPerScope));
+      }
+    }
+    let finalList = kept;
+    if (finalList.length > maxTotal) {
+      finalList.sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+      finalList = finalList.slice(0, maxTotal);
+    }
+    if (finalList.length !== this.items.size) {
+      this.items = new Map(finalList.map((item) => [item.id, item]));
+    }
+    return finalList;
+  }
+
   _persist() {
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      const all = [...this.items.values()].slice(-1000);
-      if (this.items.size > 1000) {
-        this.items = new Map(all.map((item) => [item.id, item]));
-      }
+      const all = this._enforceFairQuotas();
       const tmpPath = `${this.filePath}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(all, null, 2), 'utf8');
       fs.renameSync(tmpPath, this.filePath);
@@ -271,6 +315,27 @@ export class MemoryStore {
       this.items.set(res.memory.id, res.memory);
       this._persist();
     }
+    return res;
+  }
+
+  rememberAndEnrichAsync(params = {}, embedOpts = {}) {
+    const res = this.remember(params);
+    if (!res.saved || !res.memory) return res;
+    delete res.memory.embedding;
+    this.items.set(res.memory.id, res.memory);
+    this._persist();
+    const recordId = res.memory.id;
+    const expectedContent = res.memory.content;
+    void generateMemoryEmbedding(expectedContent, embedOpts)
+      .then((embedding) => {
+        if (!embedding) return;
+        const current = this.items.get(recordId);
+        if (!current || current.content !== expectedContent) return;
+        current.embedding = embedding;
+        this.items.set(recordId, current);
+        this._persist();
+      })
+      .catch(() => {});
     return res;
   }
 

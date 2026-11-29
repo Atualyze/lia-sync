@@ -7,7 +7,7 @@ import { config } from '../config.mjs';
 import { resolveIdentity } from '../core/identity.mjs';
 
 const execFileAsync = promisify(execFile);
-const DOCUMENT_MODELS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-3.8-flash'];
+const DOCUMENT_MODELS = ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-2.5-flash'];
 
 export async function extractPdfTextWithPoppler(base64, { timeoutMs = 5000, maxChars = 16000 } = {}) {
   const cleanB64 = String(base64 || '').replace(/^data:[^;]+;base64,/, '').trim();
@@ -100,7 +100,7 @@ ${caption ? `Contexto/Pedido enviado junto ao arquivo: "${caption}"` : ''}`;
           }],
           generationConfig: {
             responseMimeType: 'application/json',
-            temperature: 0.1
+            ...(/^gemini-4-/i.test(model) ? { thinkingConfig: { thinkingLevel: 'LOW' } } : { temperature: 0.1 })
           }
         })
       });

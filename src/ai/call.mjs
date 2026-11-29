@@ -5,7 +5,7 @@ import { failures, opened, lastErrors, PROVIDERS, parseRetryAfterMs } from './st
 import { resolveAIConfig, providers, available, providerDefaultModel, fallbackModelsForProvider, getCircuitBreakers } from './config.mjs';
 import { getCustomProvider } from './custom-providers.mjs';
 import { describeAIError } from './errors.mjs';
-import { responseSchema, buildOpenRouterBody, normalizeHistory, safeErrorDetail, parseAIResponse } from './parsing.mjs';
+import { responseSchema, buildGeminiResponseSchema, buildOpenRouterBody, normalizeHistory, safeErrorDetail, parseAIResponse } from './parsing.mjs';
 import { shouldEnableGoogleSearch } from './search.mjs';
 import { getEnabledTools, getToolExecutionPolicy } from '../tools/index.mjs';
 import { resolveAdaptiveTemperature } from '../core/personality.mjs';
@@ -247,18 +247,27 @@ export async function call(provider, {
         const modelSignal = AbortSignal.timeout(perModelTimeout);
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
         const isGemini4 = /^gemini-4-/i.test(model);
+        const dynamicGeminiSchema = nativeTools.length > 0 ? buildGeminiResponseSchema(nativeTools) : responseSchema;
         const genConfig = {
           ...(isGemini4 ? {} : { temperature: adaptiveTemperature }),
           maxOutputTokens: runtime.maxOutputTokens,
           responseMimeType: 'application/json',
-          responseSchema
+          responseSchema: dynamicGeminiSchema
         };
-        const effectiveThinkingBudget = Number.isInteger(routingDecision?.thinkingBudget)
-          ? routingDecision.thinkingBudget
-          : config.geminiThinkingBudget;
-        const supportsThinking = !isGemini4 && (model.includes('2.5') || model.includes('flash-latest') || model.includes('pro-latest') || model.includes('gemini-3')) && !model.includes('2.0');
-        if (supportsThinking && effectiveThinkingBudget !== undefined) {
-          genConfig.thinkingConfig = { thinkingBudget: effectiveThinkingBudget };
+        if (isGemini4) {
+          const allowedLevels = new Set(['LOW', 'MEDIUM', 'HIGH', 'XHIGH']);
+          const requestedLevel = String(routingDecision?.thinkingLevel || '').toUpperCase();
+          genConfig.thinkingConfig = {
+            thinkingLevel: allowedLevels.has(requestedLevel) ? requestedLevel : 'LOW'
+          };
+        } else {
+          const effectiveThinkingBudget = Number.isInteger(routingDecision?.thinkingBudget)
+            ? routingDecision.thinkingBudget
+            : config.geminiThinkingBudget;
+          const supportsThinking = (model.includes('2.5') || model.includes('flash-latest') || model.includes('pro-latest') || model.includes('gemini-3')) && !model.includes('2.0');
+          if (supportsThinking && effectiveThinkingBudget !== undefined) {
+            genConfig.thinkingConfig = { thinkingBudget: effectiveThinkingBudget };
+          }
         }
         const body = {
           systemInstruction: { parts: [{ text: effectiveSystem }] },

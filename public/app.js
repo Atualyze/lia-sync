@@ -2052,12 +2052,12 @@ async function renderAgent({ force = false } = {}) {
           : isFallback
           ? '<span class="inline-role-tag is-fallback">Fallback</span>'
           : '<span class="inline-role-tag is-demand">Sob demanda</span>';
-        const caps = (meta.capabilities || []).map(c => `<span class="cap-chip">${esc(c)}</span>`).join('');
+        const caps = (meta.capabilities || []).map(c => esc(c)).join(' · ') || '—';
         return `<tr>
           <td><strong>${esc(modelId)}</strong></td>
           <td>${esc((meta.provider || 'gemini').toUpperCase())}</td>
-          <td>${caps}</td>
-          <td><code>${Number(meta.thinkingBudget || 0)} tokens</code></td>
+          <td class="ai-hub-caps-cell">${caps}</td>
+          <td><code class="tabular-nums">${Number(meta.thinkingBudget || 0)} tokens</code></td>
           <td>${roleTag}</td>
         </tr>`;
       }).join('');
@@ -2429,23 +2429,32 @@ function updateSectionDiffBadges() {
     const differs = keys.some(key => JSON.stringify(adminGet(active, key)) !== JSON.stringify(adminGet(draft, key)));
     acc.classList.toggle('has-draft-diff', differs);
     if (differs) modifiedSections++;
-    const badge = acc.querySelector('[data-section-badge]');
+    const badge = acc.querySelector('[data-section-badge]') || (acc.id === 'acc-ai' ? $('#ai-hub-section-badge') : null);
     if (badge) {
       badge.textContent = differs ? 'Modificado no rascunho' : 'Sincronizado';
       badge.className = `admin-status ${differs ? 'dirty' : ''}`;
+    }
+    if (acc.id === 'acc-ai') {
+      const kpiSync = $('#ai-hub-kpi-sync');
+      if (kpiSync) {
+        kpiSync.textContent = differs ? 'Alterado no rascunho' : 'Sincronizado';
+        kpiSync.classList.toggle('is-warn', differs);
+      }
     }
   });
 
   const modifiedFields = countLeafDiffs(active, draft);
   const hasAnyDiff = modifiedFields > 0;
-  for (const selector of ['#admin-publish', '#global-publish-btn']) {
+  for (const selector of ['#admin-publish', '#global-publish-btn', '#ai-hub-publish']) {
     const button = $(selector);
     if (button) {
       button.disabled = !hasAnyDiff;
       button.title = hasAnyDiff ? `Publicar ${modifiedFields} alteração(ões) do rascunho` : 'Não há alterações para publicar';
-      button.textContent = hasAnyDiff ? `Publicar (${modifiedFields})` : 'Publicar';
+      const baseLabel = selector === '#ai-hub-publish' ? 'Publicar Motor IA' : 'Publicar';
+      button.textContent = hasAnyDiff ? `${baseLabel} (${modifiedFields})` : baseLabel;
     }
   }
+  window.syncAiHubUI?.();
   $('#admin-draft-badge')?.classList.toggle('hidden', !hasAnyDiff);
   const globalBanner = $('#global-draft-banner');
   if (globalBanner && state.role === 'admin') {
@@ -2568,6 +2577,7 @@ function renderActiveModelLabel() {
   const model = draft?.activeModel || active?.activeModel || runtime?.activeModel || 'gemini-3.8-flash';
   const provider = draft?.activeProvider || active?.activeProvider || runtime?.activeProvider || 'gemini';
   label.textContent = `${provider.toUpperCase()} · ${model}`;
+  window.syncAiHubUI?.();
 }
 
 function renderHoursWeekdays(draft) {
@@ -2713,6 +2723,7 @@ async function refreshConfiguredProviders({ reloadCatalogs = false } = {}) {
   } else {
     renderFallbackRows();
   }
+  window.syncAiHubUI?.();
 }
 
 function fallbackEntry(value = '') {
@@ -2799,6 +2810,7 @@ function syncFallbackModelInputs() {
   }).filter(Boolean).slice(0, 3);
   hidden.value = selected.join('\n');
   if (state.adminConfig?.draft?.ai) state.adminConfig.draft.ai.fallbackModels = selected;
+  window.syncAiHubUI?.();
   queueAdminSave();
 }
 
@@ -3994,10 +4006,13 @@ function openAdminSection(accId) {
   const target = document.getElementById(accId);
   const ownerView = target?.closest('.view')?.id?.replace(/-view$/, '') || 'admin';
   showView(ownerView);
+  if (accId === 'acc-ai') {
+    window.switchAiHubTab?.('engine');
+  }
   setTimeout(() => {
     const el = document.getElementById(accId);
     if (el) {
-      el.open = true;
+      if ('open' in el) el.open = true;
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, 80);
@@ -4334,7 +4349,13 @@ function startDashboard() {
   });
 
   // Agent controls
-  $('#agent-refresh-btn')?.addEventListener('click', () => withIconSpin($('#agent-refresh-btn'), () => renderAgent({ force: true })));
+  $('#agent-refresh-btn')?.addEventListener('click', () => withIconSpin($('#agent-refresh-btn'), async () => {
+    await Promise.allSettled([
+      renderAgent({ force: true }),
+      refreshConfiguredProviders({ reloadCatalogs: true }),
+      window.loadAiHubExtras?.()
+    ]);
+  }));
 
   // Tools controls
   $('#tools-refresh')?.addEventListener('click', () => withIconSpin($('#tools-refresh'), renderTools));
@@ -4543,12 +4564,14 @@ function startDashboard() {
       primary.value = '';
       primary.classList.remove('hidden');
     }
+    window.syncAiHubUI?.();
     loadProviderModels({ refresh: true });
   });
   $('#admin-ai-models-refresh')?.addEventListener('click', () => loadProviderModels({ refresh: true }));
   $('#admin-ai-model')?.addEventListener('change', () => {
     renderModelOptions(state.modelCatalog, $('#admin-ai-model'));
     syncFallbackModelInputs();
+    window.syncAiHubUI?.();
   });
   $('#admin-ai-change-model')?.addEventListener('click', () => {
     const select = $('#admin-ai-model');
@@ -5662,18 +5685,207 @@ async function loadApiIntegrationsPanel() {
   }
 
 
+  const runtimeUiState = {
+    activeTab: null,
+    overview: null,
+    uncertainCount: 0,
+    paraCounts: { total: 0 },
+    editingMemoryId: null,
+    confirmDeleteMemoryId: null,
+    searchQuery: '',
+    searchTimer: null
+  };
+
+  const RT_LABELS = {
+    level: {
+      passive: 'Passivo',
+      assisted: 'Assistido',
+      supervised_autonomous: 'Autônomo Supervisionado'
+    },
+    levelDesc: {
+      passive: 'No modo Passivo, a Lia apenas observa, aprende e registra recomendações sem executar ações autônomas.',
+      assisted: 'No modo Assistido, a Lia executa ações pré-autorizadas dentro dos tetos configurados e escala exceções para humanos.',
+      supervised_autonomous: 'No modo Autônomo Supervisionado, a Lia age de forma proativa nas ações liberadas respeitando limites rígidos e auditoria completa.'
+    },
+    runtimeStatus: {
+      ready: 'Operacional',
+      ok: 'Operacional',
+      active: 'Operacional',
+      degraded: 'Degradado',
+      unavailable: 'Indisponível'
+    },
+    runtimeState: {
+      idle: 'Em espera',
+      running: 'Ativo',
+      awake: 'Ativo',
+      sleeping: 'Em espera',
+      paused: 'Pausado'
+    },
+    presence: {
+      available: 'Disponível',
+      busy: 'Ocupada',
+      away: 'Ausente',
+      sleeping: 'Em repouso'
+    },
+    goalStatus: {
+      active: 'Ativo',
+      paused: 'Pausado',
+      draft: 'Rascunho',
+      completed: 'Concluído',
+      cancelled: 'Cancelado'
+    },
+    priority: {
+      critical: 'Crítica',
+      high: 'Alta',
+      medium: 'Média',
+      low: 'Baixa'
+    },
+    commitStatus: {
+      pending: 'Pendente',
+      in_progress: 'Em andamento',
+      fulfilled: 'Concluído',
+      cancelled: 'Cancelado',
+      missed: 'Expirado'
+    },
+    proposalStatus: {
+      pending_human_review: 'Aguardando revisão',
+      approved: 'Aprovada',
+      rejected: 'Rejeitada',
+      implemented: 'Implementada'
+    },
+    decisionStatus: {
+      allow: 'Permitida',
+      allowed: 'Permitida',
+      approved: 'Permitida',
+      block: 'Bloqueada',
+      blocked: 'Bloqueada',
+      deny: 'Bloqueada',
+      escalate: 'Escalada',
+      require_human: 'Aprovação humana'
+    }
+  };
+
+  function rtLabel(map, value, fallback = '—') {
+    const key = String(value || '').trim().toLowerCase();
+    return RT_LABELS[map]?.[key] || (value ? String(value) : fallback);
+  }
+
+  function switchRuntimeTab(tabName) {
+    const isAdmin = (ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.admin;
+    let target = tabName || runtimeUiState.activeTab || (isAdmin ? 'policy' : 'routines');
+    if (!isAdmin && (target === 'policy' || target === 'memory')) {
+      target = 'routines';
+    }
+    runtimeUiState.activeTab = target;
+    document.querySelectorAll('#runtime-view [data-rt-tab]').forEach(btn => {
+      const active = btn.dataset.rtTab === target;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('#runtime-view [data-rt-pane]').forEach(pane => {
+      pane.classList.toggle('hidden', pane.dataset.rtPane !== target);
+    });
+  }
+  window.switchRuntimeTab = switchRuntimeTab;
+
+  function syncRuntimePolicyContext() {
+    const level = $('#rt-policy-level')?.value || 'assisted';
+    const isPassive = level === 'passive';
+    const expEnabled = Boolean($('#rt-toggle-experiments')?.checked);
+
+    const explainer = $('#rt-level-explainer');
+    if (explainer) explainer.textContent = RT_LABELS.levelDesc[level] || RT_LABELS.levelDesc.assisted;
+
+    const actionsSec = $('#rt-actions-section');
+    const actionsHint = $('#rt-actions-hint');
+    if (actionsSec) actionsSec.classList.toggle('is-dimmed', isPassive);
+    if (actionsHint) {
+      actionsHint.textContent = isPassive
+        ? 'No modo Passivo, nenhuma ação Categoria B é executada automaticamente.'
+        : 'Selecione quais ações operacionais podem rodar sem aprovação manual prévia.';
+    }
+
+    const limitsSec = $('#rt-limits-section');
+    if (limitsSec) limitsSec.classList.toggle('is-dimmed', isPassive);
+
+    const expField = $('#rt-experiments-limit-field');
+    const expInput = $('#rt-limit-experiments');
+    if (expField) expField.classList.toggle('is-dimmed', !expEnabled);
+    if (expInput) expInput.disabled = !expEnabled;
+  }
+
+  function renderRuntimeSummaryCards() {
+    const cardsEl = $('#runtime-status-cards');
+    const data = runtimeUiState.overview;
+    if (!cardsEl || !data) return;
+
+    const rd = data.readiness || {};
+    const m = data.metrics || {};
+    const rtStatusRaw = String(rd.runtime?.status || 'unavailable').toLowerCase();
+    const rtStateRaw = String(rd.runtime?.state || 'idle').toLowerCase();
+    const rtMode = rd.runtime?.mode ? (rd.runtime.mode === 'supabase' ? 'Supabase' : 'Local') : '—';
+    const rtOk = rtStatusRaw === 'ready' || rtStatusRaw === 'ok' || rtStatusRaw === 'active';
+
+    const levelRaw = String(data.policy?.autonomy_level || 'assisted').toLowerCase();
+    const presenceRaw = String(data.presence?.state || 'available').toLowerCase();
+
+    const decisionsCount = Number(m.autonomous_decisions || 0);
+    const actionsCount = Number(m.autonomous_actions || 0);
+    const blockedCount = Number(m.blocked_actions || 0);
+    const escalatedCount = Number(m.human_escalations || 0);
+
+    const pendingProposals = (data.proposals || []).filter(p => p.status === 'pending_human_review').length;
+    const pendingReviewTotal = pendingProposals + Number(runtimeUiState.uncertainCount || 0);
+    const paraTotal = Number(runtimeUiState.paraCounts?.total || 0);
+    const learnedCount = (data.knowledge || []).length;
+
+    const auditCountEl = $('#rt-audit-tab-count');
+    if (auditCountEl) {
+      auditCountEl.textContent = String(pendingReviewTotal);
+      auditCountEl.classList.toggle('hidden', pendingReviewTotal === 0);
+    }
+
+    const reviewCardAttrs = pendingReviewTotal > 0 ? ' data-rt-jump="audit" role="button" tabindex="0"' : '';
+    cardsEl.innerHTML = [
+      `<article class="rt-kpi">
+        <span class="rt-kpi-label">Estado do Runtime</span>
+        <strong class="rt-kpi-value ${rtOk ? 'is-ok' : 'is-warn'}">${runtimeEscape(rtLabel('runtimeStatus', rtStatusRaw))} · ${runtimeEscape(rtLabel('runtimeState', rtStateRaw))}</strong>
+        <span class="rt-kpi-meta">Persistência: ${runtimeEscape(rtMode)}</span>
+      </article>`,
+      `<article class="rt-kpi">
+        <span class="rt-kpi-label">Nível de Autonomia</span>
+        <strong class="rt-kpi-value">${runtimeEscape(rtLabel('level', levelRaw))}</strong>
+        <span class="rt-kpi-meta">Presença: ${runtimeEscape(rtLabel('presence', presenceRaw))}</span>
+      </article>`,
+      `<article class="rt-kpi">
+        <span class="rt-kpi-label">Decisões &amp; Ações</span>
+        <strong class="rt-kpi-value">${decisionsCount} decisões · ${actionsCount} ações</strong>
+        <span class="rt-kpi-meta">Bloqueadas: ${blockedCount} · Escalações: ${escalatedCount}</span>
+      </article>`,
+      `<article class="rt-kpi ${pendingReviewTotal > 0 ? 'is-actionable' : ''}"${reviewCardAttrs}>
+        <span class="rt-kpi-label">Memória &amp; Revisões</span>
+        <strong class="rt-kpi-value ${pendingReviewTotal > 0 ? 'is-warn' : ''}">${pendingReviewTotal > 0 ? `${pendingReviewTotal} pendência(s)` : `${paraTotal} memórias`}</strong>
+        <span class="rt-kpi-meta">${pendingReviewTotal > 0 ? `${pendingProposals} proposta(s) · ${runtimeUiState.uncertainCount} tarefa(s) incerta(s)` : `${learnedCount} aprendizado(s) · Fila em dia`}</span>
+      </article>`
+    ].join('');
+  }
+
   async function renderUncertainTasks() {
     const listEl = $('#runtime-uncertain-tasks-list');
     if (!listEl) return;
     if ((ROLE_LEVEL[state.role] ?? 0) < ROLE_LEVEL.admin) {
-      listEl.innerHTML = '<p class="muted">Área restrita a administradores.</p>';
+      runtimeUiState.uncertainCount = 0;
+      listEl.innerHTML = '<p class="rt-empty">Área restrita a administradores.</p>';
+      renderRuntimeSummaryCards();
       return;
     }
     try {
       const data = await api('/api/dashboard/runtime/uncertain-tasks');
       const items = data.items || [];
+      runtimeUiState.uncertainCount = items.filter(t => !(t.reconciledAt && t.reconciliationOutcome !== 'still_uncertain')).length;
+      renderRuntimeSummaryCards();
       if (!items.length) {
-        listEl.innerHTML = '<p class="muted">Nenhuma tarefa ou entrega aguarda reconciliação.</p>';
+        listEl.innerHTML = '<p class="rt-empty">Nenhuma tarefa ou entrega aguarda reconciliação no momento.</p>';
         return;
       }
       listEl.innerHTML = items.map(task => {
@@ -5693,44 +5905,38 @@ async function loadApiIntegrationsPanel() {
         const resolved = Boolean(task.reconciledAt && task.reconciliationOutcome !== 'still_uncertain');
         const optionsHtml = options.map(item => '<option value="' + runtimeEscape(item[0]) + '">' + runtimeEscape(item[1]) + '</option>').join('');
         const prior = task.reconciledAt
-          ? '<div class="muted" style="font-size:12px;margin-top:8px">Conferência anterior: ' + runtimeEscape(task.reconciliationOutcome || '-') + ' · ' + runtimeEscape(task.reconciledBy || 'admin') + ' · ' + runtimeEscape(new Date(task.reconciledAt).toLocaleString('pt-BR')) + '<br>' + runtimeEscape(task.reconciliationNote || '') + '</div>'
+          ? '<div class="rt-item-meta">Conferência anterior: ' + runtimeEscape(task.reconciliationOutcome || '-') + ' · ' + runtimeEscape(task.reconciledBy || 'admin') + ' · ' + runtimeEscape(new Date(task.reconciledAt).toLocaleString('pt-BR')) + (task.reconciliationNote ? '<br>' + runtimeEscape(task.reconciliationNote) : '') + '</div>'
           : '';
         const controls = resolved
-          ? '<p class="muted" style="margin-top:8px">Esta tarefa já foi reconciliada. Nenhuma repetição automática será executada.</p>'
-          : '<div style="display:grid;gap:8px;margin-top:10px" data-role="admin">'
-            + '<label class="field"><span>Resultado verificado</span><select id="rt-uncertain-decision-' + id + '" data-uncertain-decision>' + optionsHtml + '</select></label>'
-            + '<label class="field"><span>Evidência da conferência (obrigatória, 10–500 caracteres)</span><textarea id="rt-uncertain-evidence-' + id + '" rows="2" minlength="10" maxlength="500" placeholder="Ex.: Conferi o Drive e confirmei que o arquivo existe; registro verificado..." required></textarea></label>'
-            + '<button type="button" class="btn-primary btn-sm" data-task-reconcile="' + id + '">Registrar conferência — sem replay</button>'
+          ? '<p class="rt-empty">Esta tarefa já foi reconciliada. Nenhuma repetição automática será executada.</p>'
+          : '<div class="rt-reconcile-form" data-role="admin">'
+            + '<label class="rt-field"><span>Resultado verificado</span><select id="rt-uncertain-decision-' + id + '" data-uncertain-decision>' + optionsHtml + '</select></label>'
+            + '<label class="rt-field"><span>Evidência da conferência (obrigatória, 10–500 caracteres)</span><textarea id="rt-uncertain-evidence-' + id + '" rows="2" minlength="10" maxlength="500" placeholder="Ex.: Conferi o Drive e confirmei que o arquivo existe; registro verificado..." required></textarea></label>'
+            + '<div class="rt-form-actions"><button type="button" class="btn-primary btn-sm" data-task-reconcile="' + id + '">Registrar conferência — sem replay</button></div>'
             + '</div>';
-        return '<article class="panel" style="padding:12px;margin-bottom:8px">'
-          + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><strong>Job ' + id.slice(0, 8).toUpperCase() + '</strong><span class="badge-mini">' + runtimeEscape(task.status) + ' · notificação: ' + runtimeEscape(task.notificationStatus) + '</span></div>'
-          + '<div class="muted" style="font-size:12px;margin:6px 0">Destino: ' + runtimeEscape(task.target || 'não informado') + ' · Tentativas: ' + Number(task.attemptCount || 0) + ' · Atualizado: ' + (task.updatedAt ? runtimeEscape(new Date(task.updatedAt).toLocaleString('pt-BR')) : '-') + '</div>'
-          + '<div style="font-size:13px;margin:6px 0"><strong>Solicitação:</strong> ' + runtimeEscape(task.requestSummary || '-') + '</div>'
-          + '<div style="font-size:13px;margin:6px 0"><strong>Ferramentas:</strong> ' + runtimeEscape((task.steps || []).join(', ') || '-') + '</div>'
-          + '<div style="font-size:13px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere"><strong>Último resultado:</strong> ' + runtimeEscape(task.resultText || task.errorCode || 'Sem detalhe registrado') + '</div>'
-          + (task.errorCode ? '<div class="muted" style="font-size:11px">Código: ' + runtimeEscape(task.errorCode) + '</div>' : '')
+        return '<article class="rt-item-card">'
+          + '<div class="rt-item-head"><strong>Job ' + id.slice(0, 8).toUpperCase() + '</strong><span class="rt-item-status is-warn">' + runtimeEscape(task.status) + ' · notificação: ' + runtimeEscape(task.notificationStatus) + '</span></div>'
+          + '<div class="rt-item-meta">Destino: ' + runtimeEscape(task.target || 'não informado') + ' · Tentativas: ' + Number(task.attemptCount || 0) + ' · Atualizado: ' + (task.updatedAt ? runtimeEscape(new Date(task.updatedAt).toLocaleString('pt-BR')) : '—') + '</div>'
+          + '<div class="rt-item-detail"><strong>Solicitação:</strong> ' + runtimeEscape(task.requestSummary || '—') + '</div>'
+          + '<div class="rt-item-detail"><strong>Ferramentas:</strong> ' + runtimeEscape((task.steps || []).join(', ') || '—') + '</div>'
+          + '<div class="rt-item-detail rt-prewrap"><strong>Último resultado:</strong> ' + runtimeEscape(task.resultText || task.errorCode || 'Sem detalhe registrado') + '</div>'
+          + (task.errorCode ? '<div class="rt-item-meta">Código: <code>' + runtimeEscape(task.errorCode) + '</code></div>' : '')
           + prior + controls + '</article>';
       }).join('');
     } catch (error) {
-      listEl.innerHTML = '<p class="muted">Não foi possível carregar a fila de reconciliação: ' + runtimeEscape(error.message) + '</p>';
+      runtimeUiState.uncertainCount = 0;
+      renderRuntimeSummaryCards();
+      listEl.innerHTML = '<p class="rt-empty">Não foi possível carregar a fila de reconciliação: ' + runtimeEscape(error.message) + '</p>';
     }
   }
 
   window.renderRuntimeView = renderRuntimeView; // exposto para showView(), fora deste escopo
   async function renderRuntimeView() {
+    switchRuntimeTab(runtimeUiState.activeTab);
     try {
       const data = await api('/api/dashboard/runtime/overview');
-      const cardsEl = $('#runtime-status-cards');
-      if (cardsEl) {
-        const rd = data.readiness || {};
-        const m = data.metrics || {};
-        cardsEl.innerHTML = [
-          `<div class="panel"><div class="muted">Lia Runtime</div><strong>${runtimeEscape(rd.runtime?.status || 'unavailable')} (${runtimeEscape(rd.runtime?.state || 'idle')})</strong><div class="muted">Modo: ${runtimeEscape(rd.runtime?.mode || '-')}</div></div>`,
-          `<div class="panel"><div class="muted">Presença &amp; Autonomia</div><strong>${runtimeEscape(data.presence?.state || 'available')}</strong><div class="muted">Nível: ${runtimeEscape(data.policy?.autonomy_level || 'assisted')}</div></div>`,
-          `<div class="panel"><div class="muted">Decisões / Ações</div><strong>${Number(m.autonomous_decisions || 0)} / ${Number(m.autonomous_actions || 0)}</strong><div class="muted">Bloqueadas: ${Number(m.blocked_actions || 0)} · Escalações: ${Number(m.human_escalations || 0)}</div></div>`,
-          `<div class="panel"><div class="muted">Learning Engine</div><strong>${runtimeEscape(rd.learning?.status || 'unavailable')}</strong><div class="muted">Aprendizados: ${(data.knowledge || []).length} · Propostas: ${(data.proposals || []).length}</div></div>`
-        ].join('');
-      }
+      runtimeUiState.overview = data;
+      renderRuntimeSummaryCards();
 
       if (data.policy) {
         const p = data.policy;
@@ -5745,85 +5951,128 @@ async function loadApiIntegrationsPanel() {
         if ($('#rt-toggle-outbound-human')) $('#rt-toggle-outbound-human').checked = p.approval_policy?.requireHumanForOutbound !== false;
         const allowed = new Set(p.allowed_actions || []);
         document.querySelectorAll('.rt-action-cb').forEach(cb => { cb.checked = allowed.has(cb.value); });
+        syncRuntimePolicyContext();
       }
 
       const goalsEl = $('#runtime-goals-list');
       if (goalsEl) {
         const goals = data.goals || [];
-        goalsEl.innerHTML = goals.length ? goals.map(g => `
-          <div class="panel" style="padding:10px;margin-bottom:8px">
-            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-              <strong>${runtimeEscape(g.title)}</strong>
-              <span class="badge-mini">${runtimeEscape(g.status)} · ${runtimeEscape(g.priority)} · ${Number(g.progress || 0)}%</span>
-            </div>
-            <div class="muted" style="font-size:12px;margin:4px 0">Indicador: ${runtimeEscape(g.indicator || '-')}</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px" data-role="admin">
-              ${g.status === 'active' ? `<button type="button" class="btn-secondary" data-goal-act="pause" data-goal-id="${runtimeEscape(g.id)}">Pausar</button>` : ''}
-              ${g.status === 'paused' || g.status === 'draft' ? `<button type="button" class="btn-secondary" data-goal-act="resume" data-goal-id="${runtimeEscape(g.id)}">Ativar</button>` : ''}
-              ${g.status !== 'completed' ? `<button type="button" class="btn-secondary" data-goal-act="complete" data-goal-id="${runtimeEscape(g.id)}">Concluir</button>` : ''}
-              ${g.status !== 'cancelled' ? `<button type="button" class="btn-secondary" data-goal-act="cancel" data-goal-id="${runtimeEscape(g.id)}">Cancelar</button>` : ''}
-            </div>
-          </div>
-        `).join('') : '<p class="muted">Nenhum objetivo cadastrado.</p>';
+        goalsEl.innerHTML = goals.length ? goals.map(g => {
+          const pct = Math.max(0, Math.min(100, Math.round(Number(g.progress || 0))));
+          const statusClass = g.status === 'active' || g.status === 'completed' ? 'is-ok' : (g.status === 'paused' ? 'is-warn' : '');
+          return `
+            <article class="rt-item-card">
+              <div class="rt-item-head">
+                <strong>${runtimeEscape(g.title)}</strong>
+                <span class="rt-item-status ${statusClass}">${runtimeEscape(rtLabel('goalStatus', g.status))} · ${runtimeEscape(rtLabel('priority', g.priority))} · <span class="tabular-nums">${pct}%</span></span>
+              </div>
+              ${g.indicator ? `<div class="rt-item-meta">Indicador: <code>${runtimeEscape(g.indicator)}</code></div>` : ''}
+              <div class="rt-progress-track" aria-hidden="true"><span class="rt-progress-fill" style="width:${pct}%"></span></div>
+              <div class="rt-item-actions" data-role="admin">
+                ${g.status === 'active' ? `<button type="button" class="btn-secondary btn-sm" data-goal-act="pause" data-goal-id="${runtimeEscape(g.id)}">Pausar</button>` : ''}
+                ${g.status === 'paused' || g.status === 'draft' ? `<button type="button" class="btn-secondary btn-sm" data-goal-act="resume" data-goal-id="${runtimeEscape(g.id)}">Ativar</button>` : ''}
+                ${g.status !== 'completed' ? `<button type="button" class="btn-secondary btn-sm" data-goal-act="complete" data-goal-id="${runtimeEscape(g.id)}">Concluir</button>` : ''}
+                ${g.status !== 'cancelled' ? `<button type="button" class="btn-secondary btn-sm" data-goal-act="cancel" data-goal-id="${runtimeEscape(g.id)}">Cancelar</button>` : ''}
+              </div>
+            </article>
+          `;
+        }).join('') : '<p class="rt-empty">Nenhum objetivo cadastrado. Clique em "+ Novo Objetivo" para definir metas contínuas.</p>';
       }
 
       const commEl = $('#runtime-commitments-list');
       if (commEl) {
         const items = data.commitments || [];
-        commEl.innerHTML = items.length ? items.map(c => `
-          <div class="panel" style="padding:10px;margin-bottom:8px">
-            <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-              <strong>${runtimeEscape(c.title)}</strong>
-              <span class="badge-mini">${runtimeEscape(c.status)}</span>
-            </div>
-            <div class="muted" style="font-size:12px;margin:4px 0">Contato: ${runtimeEscape(c.subject || '-')} · Prazo: ${c.due_at ? new Date(c.due_at).toLocaleString('pt-BR') : '-'}</div>
-            <div style="display:flex;gap:6px;margin-top:6px" data-role="admin">
-              ${c.status === 'pending' || c.status === 'in_progress' ? `<button type="button" class="btn-secondary" data-commit-act="fulfill" data-commit-id="${runtimeEscape(c.id)}">Concluir</button><button type="button" class="btn-secondary" data-commit-act="cancel" data-commit-id="${runtimeEscape(c.id)}">Cancelar</button>` : ''}
-            </div>
-          </div>
-        `).join('') : '<p class="muted">Nenhum compromisso registrado.</p>';
+        const nowTs = Date.now();
+        commEl.innerHTML = items.length ? items.map(c => {
+          const dueDate = c.due_at ? new Date(c.due_at) : null;
+          const isOverdue = Boolean(dueDate && dueDate.getTime() < nowTs && (c.status === 'pending' || c.status === 'in_progress'));
+          const statusClass = isOverdue || c.status === 'missed' ? 'is-warn' : (c.status === 'fulfilled' ? 'is-ok' : '');
+          const statusText = isOverdue ? 'Atrasado' : rtLabel('commitStatus', c.status);
+          return `
+            <article class="rt-item-card">
+              <div class="rt-item-head">
+                <strong>${runtimeEscape(c.title)}</strong>
+                <span class="rt-item-status ${statusClass}">${runtimeEscape(statusText)}</span>
+              </div>
+              <div class="rt-item-meta">Contato: ${runtimeEscape(c.subject || '—')} · Prazo: ${dueDate ? runtimeEscape(dueDate.toLocaleString('pt-BR')) : '—'}</div>
+              ${(c.status === 'pending' || c.status === 'in_progress') ? `
+                <div class="rt-item-actions" data-role="admin">
+                  <button type="button" class="btn-secondary btn-sm" data-commit-act="fulfill" data-commit-id="${runtimeEscape(c.id)}">Concluir</button>
+                  <button type="button" class="btn-secondary btn-sm" data-commit-act="cancel" data-commit-id="${runtimeEscape(c.id)}">Cancelar</button>
+                </div>
+              ` : ''}
+            </article>
+          `;
+        }).join('') : '<p class="rt-empty">Nenhum compromisso registrado. Use "+ Novo Compromisso" para promessas com prazo.</p>';
       }
 
       const propEl = $('#runtime-proposals-list');
       if (propEl) {
         const props = data.proposals || [];
-        propEl.innerHTML = props.length ? props.map(pr => `
-          <div class="panel" style="padding:10px;margin-bottom:8px">
-            <div><strong>${runtimeEscape(pr.proposal_type)}</strong> <span class="badge-mini">${runtimeEscape(pr.status)}</span></div>
-            <div class="muted" style="font-size:12px;margin:4px 0">${runtimeEscape(pr.summary)}</div>
-            ${pr.status === 'pending_human_review' ? `<div style="display:flex;gap:6px;margin-top:6px" data-role="admin"><button type="button" class="btn-secondary" data-prop-status="approved" data-prop-id="${runtimeEscape(pr.id)}">Aprovar</button><button type="button" class="btn-secondary" data-prop-status="rejected" data-prop-id="${runtimeEscape(pr.id)}">Rejeitar</button></div>` : ''}
-          </div>
-        `).join('') : '<p class="muted">Nenhuma proposta pendente.</p>';
+        propEl.innerHTML = props.length ? props.map(pr => {
+          const isPending = pr.status === 'pending_human_review';
+          const statusClass = isPending ? 'is-warn' : (pr.status === 'approved' || pr.status === 'implemented' ? 'is-ok' : '');
+          return `
+            <article class="rt-item-card">
+              <div class="rt-item-head">
+                <strong>${runtimeEscape(pr.proposal_type)}</strong>
+                <span class="rt-item-status ${statusClass}">${runtimeEscape(rtLabel('proposalStatus', pr.status))}</span>
+              </div>
+              <div class="rt-item-detail">${runtimeEscape(pr.summary)}</div>
+              ${isPending ? `
+                <div class="rt-item-actions" data-role="admin">
+                  <button type="button" class="btn-primary btn-sm" data-prop-status="approved" data-prop-id="${runtimeEscape(pr.id)}">Aprovar</button>
+                  <button type="button" class="btn-secondary btn-sm" data-prop-status="rejected" data-prop-id="${runtimeEscape(pr.id)}">Rejeitar</button>
+                </div>
+              ` : ''}
+            </article>
+          `;
+        }).join('') : '<p class="rt-empty">Nenhuma proposta de melhoria pendente.</p>';
       }
 
       const knowEl = $('#runtime-knowledge-list');
       if (knowEl) {
         const list = (data.knowledge || []).slice(0, 10);
-        knowEl.innerHTML = list.length ? `<h4>Aprendizados Recentes</h4>` + list.map(k => `
-          <div class="panel" style="padding:8px;margin-bottom:6px;font-size:13px">
-            <strong>[${runtimeEscape(k.scope)} · ${runtimeEscape(k.status)}]</strong> ${runtimeEscape(k.content)}
-            <div class="muted" style="font-size:11px">Confiança: ${Math.round(Number(k.confidence || 0) * 100)}% · Evidências: ${Number(k.evidence_count || 0)}</div>
+        knowEl.innerHTML = list.length ? `
+          <div class="rt-subhead rt-knowledge-head">
+            <strong>Aprendizados Recentes (${list.length})</strong>
+            <span class="field-hint">Padrões identificados automaticamente com nível de confiança</span>
           </div>
-        `).join('') : '';
+          <div class="rt-list">
+            ${list.map(k => `
+              <article class="rt-item-card is-compact">
+                <div class="rt-item-detail">${runtimeEscape(k.content)}</div>
+                <div class="rt-item-meta">${runtimeEscape(k.scope || 'geral')} · ${runtimeEscape(k.status || 'ativo')} · Confiança: <span class="tabular-nums">${Math.round(Number(k.confidence || 0) * 100)}%</span> · Evidências: <span class="tabular-nums">${Number(k.evidence_count || 0)}</span></div>
+              </article>
+            `).join('')}
+          </div>
+        ` : '';
       }
-
-      await renderUncertainTasks();
 
       const decEl = $('#runtime-decisions-list');
       if (decEl) {
         const list = (data.decisions || []).slice(0, 15);
-        decEl.innerHTML = list.length ? list.map(d => `
-          <div class="panel" style="padding:8px;margin-bottom:6px;font-size:13px">
-            <div><strong>${runtimeEscape(d.proposed_action || d.decision_action)}</strong> <span class="badge-mini">${runtimeEscape(d.authorization_decision || d.authorization?.decision || '-')}</span></div>
-            <div class="muted" style="font-size:12px">${runtimeEscape(d.why || '')}</div>
-          </div>
-        `).join('') : '<p class="muted">Nenhuma decisão autônoma registrada ainda.</p>';
+        decEl.innerHTML = list.length ? list.map(d => {
+          const authRaw = String(d.authorization_decision || d.authorization?.decision || '').toLowerCase();
+          const authClass = authRaw.includes('block') || authRaw.includes('deny') ? 'is-warn' : (authRaw.includes('allow') || authRaw.includes('approv') ? 'is-ok' : '');
+          return `
+            <article class="rt-item-card is-compact">
+              <div class="rt-item-head">
+                <strong>${runtimeEscape(d.proposed_action || d.decision_action || 'Ação registrada')}</strong>
+                <span class="rt-item-status ${authClass}">${runtimeEscape(rtLabel('decisionStatus', authRaw))}</span>
+              </div>
+              ${d.why ? `<div class="rt-item-meta">${runtimeEscape(d.why)}</div>` : ''}
+            </article>
+          `;
+        }).join('') : '<p class="rt-empty">Nenhuma decisão autônoma registrada ainda.</p>';
       }
 
+      const tasks = [renderUncertainTasks()];
       if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.admin) {
-        await loadApiSettingsPanel();
-        await loadParaMemoriesPanel();
+        tasks.push(loadParaMemoriesPanel());
       }
+      await Promise.allSettled(tasks);
+      renderRuntimeSummaryCards();
     } catch (err) {
       setRuntimeFeedback('#runtime-feedback', `Erro ao carregar Runtime: ${err.message}`, true);
     }
@@ -5837,9 +6086,15 @@ async function loadApiIntegrationsPanel() {
     if (!listEl) return;
     activeParaCategory = category || '';
     try {
-      const qs = activeParaCategory ? `?category=${encodeURIComponent(activeParaCategory)}` : '';
+      const params = new URLSearchParams();
+      if (activeParaCategory) params.set('category', activeParaCategory);
+      if (runtimeUiState.searchQuery.trim()) params.set('search', runtimeUiState.searchQuery.trim());
+      const qs = params.toString() ? `?${params.toString()}` : '';
       const data = await api(`/api/dashboard/memories${qs}`);
       const counts = data.counts || {};
+      runtimeUiState.paraCounts = counts;
+      renderRuntimeSummaryCards();
+
       document.querySelectorAll('.para-filter-btn').forEach(btn => {
         const cat = btn.dataset.paraCat || '';
         const count = cat ? (counts[cat] || 0) : (counts.total || 0);
@@ -5849,53 +6104,129 @@ async function loadApiIntegrationsPanel() {
       });
       const items = data.items || [];
       if (!items.length) {
-        listEl.innerHTML = '<p class="muted">Nenhuma memória nesta categoria ainda.</p>';
+        listEl.innerHTML = runtimeUiState.searchQuery.trim()
+          ? '<p class="rt-empty">Nenhuma memória encontrada para este filtro de busca.</p>'
+          : '<p class="rt-empty">Nenhuma memória nesta categoria ainda.</p>';
         return;
       }
-      listEl.innerHTML = items.map(m => `
-        <div class="panel" style="padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
-          <div style="flex:1;min-width:0">
-            <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
-              <span class="badge-mini">${runtimeEscape(PARA_LABELS[m.category] || m.category)}</span>
-              <span class="muted" style="font-size:11px">${runtimeEscape(m.scopeKey)} · ${runtimeEscape(m.source || 'conversa')}</span>
+      listEl.innerHTML = items.map(m => {
+        const isEditing = runtimeUiState.editingMemoryId === m.id;
+        const isConfirmingDel = runtimeUiState.confirmDeleteMemoryId === m.id;
+        const catLabel = PARA_LABELS[m.category] || m.category;
+
+        if (isEditing) {
+          return `
+            <article class="rt-item-card is-editing" data-mem-card="${runtimeEscape(m.id)}">
+              <div class="rt-para-edit-grid">
+                <input type="text" class="rt-para-edit-input" data-mem-edit-input="${runtimeEscape(m.id)}" value="${runtimeEscape(m.content)}" aria-label="Conteúdo da memória">
+                <select class="rt-para-edit-cat" data-mem-edit-cat="${runtimeEscape(m.id)}" aria-label="Categoria PARA">
+                  <option value="area" ${m.category === 'area' ? 'selected' : ''}>Área</option>
+                  <option value="project" ${m.category === 'project' ? 'selected' : ''}>Projeto</option>
+                  <option value="resource" ${m.category === 'resource' ? 'selected' : ''}>Recurso</option>
+                  <option value="archive" ${m.category === 'archive' ? 'selected' : ''}>Arquivo</option>
+                </select>
+              </div>
+              <div class="rt-item-actions">
+                <button type="button" class="btn-primary btn-sm" data-mem-save="${runtimeEscape(m.id)}">Salvar</button>
+                <button type="button" class="btn-secondary btn-sm" data-mem-cancel="1">Cancelar</button>
+              </div>
+            </article>
+          `;
+        }
+
+        return `
+          <article class="rt-item-card rt-para-row">
+            <div class="rt-para-body">
+              <div class="rt-item-meta">
+                <strong class="rt-para-cat">${runtimeEscape(catLabel)}</strong> · ${runtimeEscape(m.scopeKey || 'default:business')} · ${runtimeEscape(m.source || 'conversa')}
+              </div>
+              <div class="rt-item-detail">${runtimeEscape(m.content)}</div>
             </div>
-            <div style="font-size:13px;word-break:break-word">${runtimeEscape(m.content)}</div>
-          </div>
-          <div style="display:flex;gap:6px;flex-shrink:0">
-            <button type="button" class="btn-secondary btn-sm para-edit-btn" data-mem-id="${runtimeEscape(m.id)}" data-mem-content="${runtimeEscape(m.content)}" data-mem-cat="${runtimeEscape(m.category)}">Editar</button>
-            <button type="button" class="btn-secondary btn-sm para-del-btn" data-mem-id="${runtimeEscape(m.id)}">Apagar</button>
-          </div>
-        </div>
-      `).join('');
+            <div class="rt-item-actions">
+              <button type="button" class="btn-secondary btn-sm para-edit-btn" data-mem-id="${runtimeEscape(m.id)}">Editar</button>
+              ${isConfirmingDel
+                ? `<button type="button" class="btn-primary btn-sm para-del-confirm-btn" data-mem-id="${runtimeEscape(m.id)}">Confirmar</button><button type="button" class="btn-secondary btn-sm" data-mem-cancel="1">Cancelar</button>`
+                : `<button type="button" class="btn-secondary btn-sm para-del-btn" data-mem-id="${runtimeEscape(m.id)}">Apagar</button>`}
+            </div>
+          </article>
+        `;
+      }).join('');
     } catch (err) {
-      listEl.innerHTML = `<p class="muted">Erro ao carregar memórias: ${runtimeEscape(err.message)}</p>`;
+      listEl.innerHTML = `<p class="rt-empty">Erro ao carregar memórias: ${runtimeEscape(err.message)}</p>`;
     }
   }
+
+  $('#para-memory-search')?.addEventListener('input', (ev) => {
+    runtimeUiState.searchQuery = ev.target.value || '';
+    clearTimeout(runtimeUiState.searchTimer);
+    runtimeUiState.searchTimer = setTimeout(() => {
+      void loadParaMemoriesPanel();
+    }, 220);
+  });
 
   document.addEventListener('click', async (ev) => {
     const filterBtn = ev.target.closest?.('.para-filter-btn');
     if (filterBtn) {
+      runtimeUiState.editingMemoryId = null;
+      runtimeUiState.confirmDeleteMemoryId = null;
       await loadParaMemoriesPanel(filterBtn.dataset.paraCat || '');
+      return;
+    }
+    const cancelBtn = ev.target.closest?.('[data-mem-cancel]');
+    if (cancelBtn) {
+      runtimeUiState.editingMemoryId = null;
+      runtimeUiState.confirmDeleteMemoryId = null;
+      await loadParaMemoriesPanel();
       return;
     }
     const delBtn = ev.target.closest?.('.para-del-btn');
     if (delBtn) {
-      const id = delBtn.dataset.memId;
-      if (!id || !confirm('Apagar esta memória definitivamente?')) return;
-      await api(`/api/dashboard/memories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      runtimeUiState.editingMemoryId = null;
+      runtimeUiState.confirmDeleteMemoryId = delBtn.dataset.memId || null;
       await loadParaMemoriesPanel();
+      return;
+    }
+    const delConfirmBtn = ev.target.closest?.('.para-del-confirm-btn');
+    if (delConfirmBtn) {
+      const id = delConfirmBtn.dataset.memId;
+      if (!id) return;
+      runtimeUiState.confirmDeleteMemoryId = null;
+      try {
+        await api(`/api/dashboard/memories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        setRuntimeFeedback('#runtime-feedback', 'Memória removida da base PARA.');
+        await loadParaMemoriesPanel();
+      } catch (err) {
+        setRuntimeFeedback('#runtime-feedback', `Erro ao apagar memória: ${err.message}`, true);
+      }
       return;
     }
     const editBtn = ev.target.closest?.('.para-edit-btn');
     if (editBtn) {
-      const id = editBtn.dataset.memId;
-      const nextContent = prompt('Editar conteúdo da memória:', editBtn.dataset.memContent || '');
-      if (!nextContent || !nextContent.trim()) return;
-      await api(`/api/dashboard/memories/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ content: nextContent.trim() })
-      });
+      runtimeUiState.confirmDeleteMemoryId = null;
+      runtimeUiState.editingMemoryId = editBtn.dataset.memId || null;
       await loadParaMemoriesPanel();
+      const input = document.querySelector(`[data-mem-edit-input="${CSS.escape(runtimeUiState.editingMemoryId || '')}"]`);
+      input?.focus();
+      return;
+    }
+    const saveBtn = ev.target.closest?.('[data-mem-save]');
+    if (saveBtn) {
+      const id = saveBtn.dataset.memSave;
+      const input = document.querySelector(`[data-mem-edit-input="${CSS.escape(id)}"]`);
+      const catSel = document.querySelector(`[data-mem-edit-cat="${CSS.escape(id)}"]`);
+      const nextContent = String(input?.value || '').trim();
+      if (!nextContent) return;
+      try {
+        await api(`/api/dashboard/memories/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ content: nextContent, category: catSel?.value || undefined })
+        });
+        runtimeUiState.editingMemoryId = null;
+        setRuntimeFeedback('#runtime-feedback', 'Memória atualizada com sucesso!');
+        await loadParaMemoriesPanel();
+      } catch (err) {
+        setRuntimeFeedback('#runtime-feedback', `Erro ao editar memória: ${err.message}`, true);
+      }
     }
   });
 
@@ -5940,6 +6271,166 @@ async function loadApiIntegrationsPanel() {
     `).join('');
   }
 
+  const aiHubState = {
+    activeTab: 'engine',
+    aiItems: [],
+    customProviders: [],
+    circuitBreakers: {}
+  };
+
+  const NATIVE_AI_PROVIDER_GROUPS = [
+    {
+      id: 'gemini',
+      name: 'Google Gemini',
+      hint: 'Motor multimodal nativo, busca web (grounding) e voz.',
+      primaryKeys: ['geminiKey'],
+      advancedKeys: ['geminiFreeKey']
+    },
+    {
+      id: 'groq',
+      name: 'Groq Cloud',
+      hint: 'Inferência ultrarrápida para modelos Llama e Qwen.',
+      primaryKeys: ['groqKey'],
+      advancedKeys: []
+    },
+    {
+      id: 'openrouter',
+      name: 'OpenRouter',
+      hint: 'Gateway unificado com modelos gratuitos (:free) e premium.',
+      primaryKeys: ['openrouterKey'],
+      advancedKeys: ['openrouterBaseUrl']
+    },
+    {
+      id: 'nvidia',
+      name: 'NVIDIA NIM',
+      hint: 'Endpoints corporativos de modelos abertos acelerados.',
+      primaryKeys: ['nvidiaKey'],
+      advancedKeys: ['nvidiaBaseUrl']
+    },
+    {
+      id: 'openai',
+      name: 'OpenAI (ChatGPT)',
+      hint: 'Modelos GPT e API nativa de embeddings.',
+      primaryKeys: ['openaiKey'],
+      advancedKeys: []
+    },
+    {
+      id: 'qwen',
+      name: 'Qwen (Alibaba / DashScope)',
+      hint: 'Família Qwen com suporte OpenAI-compatible.',
+      primaryKeys: ['qwenKey'],
+      advancedKeys: ['qwenBaseUrl']
+    },
+    {
+      id: 'cloudflare',
+      name: 'Cloudflare Workers AI',
+      hint: 'Requer Account ID e API Token para execução na borda.',
+      primaryKeys: ['cloudflareApiToken', 'cloudflareAccountId'],
+      advancedKeys: []
+    }
+  ];
+
+  function getActiveAiRoleMap() {
+    const draftAi = state.adminConfig?.draft?.ai || state.adminConfig?.active?.ai || {};
+    const primary = String($('#admin-ai-provider')?.value || draftAi.activeProvider || '').trim().toLowerCase();
+    const fallbacks = Array.isArray(draftAi.fallbackModels) ? draftAi.fallbackModels : [];
+    const fallbackProviders = new Set(
+      fallbacks
+        .map(v => String(v || '').trim())
+        .map(v => {
+          const m = v.match(/^([a-z][a-z0-9_-]{1,31}):/i);
+          return m ? m[1].toLowerCase() : '';
+        })
+        .filter(Boolean)
+    );
+    return { primary, fallbackProviders };
+  }
+
+  function renderAiSettingFieldRow(item) {
+    const isSecret = Boolean(item.secret);
+    const placeholder = isSecret
+      ? (item.configured ? `Atual: ${runtimeEscape(item.masked)} (digite para substituir)` : 'Cole a chave de API…')
+      : (item.isUrl ? 'URL padrão do provedor (opcional)' : 'Digite o valor…');
+    return `
+      <div class="ai-prov-field">
+        <div class="ai-prov-field-top">
+          <label for="api-input-${runtimeEscape(item.key)}">${runtimeEscape(item.label)}</label>
+          ${item.source === 'panel' ? `<button type="button" class="ai-prov-clear-link" data-clear-key="${runtimeEscape(item.key)}">Restaurar .env</button>` : ''}
+        </div>
+        <input
+          id="api-input-${runtimeEscape(item.key)}"
+          type="${isSecret ? 'password' : (item.isNumber ? 'number' : 'text')}"
+          class="api-setting-input"
+          data-api-key="${runtimeEscape(item.key)}"
+          data-is-secret="${isSecret ? '1' : '0'}"
+          autocomplete="off"
+          placeholder="${placeholder}"
+          value="${isSecret ? '' : runtimeEscape(item.value)}"
+        >
+      </div>
+    `;
+  }
+
+  function renderGroupedAiProviders(aiItems = []) {
+    const byKey = new Map(aiItems.map(item => [item.key, item]));
+    const { primary, fallbackProviders } = getActiveAiRoleMap();
+    const breakers = aiHubState.circuitBreakers || {};
+
+    const cards = NATIVE_AI_PROVIDER_GROUPS.map(group => {
+      const primaryFields = group.primaryKeys.map(k => byKey.get(k)).filter(Boolean);
+      const advancedFields = group.advancedKeys.map(k => byKey.get(k)).filter(Boolean);
+      if (!primaryFields.length && !advancedFields.length) return '';
+
+      const isConfigured = group.id === 'cloudflare'
+        ? primaryFields.every(f => f.configured)
+        : primaryFields.some(f => f.configured);
+      const hasPanelOverride = [...primaryFields, ...advancedFields].some(f => f.source === 'panel');
+      const hasEnvSource = [...primaryFields, ...advancedFields].some(f => f.source === 'env');
+      const sourceLabel = hasPanelOverride ? 'Painel' : (hasEnvSource ? 'VPS (.env)' : 'Sem chave');
+
+      const roleLabel = group.id === primary
+        ? 'Motor principal'
+        : fallbackProviders.has(group.id)
+          ? 'Reserva ativa'
+          : '';
+
+      const cb = breakers[group.id] || {};
+      const cbStatus = String(cb.status || '').toLowerCase();
+      const isTripped = cbStatus === 'open' || cbStatus === 'degraded' || Boolean(cb.lastError);
+      const healthLabel = isTripped ? `Alerta (${cb.status || 'erro'})` : (isConfigured ? 'Pronto' : 'Não configurado');
+      const healthClass = isTripped ? 'is-warn' : (isConfigured ? 'is-ok' : 'is-muted');
+
+      return `
+        <article class="ai-prov-card ${isConfigured ? 'is-configured' : ''} ${group.id === primary ? 'is-primary' : ''}">
+          <div class="ai-prov-head">
+            <div class="ai-prov-title">
+              <strong>${runtimeEscape(group.name)}</strong>
+              <span class="ai-prov-meta">
+                ${roleLabel ? `<span class="ai-prov-role">${runtimeEscape(roleLabel)}</span> · ` : ''}
+                <span class="ai-prov-status ${healthClass}">${runtimeEscape(healthLabel)}</span> · ${runtimeEscape(sourceLabel)}
+              </span>
+            </div>
+          </div>
+          <p class="ai-prov-hint">${runtimeEscape(group.hint)}</p>
+          ${cb.lastError ? `<div class="ai-prov-error">${runtimeEscape(cb.lastError)}</div>` : ''}
+          <div class="ai-prov-fields">
+            ${primaryFields.map(renderAiSettingFieldRow).join('')}
+          </div>
+          ${advancedFields.length ? `
+            <details class="ai-prov-advanced">
+              <summary>${group.id === 'gemini' ? 'Chave gratuita auxiliar (docs e voz)' : 'Endpoint avançado (Base URL)'}</summary>
+              <div class="ai-prov-advanced-body">
+                ${advancedFields.map(renderAiSettingFieldRow).join('')}
+              </div>
+            </details>
+          ` : ''}
+        </article>
+      `;
+    }).filter(Boolean);
+
+    return cards.join('') || '<p class="muted">Nenhum provedor de IA listado.</p>';
+  }
+
   async function loadApiSettingsPanel() {
     if ((ROLE_LEVEL[state.role] ?? 0) < ROLE_LEVEL.admin) return;
     const aiGrid = $('#api-settings-grid');
@@ -5951,7 +6442,9 @@ async function loadApiIntegrationsPanel() {
       const items = data.items || [];
       if (aiGrid) {
         const aiItems = items.filter(i => i.group === 'ai');
-        aiGrid.innerHTML = aiItems.length ? renderApiSettingsCards(aiItems) : '<p class="muted">Nenhum provedor de IA listado.</p>';
+        aiHubState.aiItems = aiItems;
+        aiGrid.innerHTML = renderGroupedAiProviders(aiItems);
+        renderAiHubSummary();
       }
       if (googleGrid) {
         // Mostra apenas credenciais de autenticação (Client ID/Secret + Service Account);
@@ -5977,20 +6470,66 @@ async function loadApiIntegrationsPanel() {
     await loadGoogleWorkspaceResourcesPicker();
   };
 
-  $('#runtime-refresh-btn')?.addEventListener('click', () => renderRuntimeView());
+  $('#runtime-refresh-btn')?.addEventListener('click', async () => {
+    const btn = $('#runtime-refresh-btn');
+    if (btn) {
+      btn.classList.add('is-spinning');
+      btn.disabled = true;
+    }
+    try {
+      await renderRuntimeView();
+    } finally {
+      if (btn) {
+        btn.classList.remove('is-spinning');
+        btn.disabled = false;
+      }
+    }
+  });
   $('#runtime-uncertain-refresh')?.addEventListener('click', () => renderUncertainTasks());
+  $('#rt-policy-level')?.addEventListener('change', syncRuntimePolicyContext);
+  $('#rt-toggle-experiments')?.addEventListener('change', syncRuntimePolicyContext);
+
+  const setRtGoalFormOpen = (open) => {
+    const wrap = $('#rt-goal-form-wrap');
+    const btn = $('#rt-toggle-goal-form');
+    if (!wrap || !btn) return;
+    wrap.classList.toggle('hidden', !open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? 'Fechar' : '+ Novo Objetivo';
+    if (open) $('#rt-goal-title')?.focus();
+  };
+  const setRtCommitFormOpen = (open) => {
+    const wrap = $('#rt-commit-form-wrap');
+    const btn = $('#rt-toggle-commit-form');
+    if (!wrap || !btn) return;
+    wrap.classList.toggle('hidden', !open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? 'Fechar' : '+ Novo Compromisso';
+    if (open) $('#rt-commit-title')?.focus();
+  };
+
+  $('#rt-toggle-goal-form')?.addEventListener('click', () => setRtGoalFormOpen($('#rt-goal-form-wrap')?.classList.contains('hidden')));
+  $('#rt-cancel-goal-form')?.addEventListener('click', () => setRtGoalFormOpen(false));
+  $('#rt-toggle-commit-form')?.addEventListener('click', () => setRtCommitFormOpen($('#rt-commit-form-wrap')?.classList.contains('hidden')));
+  $('#rt-cancel-commit-form')?.addEventListener('click', () => setRtCommitFormOpen(false));
 
   $('#runtime-wake-btn')?.addEventListener('click', async () => {
+    const btn = $('#runtime-wake-btn');
+    setButtonLoading(btn, true, 'Acordando…');
     try {
       const res = await api('/api/dashboard/runtime/wake', { method: 'POST', body: '{}' });
       setRuntimeFeedback('#runtime-feedback', `Runtime acordado: ${res.summary?.processedEvents || 0} evento(s), ${res.summary?.tasksCreated || 0} tarefa(s).`);
       await renderRuntimeView();
     } catch (err) {
       setRuntimeFeedback('#runtime-feedback', `Falha ao acordar Runtime: ${err.message}`, true);
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
   $('#runtime-policy-save')?.addEventListener('click', async () => {
+    const btn = $('#runtime-policy-save');
+    setButtonLoading(btn, true, 'Salvando…');
     try {
       const allowed_actions = Array.from(document.querySelectorAll('.rt-action-cb:checked')).map(cb => cb.value);
       const payload = {
@@ -6018,6 +6557,8 @@ async function loadApiIntegrationsPanel() {
       await renderRuntimeView();
     } catch (err) {
       setRuntimeFeedback('#runtime-feedback', `Erro ao salvar política: ${err.message}`, true);
+    } finally {
+      setButtonLoading(btn, false);
     }
   });
 
@@ -6035,6 +6576,7 @@ async function loadApiIntegrationsPanel() {
       });
       if ($('#rt-goal-title')) $('#rt-goal-title').value = '';
       if ($('#rt-goal-indicator')) $('#rt-goal-indicator').value = '';
+      setRtGoalFormOpen(false);
       setRuntimeFeedback('#runtime-feedback', 'Objetivo criado com sucesso!');
       await renderRuntimeView();
     } catch (err) {
@@ -6056,6 +6598,8 @@ async function loadApiIntegrationsPanel() {
       });
       if ($('#rt-commit-title')) $('#rt-commit-title').value = '';
       if ($('#rt-commit-subject')) $('#rt-commit-subject').value = '';
+      if ($('#rt-commit-due')) $('#rt-commit-due').value = '';
+      setRtCommitFormOpen(false);
       setRuntimeFeedback('#runtime-feedback', 'Compromisso registrado!');
       await renderRuntimeView();
     } catch (err) {
@@ -6064,6 +6608,16 @@ async function loadApiIntegrationsPanel() {
   });
 
   $('#runtime-view')?.addEventListener('click', async (e) => {
+    const tabBtn = e.target.closest('[data-rt-tab]');
+    if (tabBtn) {
+      switchRuntimeTab(tabBtn.dataset.rtTab);
+      return;
+    }
+    const jumpCard = e.target.closest('[data-rt-jump]');
+    if (jumpCard) {
+      switchRuntimeTab(jumpCard.dataset.rtJump);
+      return;
+    }
     const reconcileBtn = e.target.closest('[data-task-reconcile]');
     if (reconcileBtn) {
       if ((ROLE_LEVEL[state.role] ?? 0) < ROLE_LEVEL.admin) return;
@@ -6113,21 +6667,6 @@ async function loadApiIntegrationsPanel() {
         body: JSON.stringify({ status: propBtn.dataset.propStatus })
       });
       await renderRuntimeView();
-      return;
-    }
-    const clearBtn = e.target.closest('[data-clear-key]');
-    if (clearBtn) {
-      try {
-        await api('/api/dashboard/api-settings', {
-          method: 'PUT',
-          body: JSON.stringify({ [clearBtn.dataset.clearKey]: '__CLEAR__' })
-        });
-        setRuntimeFeedback('#api-settings-feedback', `Campo ${clearBtn.dataset.clearKey} restaurado para .env.`);
-        await loadApiSettingsPanel();
-        await refreshConfiguredProviders({ reloadCatalogs: true });
-      } catch (err) {
-        setRuntimeFeedback('#api-settings-feedback', `Erro ao limpar: ${err.message}`, true);
-      }
     }
   });
 
@@ -6303,8 +6842,130 @@ async function loadApiIntegrationsPanel() {
   });
 
   // ====================================================================
-  // GESTOR INLINE DE PROVEDORES DE IA (CUSTOM PROVIDERS + API HOT-RELOAD)
+  // GESTOR DE MOTOR DE IA, ABAS, RESUMO & PROVEDORES (HOT-RELOAD)
   // ====================================================================
+  function switchAiHubTab(tabName = 'engine') {
+    const targetTab = (tabName === 'providers' && (ROLE_LEVEL[state.role] ?? 0) < ROLE_LEVEL.admin)
+      ? 'engine'
+      : tabName;
+    aiHubState.activeTab = targetTab;
+    document.querySelectorAll('#ai-hub-view [data-ai-tab]').forEach(btn => {
+      const active = btn.dataset.aiTab === targetTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('#ai-hub-view [data-ai-pane]').forEach(pane => {
+      pane.classList.toggle('hidden', pane.dataset.aiPane !== targetTab);
+    });
+  }
+  window.switchAiHubTab = switchAiHubTab;
+
+  function renderAiHubSummary() {
+    const draftAi = state.adminConfig?.draft?.ai || state.adminConfig?.active?.ai || {};
+    const runtime = state.metrics?.system || {};
+    const provider = String($('#admin-ai-provider')?.value || draftAi.activeProvider || runtime.activeProvider || 'gemini').trim().toLowerCase();
+    const model = String($('#admin-ai-model')?.value || draftAi.activeModel || runtime.activeModel || '—').trim();
+    const mode = String($('#admin-agent-mode')?.value || draftAi.agentMode || 'super_agente');
+    const fallbacks = Array.isArray(draftAi.fallbackModels) ? draftAi.fallbackModels.filter(Boolean) : [];
+    const usesOpenRouter = provider === 'openrouter' || fallbacks.some(f => String(f).toLowerCase().startsWith('openrouter:'));
+
+    const kpiModel = $('#ai-hub-kpi-model');
+    const kpiMode = $('#ai-hub-kpi-mode');
+    if (kpiModel) kpiModel.textContent = model || '—';
+    if (kpiMode) {
+      const provLabel = getProviderDisplayLabel(provider);
+      const modeLabel = mode === 'super_agente' ? 'Super Agente' : 'Assistente';
+      kpiMode.textContent = `${provLabel} · ${modeLabel}`;
+    }
+
+    const kpiFallbacks = $('#ai-hub-kpi-fallbacks');
+    const kpiFallbacksMeta = $('#ai-hub-kpi-fallbacks-meta');
+    if (kpiFallbacks) kpiFallbacks.textContent = `${fallbacks.length} / 3`;
+    if (kpiFallbacksMeta) {
+      if (fallbacks.length) {
+        const provNames = [...new Set(fallbacks.map(f => {
+          const m = String(f).match(/^([a-z][a-z0-9_-]{1,31}):/i);
+          return m ? getProviderDisplayLabel(m[1]) : 'Reserva';
+        }))];
+        kpiFallbacksMeta.textContent = provNames.join(' · ');
+        kpiFallbacksMeta.classList.remove('is-warn');
+      } else {
+        kpiFallbacksMeta.textContent = 'Recomendado configurar ao menos 1 reserva';
+        kpiFallbacksMeta.classList.add('is-warn');
+      }
+    }
+
+    const kpiProviders = $('#ai-hub-kpi-providers');
+    const kpiProvidersMeta = $('#ai-hub-kpi-providers-meta');
+    const map = state.configuredProvidersMap || {};
+    const nativeIds = Object.keys(BUILTIN_PROVIDER_LABELS);
+    const nativeConfigured = nativeIds.filter(id => map[id]?.configured === true).length;
+    const customCount = (aiHubState.customProviders || []).length;
+    if (kpiProviders) {
+      kpiProviders.textContent = Object.keys(map).length
+        ? `${nativeConfigured + customCount} ativos`
+        : '—';
+    }
+    if (kpiProvidersMeta) {
+      kpiProvidersMeta.textContent = Object.keys(map).length
+        ? `${nativeConfigured}/${nativeIds.length} nativos · ${customCount} customizado(s)`
+        : 'Consultando provedores…';
+    }
+
+    const kpiHealth = $('#ai-hub-kpi-health');
+    const breakers = aiHubState.circuitBreakers || {};
+    const tripped = Object.entries(breakers).filter(([, cb]) => {
+      const st = String(cb?.status || '').toLowerCase();
+      return st === 'open' || st === 'degraded';
+    });
+    if (kpiHealth) {
+      if (tripped.length) {
+        kpiHealth.textContent = `${tripped.length} em alerta`;
+        kpiHealth.classList.add('is-warn');
+        kpiHealth.classList.remove('is-ok');
+      } else {
+        kpiHealth.textContent = 'Operacional';
+        kpiHealth.classList.remove('is-warn');
+        kpiHealth.classList.add('is-ok');
+      }
+    }
+
+    // Visibilidade contextual inteligente
+    const openRouterBox = $('#ai-hub-openrouter-box');
+    if (openRouterBox) openRouterBox.classList.toggle('hidden', !usesOpenRouter);
+
+    const routingHint = $('#ai-hub-routing-hint');
+    if (routingHint) {
+      routingHint.textContent = provider === 'gemini'
+        ? 'Ativo no Google Gemini: alterna automaticamente entre Flash-Lite, Flash e Pro conforme a complexidade da conversa.'
+        : `No provedor ${getProviderDisplayLabel(provider)}, o modelo configurado é usado diretamente; o roteamento dinâmico só atua no Google Gemini.`;
+    }
+
+    const embedToggle = $('#admin-embedding-enabled');
+    const embedFields = $('#ai-hub-embedding-fields');
+    if (embedFields && embedToggle) {
+      embedFields.classList.toggle('hidden', !embedToggle.checked);
+    }
+
+    const protocolCard = $('#ai-hub-protocol-card');
+    const protocolNote = $('#ai-hub-openrouter-protocol-note');
+    if (protocolCard) protocolCard.classList.toggle('is-dimmed', !usesOpenRouter);
+    if (protocolNote) {
+      protocolNote.textContent = usesOpenRouter
+        ? 'OpenRouter está em uso no motor atual ou reservas: estas flags controlam o formato JSON e o roteamento de parâmetros.'
+        : 'OpenRouter não está selecionado no momento. Estas opções só entram em vigor se você ativar o OpenRouter.';
+    }
+  }
+
+  window.syncAiHubUI = () => {
+    renderAiHubSummary();
+    const aiGrid = $('#api-settings-grid');
+    if (aiGrid && aiHubState.aiItems.length && !aiGrid.contains(document.activeElement)) {
+      const hasTyped = Array.from(aiGrid.querySelectorAll('.api-setting-input')).some(inp => inp.dataset.isSecret === '1' && inp.value.trim());
+      if (!hasTyped) aiGrid.innerHTML = renderGroupedAiProviders(aiHubState.aiItems);
+    }
+  };
+
   async function loadCustomProvidersInline() {
     const listEl = $('#custom-providers-list');
     if (!listEl) return;
@@ -6312,39 +6973,124 @@ async function loadApiIntegrationsPanel() {
       const data = await api('/api/dashboard/ai-providers');
       const items = data.customProviders || [];
       const breakers = data.circuitBreakers || {};
+      aiHubState.customProviders = items;
+      aiHubState.circuitBreakers = breakers;
       listEl.innerHTML = items.length ? items.map(p => {
         const cb = breakers[p.id] || {};
+        const cbStatus = String(cb.status || 'operacional');
+        const isWarn = cbStatus === 'open' || cbStatus === 'degraded' || Boolean(cb.lastError);
         const rateInfo = (p.inputUsdPerMillion !== null && p.outputUsdPerMillion !== null)
           ? ` · $${p.inputUsdPerMillion}/$${p.outputUsdPerMillion} por 1M`
           : '';
-        const errInfo = cb.lastError ? `<div class="muted" style="color:#f59e0b;font-size:11px;margin-top:3px">⚠️ ${runtimeEscape(cb.lastError)}</div>` : '';
+        const errInfo = cb.lastError ? `<div class="ai-prov-error">${runtimeEscape(cb.lastError)}</div>` : '';
         return `
-          <div class="panel" style="padding:8px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <div>
-              <strong>${runtimeEscape(p.name)}</strong> <span class="badge-mini">${runtimeEscape(p.id)} · ${runtimeEscape(cb.status || 'operacional')}</span>
-              <div class="muted" style="font-size:12px">${runtimeEscape(p.defaultModel)} · ${runtimeEscape(p.baseUrl)}${rateInfo}</div>
+          <div class="ai-custom-prov-row">
+            <div class="ai-custom-prov-info">
+              <div class="ai-custom-prov-head">
+                <strong>${runtimeEscape(p.name)}</strong>
+                <span class="ai-prov-meta">
+                  <code>${runtimeEscape(p.id)}</code> · <span class="ai-prov-status ${isWarn ? 'is-warn' : 'is-ok'}">${runtimeEscape(cbStatus)}</span>
+                </span>
+              </div>
+              <div class="ai-custom-prov-sub">${runtimeEscape(p.defaultModel)} · ${runtimeEscape(p.baseUrl)}${rateInfo}</div>
               ${errInfo}
             </div>
             <button type="button" class="btn-secondary btn-sm" data-del-custom-prov="${runtimeEscape(p.id)}">Remover</button>
           </div>
         `;
-      }).join('') : '<p class="muted" style="font-size:12px">Nenhum provedor customizado cadastrado ainda.</p>';
+      }).join('') : '<p class="ai-empty-note">Nenhum provedor customizado cadastrado. Clique em "+ Novo Provedor" quando precisar conectar DeepSeek, Ollama, Mistral ou outro endpoint OpenAI-compatible.</p>';
+      renderAiHubSummary();
+      const aiGrid = $('#api-settings-grid');
+      if (aiGrid && aiHubState.aiItems.length && !aiGrid.contains(document.activeElement)) {
+        aiGrid.innerHTML = renderGroupedAiProviders(aiHubState.aiItems);
+      }
     } catch (err) {
       listEl.innerHTML = `<p class="muted">${runtimeEscape(err.message)}</p>`;
     }
   }
 
   window.loadAiHubExtras = async () => {
+    renderAiHubSummary();
     if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.admin) {
       await Promise.allSettled([
         loadCustomProvidersInline(),
         loadApiSettingsPanel()
       ]);
+      renderAiHubSummary();
     }
   };
 
+  $('#ai-hub-view')?.addEventListener('click', async (e) => {
+    const tabBtn = e.target.closest('[data-ai-tab]');
+    if (tabBtn) {
+      switchAiHubTab(tabBtn.dataset.aiTab);
+      return;
+    }
+
+    const clearBtn = e.target.closest('[data-clear-key]');
+    if (clearBtn) {
+      const fieldKey = clearBtn.dataset.clearKey;
+      try {
+        await api('/api/dashboard/api-settings', {
+          method: 'PUT',
+          body: JSON.stringify({ [fieldKey]: '__CLEAR__' })
+        });
+        setRuntimeFeedback('#api-settings-feedback', `Campo ${fieldKey} restaurado para .env.`);
+        await loadApiSettingsPanel();
+        await refreshConfiguredProviders({ reloadCatalogs: true });
+      } catch (err) {
+        setRuntimeFeedback('#api-settings-feedback', `Erro ao restaurar: ${err.message}`, true);
+      }
+    }
+  });
+
+  $('#admin-embedding-enabled')?.addEventListener('change', () => renderAiHubSummary());
+  $('#admin-agent-mode')?.addEventListener('change', () => renderAiHubSummary());
+
+  const setCustomFormOpen = (open) => {
+    const wrap = $('#ai-hub-custom-form-wrap');
+    const btn = $('#ai-hub-toggle-custom-form');
+    if (!wrap || !btn) return;
+    wrap.classList.toggle('hidden', !open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? 'Fechar Formulário' : '+ Novo Provedor';
+    if (open) $('#cp-id')?.focus();
+  };
+
+  $('#ai-hub-toggle-custom-form')?.addEventListener('click', () => {
+    const wrap = $('#ai-hub-custom-form-wrap');
+    setCustomFormOpen(wrap?.classList.contains('hidden'));
+  });
+  $('#ai-hub-cancel-custom-form')?.addEventListener('click', () => setCustomFormOpen(false));
+
+  $('#ai-hub-ping-btn')?.addEventListener('click', async () => {
+    const btn = $('#ai-hub-ping-btn');
+    const provider = $('#admin-ai-provider')?.value || state.adminConfig?.active?.ai?.activeProvider || '';
+    const model = $('#admin-ai-model')?.value || state.adminConfig?.draft?.ai?.activeModel || state.adminConfig?.active?.ai?.activeModel || '';
+    setButtonLoading(btn, true, 'Testando…');
+    try {
+      const res = await api('/api/dashboard/ping-ai', {
+        method: 'POST',
+        body: JSON.stringify({ provider, model })
+      });
+      if (res?.ok) {
+        const latency = res.latencyMs != null ? `${Math.round(res.latencyMs)} ms` : 'ok';
+        const usedProv = res.provider || provider || 'motor';
+        const usedModel = res.model || model || '';
+        setRuntimeFeedback('#ai-hub-feedback', `Teste concluído com sucesso em ${latency} (${usedProv}${usedModel ? ` · ${usedModel}` : ''}).`);
+      } else {
+        setRuntimeFeedback('#ai-hub-feedback', `Falha no teste do motor: ${res?.error || 'sem resposta válida'}.`, true);
+      }
+    } catch (err) {
+      setRuntimeFeedback('#ai-hub-feedback', `Erro ao testar motor: ${err.message}`, true);
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  });
+
   $('#overview-providers-toggle')?.addEventListener('click', () => {
     showView('ai-hub');
+    switchAiHubTab('providers');
   });
 
   $('#ai-hub-save-draft')?.addEventListener('click', async () => {
@@ -6375,6 +7121,7 @@ async function loadApiIntegrationsPanel() {
       await api('/api/dashboard/ai-providers', { method: 'POST', body: JSON.stringify(payload) });
       setRuntimeFeedback('#overview-providers-feedback', `Provedor "${payload.name}" (${payload.id}) cadastrado e pronto para roteamento/contingência!`);
       ['#cp-id', '#cp-name', '#cp-url', '#cp-key', '#cp-model', '#cp-rate-in', '#cp-rate-out'].forEach(sel => { if ($(sel)) $(sel).value = ''; });
+      setCustomFormOpen(false);
       await loadCustomProvidersInline();
       await refreshConfiguredProviders({ reloadCatalogs: true });
       renderOverview?.();

@@ -57,6 +57,49 @@ export function findFaq(text = '') {
   return findFaqInItems(text, FAQ);
 }
 
+/**
+ * Seleciona e ordena itens de FAQ mais relevantes para o turno atual,
+ * evitando que entradas importantes sejam cortadas por `.slice(0, 3000)`.
+ */
+export function selectRelevantFaqForPrompt(queryText = '', faqItems = [], { maxChars = 3600 } = {}) {
+  const list = Array.isArray(faqItems) ? faqItems.filter(item => item && item.enabled !== false) : [];
+  if (!list.length) return [];
+  const normQuery = normalize(queryText || '');
+  const queryWords = [...new Set(normQuery.split(/[^a-z0-9]+/).filter(w => w.length >= 3))];
+
+  const ranked = list.map((item, index) => {
+    let score = 0;
+    const keys = Array.isArray(item.keys) ? item.keys : [];
+    const qText = normalize(item.question || item.title || '');
+    const aText = normalize(item.answer || '');
+    for (const k of keys) {
+      const nk = normalize(k);
+      if (!nk) continue;
+      if (normQuery.includes(nk)) score += 10;
+      else if (queryWords.some(w => nk.includes(w) || w.includes(nk))) score += 4;
+    }
+    for (const w of queryWords) {
+      if (qText.includes(w)) score += 5;
+      else if (aText.includes(w)) score += 2;
+    }
+    return { item, score, index };
+  });
+
+  ranked.sort((a, b) => (b.score - a.score) || (a.index - b.index));
+
+  const selected = [];
+  let usedChars = 2; // []
+  for (const { item } of ranked) {
+    const serialized = JSON.stringify(item);
+    const needed = serialized.length + (selected.length ? 1 : 0);
+    if (selected.length > 0 && usedChars + needed > maxChars) continue;
+    selected.push(item);
+    usedChars += needed;
+    if (usedChars >= maxChars) break;
+  }
+  return selected;
+}
+
 /** Trecho "da Empresa" opcional, sem deixar espaços/artigos soltos. */
 const LIA_VERSION = (() => {
   try {
@@ -66,7 +109,7 @@ const LIA_VERSION = (() => {
 })();
 const companySuffix = companyName => (companyName ? ` da ${companyName}` : '');
 
-export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], plans = [], botConfig = {}, isOwner = false, telemetry = null, memoryItems = null } = {}) {
+export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], plans = [], botConfig = {}, isOwner = false, telemetry = null, memoryItems = null, learningInsights = [] } = {}) {
   const copilotMode = isOwner === true;
   const identity = resolveIdentity(botConfig);
   const business = botConfig.business || {};
@@ -168,6 +211,15 @@ export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], pl
     : [];
   const activeMemories = [...personalMemories, ...businessMemories].slice(0, 8);
   const memorySection = buildMemoryPromptSection(activeMemories);
+  const safeInsights = Array.isArray(learningInsights)
+    ? learningInsights
+        .map(item => String(typeof item === 'string' ? item : (item?.content || '')).replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .slice(0, 4)
+    : [];
+  const learningSection = safeInsights.length
+    ? `\n[APRENDIZADOS OPERACIONAIS VALIDADOS — REFERÊNCIA CONSULTIVA]\n${safeInsights.map(line => `- ${line.slice(0, 140)}`).join('\n')}`
+    : '';
   const recalledHistory = Array.isArray(session.recalledHistory) ? session.recalledHistory.slice(0, 10) : [];
   const historyRecallSection = session.historyRecallRequested
     ? (session.historyRecallMatched && recalledHistory.length
@@ -290,13 +342,12 @@ Você possui um conjunto completo de ferramentas operacionais conectadas ao seu 
 • "agendar_retorno_ou_followup": Ferramenta legada para follow-up interno de clientes. Não use para compromissos ou lembretes pessoais do responsável; esses devem ir ao Google Calendar.
 • "consultar_contato_ou_lead" e "atualizar_dados_crm": Consulta e atualização cadastral no CRM.
 • "consultar_base_conhecimento": Consulta dossiês e manuais operacionais das empresas.
-• "gerenciar_cobranca_pagamento": Gera cobrança Pix Copia e Cola, QR Code PNG e link de pagamento (/pix) para envio no WhatsApp. REGRAS OBRIGATÓRIAS:
-  1) INTERPRETE A INTENÇÃO, NÃO UMA PALAVRA OU FRASE EXATA: reconheça pedidos naturais de cobrança, como "faz um Pix", "quero cobrar", "gera uma cobrança", "manda o QR/copia e cola" ou "cobra esse valor", mesmo que a pessoa não use a palavra "Pix".
-  2) USE O CONTEXTO RECENTE: combine a mensagem atual com os turnos anteriores. Se o usuário já informou valor ou descrição, reutilize o dado mesmo que venha em outra mensagem, em ordem diferente, com abreviações, erros de digitação ou palavras informais. Não peça de novo algo que já foi informado.
-  3) ACEITE VALORES EM QUALQUER FORMA NATURAL: números, moeda e valores escritos por extenso (por exemplo, "20", "R$ 20,00", "vinte reais", "vinte e cinquenta"). Converta o valor para o formato numérico do argumento da ferramenta e extraia a descrição do contexto ao redor; não transforme a frase inteira do pedido em descrição.
-  4) Se a intenção de cobrança estiver clara e houver valor e descrição no pedido ou no histórico, EMITA "tool_calls": [{"name": "gerenciar_cobranca_pagamento", "args": {"valor": 20, "descricao": "descrição inferida do pedido"}}] imediatamente. Se faltar apenas um dado indispensável, pergunte só por esse dado, marque a continuação e não repita a pergunta depois que ele for respondido. Se o pedido estiver realmente ambíguo, faça uma pergunta curta de esclarecimento em vez de adivinhar.
-  5) Se a pessoa pedir explicitamente valor livre/sem valor fixo, use valor 0. Nunca use a frase do pedido como descrição quando ainda não houver detalhes e nunca responda apenas "já está anotado" ou "vou gerar o Pix" com "tool_calls": [].
-• "gerenciar_cobranca_pagamento": Gera link de pagamento oficial InfinitePay (Pix e Cartão) com confirmação automática por webhook e consulta status de pagamento ("acao": "criar_checkout" | "verificar_pagamento"). Use PREFERENCIALMENTE quando estiver configurado para gerar links de pagamento, Pix ou Cartão com confirmação automática, e para verificar se um pagamento foi concluído!
+• "gerenciar_cobranca_pagamento": Ferramenta unificada de cobranças e pagamentos ("acao": "criar_pix" | "criar_checkout" | "verificar_pagamento"). Gera Pix Copia e Cola + QR Code PNG + link (/pix), cria links de checkout InfinitePay (Pix e Cartão) com confirmação automática por webhook e consulta status de pagamento. REGRAS OBRIGATÓRIAS:
+  1) INTERPRETE A INTENÇÃO, NÃO UMA PALAVRA OU FRASE EXATA: reconheça pedidos naturais de cobrança, como "faz um Pix", "quero cobrar", "gera uma cobrança", "manda o QR/copia e cola", "gera link de cartão/checkout" ou "cobra esse valor".
+  2) USE O CONTEXTO RECENTE: combine a mensagem atual com os turnos anteriores. Se o usuário já informou valor ou descrição, reutilize o dado mesmo que venha em outra mensagem, em ordem diferente ou informal. Não peça de novo algo que já foi informado.
+  3) ACEITE VALORES EM QUALQUER FORMA NATURAL: números, moeda e valores escritos por extenso (por exemplo, "20", "R$ 20,00", "vinte reais"). Converta o valor para o formato numérico e extraia a descrição do contexto ao redor; não transforme a frase inteira do pedido em descrição.
+  4) Se a intenção de cobrança estiver clara e houver valor e descrição no pedido ou no histórico, EMITA "tool_calls": [{"name": "gerenciar_cobranca_pagamento", "args": {"acao": "criar_pix", "valor": 20, "descricao": "descrição inferida"}}] (ou "acao": "criar_checkout" quando o checkout InfinitePay for preferido/solicitado, ou "acao": "verificar_pagamento" para conferir status).
+  5) Se a pessoa pedir explicitamente valor livre/sem valor fixo em Pix, use valor 0. Nunca responda apenas "já está anotado" ou "vou gerar o Pix" com "tool_calls": [].
 • "consultar_planilha_google": Lê ou busca preços, estoque e dados no Google Sheets (e adiciona linhas quando solicitado).
 • "gerenciar_drive_google": Lista, busca e envia catálogos, contratos ou PDFs do Google Drive no WhatsApp.
 • "consultar_dados_brasil": Consulta CEP (ViaCEP/BrasilAPI), dados cadastrais de CNPJ e feriados nacionais brasileiros.
@@ -424,8 +475,7 @@ ${(botConfig?.ai?.agentMode === 'super_agente' || botConfig?.ai?.enableToolCalli
    • "consultar_base_conhecimento": {"termo": "..."} - busca informações e regras APENAS quando houver base de conhecimento vinculada ao produto/sistema; NÃO chame em saudações ("Oi", "Como pode ajudar?") ou pedidos de pagamento.
    • "atualizar_dados_crm": {"interesse": "...", "observacoes": "...", "estagio": "lead|qualificacao|proposta"} - atualiza interesses e status do cliente no funil.
    • "consultar_saude_infra": {"target": "geral|dokku|chatwoot|postgres"} - diagnostica a saúde dos servidores, containers e banco de dados.
-${googleCalendarAvailable ? '   • "gerenciar_agenda_google": {"action": "consultar_livres|criar_evento", "summary": "...", "start": "...", "end": "..."} - consulta horários vagos e sincroniza eventos no Google Agenda. Só confirme disponibilidade ou criação depois de receber sucesso da ferramenta; nunca diga apenas "vou consultar" e encerre o turno. Para criar um evento para o cliente, apresente data/horário e pergunte se ele confirma antes de chamar a ferramenta.\n' : ''}   • "gerenciar_cobranca_pagamento": {"valor": 0, "descricao": "..."} - gera Pix Copia e Cola, QR Code e link de pagamento (/pix) no WhatsApp. Quando o cliente pedir Pix de forma genérica, pergunte naturalmente se prefere *só a chave*, *código copia e cola* ou *checkout* (somente se houver valor definido e checkout configurado). Se ele escolher copia e cola ou checkout, aceite a resposta em qualquer posição e use o valor já informado no histórico; se faltar valor, pergunte apenas o valor. Use "valor": 0 somente para chave Pix ou quando o cliente pedir explicitamente valor livre, e NUNCA transfira para ${owner} por causa de pedido de chave Pix!
-   • "gerenciar_cobranca_pagamento": {"acao": "criar_pix|criar_checkout|verificar_pagamento", "valor": 150.0, "descricao": "..."} - gera link de checkout InfinitePay (Pix/Cartão) com confirmação automática e consulta status de pagamento.
+${googleCalendarAvailable ? '   • "gerenciar_agenda_google": {"action": "consultar_livres|criar_evento", "summary": "...", "start": "...", "end": "..."} - consulta horários vagos e sincroniza eventos no Google Agenda. Só confirme disponibilidade ou criação depois de receber sucesso da ferramenta; nunca diga apenas "vou consultar" e encerre o turno. Para criar um evento para o cliente, apresente data/horário e pergunte se ele confirma antes de chamar a ferramenta.\n' : ''}   • "gerenciar_cobranca_pagamento": {"acao": "criar_pix|criar_checkout|verificar_pagamento", "valor": 0, "descricao": "..."} - gera Pix Copia e Cola + QR Code (/pix), link de checkout InfinitePay (Pix/Cartão) com confirmação automática e consulta status de pagamento. Quando o cliente pedir Pix de forma genérica, pergunte naturalmente se prefere *só a chave*, *código copia e cola* ou *checkout* (somente se houver valor definido e checkout configurado). Se ele escolher copia e cola ou checkout, aceite a resposta em qualquer posição e use o valor já informado no histórico; se faltar valor, pergunte apenas o valor. Use "valor": 0 somente para chave Pix ou quando o cliente pedir explicitamente valor livre, e NUNCA transfira para ${owner} por causa de pedido de chave Pix!
 ${googleSheetsAvailable ? '   • "consultar_planilha_google": {"acao": "ler_intervalo|buscar_linhas", "busca": "..."} - consulta preços, estoque e catálogo no Google Sheets.\n' : ''}${googleDriveAvailable ? '   • "gerenciar_drive_google": {"acao": "buscar_arquivo|enviar_arquivo_whatsapp", "busca": "...", "fileId": "..."} - busca e envia catálogos/contratos em PDF do Google Drive.\n' : ''}   • "consultar_dados_brasil": {"acao": "consultar_cep|consultar_cnpj|consultar_feriados", "cep": "...", "cnpj": "..."} - consulta endereço por CEP, CNPJ ou feriados nacionais.
 ${webSearchAvailable ? '   • "consultar_web": {"query": "..."} - pesquisa a web e retorna síntese, consultas e fontes.' : ''}
    - REGRA ANTI-MENTIRA E SEM PROMESSA VAZIA: NUNCA diga "vou buscar", "estou procurando", "só um instante que já envio" ou "aqui está o arquivo/contrato" sem ter executado uma ferramenta real que retornou o dado ou arquivo.${unavailableGoogleRule}`
@@ -495,10 +545,10 @@ ${(() => {
     return ctxBlock;
   })()}
 
-[HORÁRIO LOCAL] ${local}${memorySection}${historyRecallSection}${crossModelContinuitySection}${typeof botConfig?.ai?.clientPrompt === 'string' && botConfig.ai.clientPrompt.trim() ? `\n[PROMPT_CUSTOMIZADO_DE_ATENDIMENTO]\n${botConfig.ai.clientPrompt.trim().slice(0, 8000)}\n[/PROMPT_CUSTOMIZADO_DE_ATENDIMENTO]` : ''}${session.sectorPromptInstructions ? `\n[INSTRUÇÕES DO SETOR (${String(session.sectorName || session.sectorId || 'Ativo')})]\n${String(session.sectorPromptInstructions).trim().slice(0, 2000)}` : ''}${session.notALead ? `\n[PERFIL DO CONTATO: NÃO É LEAD — Evite abordagem comercial, qualificação de funil ou ofertas de venda não solicitadas.]` : ''}${session.aiContext ? `\n[CONTEXTO ESPECÍFICO DESTE CONTATO — PRIORIDADE NO ATENDIMENTO]\n${String(session.aiContext).trim().slice(0, 2000)}` : ''}
+[HORÁRIO LOCAL] ${local}${memorySection}${learningSection}${historyRecallSection}${crossModelContinuitySection}${typeof botConfig?.ai?.clientPrompt === 'string' && botConfig.ai.clientPrompt.trim() ? `\n[PROMPT_CUSTOMIZADO_DE_ATENDIMENTO]\n${botConfig.ai.clientPrompt.trim().slice(0, 8000)}\n[/PROMPT_CUSTOMIZADO_DE_ATENDIMENTO]` : ''}${session.sectorPromptInstructions ? `\n[INSTRUÇÕES DO SETOR (${String(session.sectorName || session.sectorId || 'Ativo')})]\n${String(session.sectorPromptInstructions).trim().slice(0, 2000)}` : ''}${session.notALead ? `\n[PERFIL DO CONTATO: NÃO É LEAD — Evite abordagem comercial, qualificação de funil ou ofertas de venda não solicitadas.]` : ''}${session.aiContext ? `\n[CONTEXTO ESPECÍFICO DESTE CONTATO — PRIORIDADE NO ATENDIMENTO]\n${String(session.aiContext).trim().slice(0, 2000)}` : ''}
   [CLIENTE] ${JSON.stringify({ clientName: session.clientName || session.contactName || null, subject: session.subject || null, sectorName: session.sectorName || null, sentiment: session.sentiment || null, contextSummary: session.contextSummary || null, conversationState: session.conversationState || null, supportModeEnabled: Boolean(session.supportModeEnabled), knowledgeBaseId: session.knowledgeBaseId || null, contactRole: session.contactRole || null, contactNotes: session.contactNotes || null, aiContext: session.aiContext || null, notALead: Boolean(session.notALead) })}
 [MENSAGENS PADRÃO] ${JSON.stringify(messagesBase)}
-[FAQ] ${JSON.stringify(faq).slice(0, 3000)}`;
+[FAQ] ${JSON.stringify(selectRelevantFaqForPrompt(session.lastUserText || session.contextSummary || '', faq, { maxChars: 3600 }))}`;
 }
 
 export function inspectClientKnowledgeContext({ session = {}, faq = [] } = {}) {
