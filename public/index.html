@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/dashboard/styles.css?v=20261129b" />
+  <link rel="stylesheet" href="/dashboard/styles.css?v=20261129c" />
   <script>try{if(localStorage.getItem('lia_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch{}</script>
 </head>
 <body>
@@ -1879,6 +1879,93 @@
 
           <div id="metrics-data-source" class="ops-row panel" style="padding:12px 18px;">Carregando telemetria…</div>
 
+          <section id="metrics-budget-panel" class="panel metrics-section budget-mgr-panel">
+            <div class="panel-head budget-mgr-head">
+              <div>
+                <strong>Gerenciamento de Orçamento &amp; Alertas por Modelo</strong>
+                <span>Limites mensais em USD e alertas automáticos integrados ao consumo em tempo real (UTC)</span>
+              </div>
+              <button type="button" id="metrics-budget-new-btn" class="admin-primary-btn btn-sm" data-role="admin">
+                + Novo alerta
+              </button>
+            </div>
+
+            <div id="metrics-budget-summary" class="budget-kpi-strip" aria-live="polite">
+              <div class="budget-kpi-cell">
+                <span class="budget-kpi-label">Orçamento mensal</span>
+                <strong id="budget-kpi-total" class="budget-kpi-value mono-num">—</strong>
+                <span id="budget-kpi-rules" class="budget-kpi-sub">Nenhuma regra ativa</span>
+              </div>
+              <div class="budget-kpi-cell">
+                <span class="budget-kpi-label">Consumo monitorado (UTC)</span>
+                <strong id="budget-kpi-spent" class="budget-kpi-value mono-num">US$ 0.0000</strong>
+                <span id="budget-kpi-pct" class="budget-kpi-sub">Integração em tempo real</span>
+              </div>
+              <div class="budget-kpi-cell">
+                <span class="budget-kpi-label">Alertas ativos</span>
+                <strong id="budget-kpi-alerts" class="budget-kpi-value mono-num">0</strong>
+                <span id="budget-kpi-alert-desc" class="budget-kpi-sub">Dentro dos limites</span>
+              </div>
+            </div>
+
+            <div id="metrics-budget-alerts-banner" class="budget-alert-banner hidden" role="alert"></div>
+
+            <form id="metrics-budget-form" class="budget-inline-form hidden" data-role="admin" novalidate>
+              <div class="budget-form-head">
+                <strong id="budget-form-title">Novo alerta de orçamento</strong>
+                <span class="budget-form-hint">Aplicado imediatamente nas métricas, bloqueio preventivo e notificações</span>
+              </div>
+              <input type="hidden" id="budget-edit-index" value="-1" />
+              <div class="budget-form-grid">
+                <label class="budget-field">
+                  <span>Provedor</span>
+                  <select id="budget-field-provider">
+                    <option value="">Global (todos os provedores)</option>
+                    <option value="gemini">Gemini</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="groq">Groq</option>
+                    <option value="nvidia">NVIDIA</option>
+                    <option value="qwen">Qwen</option>
+                    <option value="cloudflare">Cloudflare</option>
+                  </select>
+                </label>
+                <label class="budget-field budget-field-wide">
+                  <span>Modelo de IA (opcional)</span>
+                  <input id="budget-field-model" type="text" list="metrics-budget-models-list" maxlength="160" placeholder="Deixe vazio para limitar todo o provedor" autocomplete="off" />
+                  <datalist id="metrics-budget-models-list"></datalist>
+                </label>
+                <label class="budget-field">
+                  <span>Teto mensal (USD)</span>
+                  <input id="budget-field-amount" type="number" step="0.01" min="0.01" max="1000000" placeholder="25.00" required />
+                </label>
+                <label class="budget-field">
+                  <span>Aviso (%)</span>
+                  <input id="budget-field-warn" type="number" step="1" min="1" max="99" value="75" required />
+                </label>
+                <label class="budget-field">
+                  <span>Crítico (%)</span>
+                  <input id="budget-field-critical" type="number" step="1" min="1" max="100" value="95" required />
+                </label>
+              </div>
+              <div class="budget-form-foot">
+                <label class="budget-checkbox">
+                  <input id="budget-field-notify" type="checkbox" checked />
+                  <span>Disparar notificação no navegador/PC ao atingir os limites</span>
+                </label>
+                <div class="budget-form-actions">
+                  <button type="button" id="metrics-budget-cancel-btn" class="admin-ghost-btn btn-sm">Cancelar</button>
+                  <button type="submit" id="metrics-budget-save-btn" class="admin-primary-btn btn-sm">Salvar e Aplicar</button>
+                </div>
+              </div>
+              <div id="metrics-budget-feedback" class="admin-feedback hidden" role="status"></div>
+            </form>
+
+            <div id="metrics-budget-list" class="budget-rules-list">
+              <div class="budget-empty-state">Carregando regras de orçamento…</div>
+            </div>
+          </section>
+
           <section class="panel metrics-section">
             <div class="panel-head">
               <div>
@@ -1895,7 +1982,7 @@
                     <th>Tokens (Entrada / Saída)</th>
                     <th>Latência Média</th>
                     <th>Custo Mês UTC</th>
-                    <th>Orçamento / Uso</th>
+                    <th>Orçamento / Alerta</th>
                   </tr>
                 </thead>
                 <tbody id="metrics-provider-model">
@@ -1905,7 +1992,7 @@
             </div>
           </section>
 
-          <details class="config-accordion panel" data-role="admin">
+          <details id="metrics-tariffs-accordion" class="config-accordion panel" data-role="admin">
             <summary class="config-accordion-head">
               <div class="acc-title-group">
                 <span class="acc-icon tint-mint">

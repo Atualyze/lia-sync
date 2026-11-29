@@ -72,11 +72,140 @@ function resolveModelRate(rates, provider, model) {
 function budgetList(config = {}) {
   return (Array.isArray(config.monthlyBudgets) ? config.monthlyBudgets : [])
     .filter(item => item && Number.isFinite(Number(item.amountUsd)) && Number(item.amountUsd) > 0)
-    .map(item => ({
-      provider: String(item.provider || '').toLowerCase(),
-      model: String(item.model || '').trim(),
-      amountUsd: Number(item.amountUsd)
-    }));
+    .map(item => {
+      const rawWarn = item.warnPercent === undefined || item.warnPercent === '' ? 75 : Number(item.warnPercent);
+      const warnPercent = Number.isFinite(rawWarn) ? Math.min(99, Math.max(1, Math.round(rawWarn))) : 75;
+      const rawCrit = item.criticalPercent === undefined || item.criticalPercent === '' ? 95 : Number(item.criticalPercent);
+      const criticalPercent = Number.isFinite(rawCrit) ? Math.min(100, Math.max(warnPercent, Math.round(rawCrit))) : Math.max(warnPercent, 95);
+      return {
+        provider: String(item.provider || '').trim().toLowerCase(),
+        model: String(item.model || '').trim(),
+        amountUsd: roundUsd(Number(item.amountUsd)),
+        warnPercent,
+        criticalPercent,
+        notifyEnabled: item.notifyEnabled !== false
+      };
+    });
+}
+
+function resolveRowBudget(budgets, provider, model) {
+  const normProv = String(provider || '').trim().toLowerCase();
+  const normModel = String(model || '').trim();
+  const exact = budgets.find(item => item.provider === normProv && item.model === normModel);
+  if (exact) return { budget: exact, scope: 'model' };
+  const provWide = budgets.find(item => item.provider === normProv && !item.model);
+  if (provWide) return { budget: provWide, scope: 'provider' };
+  const modelOnly = budgets.find(item => !item.provider && item.model === normModel);
+  if (modelOnly) return { budget: modelOnly, scope: 'model' };
+  const globalRule = budgets.find(item => !item.provider && !item.model);
+  if (globalRule) return { budget: globalRule, scope: 'global' };
+  return { budget: null, scope: null };
+}
+
+function classifyBudgetStatus({ usagePercent, warnPercent, criticalPercent, missingRate }) {
+  if (missingRate) return 'unpriced';
+  if (usagePercent === null || usagePercent === undefined) return 'ok';
+  if (usagePercent >= 100) return 'exceeded';
+  if (usagePercent >= criticalPercent) return 'critical';
+  if (usagePercent >= warnPercent) return 'warning';
+  return 'ok';
+}
+
+const BUDGET_STATUS_RANK = { exceeded: 0, critical: 1, warning: 2, unpriced: 3, ok: 4 };
+
+export function evaluateBudgets(byProviderModel = [], aiConfig = {}, nowValue = new Date()) {
+  const now = nowValue instanceof Date ? nowValue : new Date(nowValue);
+  const budgets = budgetList(aiConfig);
+  const daysElapsed = Math.max(1, now.getUTCDate());
+  const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+  const rows = Array.isArray(byProviderModel) ? byProviderModel : [];
+  const monitoredKeys = new Set();
+
+  const evaluated = budgets.map(rule => {
+    const scope = rule.model ? 'model' : (rule.provider ? 'provider' : 'global');
+    const matching = rows.filter(row => {
+      const rProv = String(row.provider || '').trim().toLowerCase();
+      const rModel = String(row.model || '').trim();
+      if (rule.provider && rule.model) return rProv === rule.provider && rModel === rule.model;
+      if (rule.provider) return rProv === rule.provider;
+      if (rule.model) return rModel === rule.model;
+      return true;
+    });
+    for (const row of matching) {
+      monitoredKeys.add(`${String(row.provider || '').toLowerCase()}:${String(row.model || '')}`);
+    }
+    const requests = matching.reduce((sum, r) => sum + Math.max(0, safeNumber(r.monthlyRequests ?? r.requests)), 0);
+    const pricedRows = matching.filter(r => r.monthlyEstimatedUsd !== null && r.monthlyEstimatedUsd !== undefined);
+    const unpricedActiveRows = matching.filter(
+      r => Math.max(0, safeNumber(r.monthlyRequests ?? r.requests)) > 0 && (r.monthlyEstimatedUsd === null || r.monthlyEstimatedUsd === undefined)
+    );
+    const spentUsd = roundUsd(pricedRows.reduce((sum, r) => sum + Math.max(0, safeNumber(r.monthlyEstimatedUsd)), 0));
+    const missingRate = requests > 0 && pricedRows.length === 0 && unpricedActiveRows.length > 0;
+    const partialPricing = unpricedActiveRows.length > 0 && pricedRows.length > 0;
+    const usagePercent = missingRate ? null : Number(((spentUsd / rule.amountUsd) * 100).toFixed(1));
+    const remainingUsd = missingRate ? null : roundUsd(Math.max(0, rule.amountUsd - spentUsd));
+    const projectedMonthlyUsd = missingRate ? null : roundUsd((spentUsd / daysElapsed) * daysInMonth);
+    const projectedUsagePercent = projectedMonthlyUsd === null ? null : Number(((projectedMonthlyUsd / rule.amountUsd) * 100).toFixed(1));
+    const status = classifyBudgetStatus({
+      usagePercent,
+      warnPercent: rule.warnPercent,
+      criticalPercent: rule.criticalPercent,
+      missingRate
+    });
+    return {
+      provider: rule.provider,
+      model: rule.model,
+      scope,
+      amountUsd: rule.amountUsd,
+      warnPercent: rule.warnPercent,
+      criticalPercent: rule.criticalPercent,
+      notifyEnabled: rule.notifyEnabled,
+      requests,
+      spentUsd: missingRate ? null : spentUsd,
+      remainingUsd,
+      usagePercent,
+      projectedMonthlyUsd,
+      projectedUsagePercent,
+      missingRate,
+      partialPricing,
+      status
+    };
+  }).sort((a, b) => (BUDGET_STATUS_RANK[a.status] - BUDGET_STATUS_RANK[b.status]) || ((b.usagePercent ?? -1) - (a.usagePercent ?? -1)));
+
+  const globalRule = evaluated.find(item => item.scope === 'global');
+  const providerRuleSet = new Set(evaluated.filter(item => item.scope === 'provider').map(item => item.provider));
+  const totalBudgetUsd = globalRule
+    ? globalRule.amountUsd
+    : roundUsd(evaluated.reduce((sum, item) => {
+      if (item.scope === 'model' && item.provider && providerRuleSet.has(item.provider)) return sum;
+      return sum + item.amountUsd;
+    }, 0));
+
+  let totalSpentUsd = 0;
+  for (const row of rows) {
+    const rowKey = `${String(row.provider || '').toLowerCase()}:${String(row.model || '')}`;
+    if (monitoredKeys.has(rowKey) && row.monthlyEstimatedUsd !== null && row.monthlyEstimatedUsd !== undefined) {
+      totalSpentUsd += Math.max(0, safeNumber(row.monthlyEstimatedUsd));
+    }
+  }
+  totalSpentUsd = roundUsd(totalSpentUsd);
+
+  const exceededCount = evaluated.filter(item => item.status === 'exceeded').length;
+  const criticalCount = evaluated.filter(item => item.status === 'critical').length;
+  const warningCount = evaluated.filter(item => item.status === 'warning').length;
+  const alertCount = exceededCount + criticalCount + warningCount;
+
+  return {
+    ruleCount: evaluated.length,
+    totalBudgetUsd,
+    totalSpentUsd,
+    overallUsagePercent: totalBudgetUsd > 0 ? Number(((totalSpentUsd / totalBudgetUsd) * 100).toFixed(1)) : null,
+    alertCount,
+    warningCount,
+    criticalCount,
+    exceededCount,
+    budgets: evaluated
+  };
 }
 
 function isCurrentMonth(timestamp, now) {
@@ -155,14 +284,22 @@ export function summarizePersistentCalls(rows = [], aiConfig = {}, nowValue = ne
       : null;
     const estimatedUsd = rate && group.failedRequests === 0 ? knownUsd : null;
     const monthlyEstimatedUsd = rate && group.monthlyFailedRequests === 0 ? knownMonthlyUsd : null;
-    const budget = budgets.find(item => item.provider === group.provider && item.model === group.model)
-      || budgets.find(item => item.provider === group.provider && !item.model)
-      || budgets.find(item => !item.provider && !item.model)
-      || null;
+    const { budget, scope: budgetScope } = resolveRowBudget(budgets, group.provider, group.model);
     if (group.monthlyRequests) {
       if (!rate) monthlyMissingRates++;
       else monthlyKnownUsd += knownMonthlyUsd;
     }
+    const budgetUsagePercent = budget && monthlyEstimatedUsd !== null
+      ? Number(((monthlyEstimatedUsd / budget.amountUsd) * 100).toFixed(1))
+      : null;
+    const budgetStatus = !budget
+      ? 'none'
+      : classifyBudgetStatus({
+        usagePercent: budgetUsagePercent,
+        warnPercent: budget.warnPercent,
+        criticalPercent: budget.criticalPercent,
+        missingRate: group.monthlyRequests > 0 && monthlyEstimatedUsd === null
+      });
     return {
       ...group,
       avgLatencyMs: group.requests ? Math.round(group.totalLatencyMs / group.requests) : 0,
@@ -172,7 +309,11 @@ export function summarizePersistentCalls(rows = [], aiConfig = {}, nowValue = ne
       tokenUsageComplete: group.failedRequests === 0,
       monthlyTokenUsageComplete: group.monthlyFailedRequests === 0,
       budgetUsd: budget?.amountUsd ?? null,
-      budgetUsagePercent: budget && monthlyEstimatedUsd !== null ? Number(((monthlyEstimatedUsd / budget.amountUsd) * 100).toFixed(1)) : null
+      budgetUsagePercent,
+      budgetWarnPercent: budget?.warnPercent ?? null,
+      budgetCriticalPercent: budget?.criticalPercent ?? null,
+      budgetScope,
+      budgetStatus
     };
   }).sort((a, b) => b.requests - a.requests || a.provider.localeCompare(b.provider));
 
@@ -265,6 +406,7 @@ export function summarizePersistentCalls(rows = [], aiConfig = {}, nowValue = ne
       unknownUsageModels: byProviderModel.filter(item => item.monthlyFailedRequests > 0).map(item => ({ provider: item.provider, model: item.model, failedRequests: item.monthlyFailedRequests })),
       note: `Estimativa calculada com tarifas versionadas (incluindo provedores customizados e modelos :free = $0); não representa faturamento confirmado pelo provedor. Falhas não têm tokens/custos presumidos; o subtotal conhecido exclui essas chamadas.${truncated ? ' Histórico limitado a 5.000 chamadas; o custo total pode estar subestimado.' : ''}`
     },
+    budgetSummary: evaluateBudgets(byProviderModel, aiConfig, now),
     circuitBreakers: {},
     recentCalls,
     recentErrors

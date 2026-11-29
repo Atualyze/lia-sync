@@ -21,6 +21,8 @@ import { isOwnerKey, OWNER_SELF_KEY } from '../core/identity.mjs';
 import { isHumanHandoffActive, enterHumanHandoff, resumeHumanHandoff } from '../flow/human-handoff-state.mjs';
 import { listKnowledgeBases, saveKnowledgeBase } from '../knowledge-bases.mjs';
 import { resolveGoogleAccessToken } from '../tools/google_auth.mjs';
+import { evaluateBudgets } from '../operations.mjs';
+import { notificationHub as defaultNotificationHub } from '../notifications.mjs';
 
 function sameInstancePhone(a, b) {
   const na = normalizePhone(String(a || '').replace(/@.*$/, '').replace(/\D/g, ''));
@@ -821,7 +823,39 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
 }
 
 // Modelos/estrutura/métricas/ping de IA do painel (executadas após as rotas administrativas).
-export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtimeAI, readinessCheck, adminConfig, operationsStore, aiBudgetGate }) {
+function emitBudgetThresholdAlerts(budgetSummary, hub) {
+  if (!hub || typeof hub.emit !== 'function') return;
+  const rules = Array.isArray(budgetSummary?.budgets) ? budgetSummary.budgets : [];
+  for (const rule of rules) {
+    if (rule.notifyEnabled === false) continue;
+    if (rule.status !== 'warning' && rule.status !== 'critical' && rule.status !== 'exceeded') continue;
+    const scopeLabel = rule.model
+      ? `${rule.provider ? `${rule.provider} / ` : ''}${rule.model}`
+      : (rule.provider ? `provedor ${rule.provider}` : 'orçamento global');
+    const severity = rule.status === 'exceeded' || rule.status === 'critical' ? 'urgent' : 'warning';
+    const pctLabel = rule.usagePercent !== null && rule.usagePercent !== undefined ? `${rule.usagePercent}%` : '';
+    const title = rule.status === 'exceeded'
+      ? `Orçamento excedido: ${scopeLabel}`
+      : (rule.status === 'critical'
+        ? `Alerta crítico de gasto (${pctLabel}): ${scopeLabel}`
+        : `Alerta de orçamento (${pctLabel}): ${scopeLabel}`);
+    const spentStr = Number.isFinite(Number(rule.spentUsd)) ? Number(rule.spentUsd).toFixed(4) : '0.0000';
+    const limitStr = Number.isFinite(Number(rule.amountUsd)) ? Number(rule.amountUsd).toFixed(2) : '0.00';
+    const threshold = rule.status === 'warning' ? rule.warnPercent : (rule.status === 'critical' ? rule.criticalPercent : 100);
+    hub.emit({
+      type: 'system_alert',
+      severity,
+      title,
+      body: `Consumo mensal em US$ ${spentStr} de US$ ${limitStr} (alerta de ${threshold}% atingido).`,
+      view: 'metrics',
+      tag: `lia-budget-${rule.provider || 'global'}-${rule.model || 'all'}`,
+      dedupeKey: `budget-alert:${rule.provider || 'global'}:${rule.model || '*'}:${rule.status}`,
+      dedupeWindowMs: 3600000
+    });
+  }
+}
+
+export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtimeAI, readinessCheck, adminConfig, operationsStore, aiBudgetGate, notificationHub = defaultNotificationHub }) {
   if (req.method === 'GET' && u.pathname === '/api/dashboard/health-summary') {
     const readiness = await readinessCheck();
     const metrics = getAIMetrics();
@@ -920,9 +954,10 @@ export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtime
     });
   }
   if (req.method === 'GET' && u.pathname === '/api/dashboard/metrics') {
+    const activeAiConfig = adminConfig?.active?.ai || {};
     let metrics;
     try {
-      metrics = await operationsStore.listPersistentCalls(adminConfig?.active?.ai || {});
+      metrics = await operationsStore.listPersistentCalls(activeAiConfig);
       metrics.circuitBreakers = getCircuitBreakers();
     } catch (error) {
       metrics = getAIMetrics();
@@ -934,6 +969,10 @@ export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtime
         missingRateModels: [], note: 'Custo não calculado: telemetria persistente ou tabela de tarifas não disponível.'
       };
     }
+    if (!metrics.budgetSummary) {
+      metrics.budgetSummary = evaluateBudgets(metrics.byProviderModel || [], activeAiConfig);
+    }
+    emitBudgetThresholdAlerts(metrics.budgetSummary, notificationHub);
     const sessions = Object.values(store.sessions);
     return json(res, 200, {
       freeTierQuotas: getFreeTierQuotaSnapshot(),
@@ -947,6 +986,68 @@ export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtime
         simSessions: sessions.filter(s => s.phone?.startsWith('sim:') || s.origin === 'simulation').length,
         handoffWaiting: sessions.filter(s => isHumanHandoffActive(s)).length
       }
+    });
+  }
+  if (req.method === 'PUT' && u.pathname === '/api/dashboard/metrics/budgets') {
+    let body;
+    try { body = await readBody(req); } catch { return json(res, 400, { ok: false, error: 'invalid_json' }); }
+    if (!adminConfig || typeof adminConfig.updateDraft !== 'function') {
+      return json(res, 503, { ok: false, error: 'admin_config_unavailable' });
+    }
+    if (!Array.isArray(body?.monthlyBudgets)) {
+      return json(res, 400, { ok: false, error: 'invalid_budgets_payload', errors: ['monthlyBudgets deve ser uma lista.'] });
+    }
+    const seenKeys = new Set();
+    const normalized = [];
+    for (const raw of body.monthlyBudgets) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return json(res, 400, { ok: false, error: 'validation_failed', errors: ['Cada limite mensal deve ser um objeto válido.'] });
+      }
+      const provider = typeof raw.provider === 'string' ? raw.provider.trim().toLowerCase() : '';
+      const model = typeof raw.model === 'string' ? raw.model.trim() : '';
+      const dedupeKey = `${provider}::${model}`;
+      if (seenKeys.has(dedupeKey)) {
+        return json(res, 400, { ok: false, error: 'duplicate_budget_rule', errors: [`Já existe um orçamento configurado para ${provider || 'global'}${model ? ` / ${model}` : ''}.`] });
+      }
+      seenKeys.add(dedupeKey);
+      const entry = {
+        amountUsd: Number(raw.amountUsd),
+        warnPercent: raw.warnPercent === undefined || raw.warnPercent === '' ? 75 : Math.round(Number(raw.warnPercent)),
+        criticalPercent: raw.criticalPercent === undefined || raw.criticalPercent === '' ? 95 : Math.round(Number(raw.criticalPercent)),
+        notifyEnabled: raw.notifyEnabled !== false
+      };
+      if (provider) entry.provider = provider;
+      if (model) entry.model = model;
+      normalized.push(entry);
+    }
+    const actor = req.dashboardAuth?.email || req.dashboardAuth?.userId || 'dashboard';
+    const nextDraft = structuredClone(adminConfig.draft || adminConfig.active || {});
+    nextDraft.ai = { ...(nextDraft.ai || {}), monthlyBudgets: normalized };
+    const upd = await adminConfig.updateDraft(nextDraft, actor);
+    if (upd?.ok === false) {
+      return json(res, 400, { ok: false, error: 'validation_failed', errors: upd.errors || ['Limites inválidos.'] });
+    }
+    let published = false;
+    if (body.publishNow !== false && typeof adminConfig.publish === 'function') {
+      const pub = await adminConfig.publish(actor);
+      if (pub?.ok === false && !pub.noChanges) {
+        return json(res, 400, { ok: false, error: 'publish_failed', errors: pub.errors || ['Falha ao publicar orçamento.'] });
+      }
+      published = true;
+    }
+    try {
+      await operationsStore?.audit({
+        actorId: req.dashboardAuth?.userId,
+        action: 'ai_budgets_updated',
+        entityType: 'ai_budgets',
+        metadata: { count: normalized.length, published }
+      });
+    } catch { /* auditoria best-effort quando banco indisponível */ }
+    return json(res, 200, {
+      ok: true,
+      published,
+      monthlyBudgets: normalized,
+      snapshot: typeof adminConfig.snapshot === 'function' ? adminConfig.snapshot() : null
     });
   }
   if (req.method === 'POST' && u.pathname === '/api/dashboard/metrics/reset') {

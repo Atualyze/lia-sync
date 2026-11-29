@@ -291,7 +291,20 @@ const validate = (value, { requirePublishedAI = true } = {}) => {
   const allowedProviders = new Set(['gemini', 'groq', 'nvidia', 'openrouter', 'qwen', 'openai', 'cloudflare', ...customProviderIds]);
   const validNonNegativeAmount = amount => (typeof amount === 'number' || typeof amount === 'string') && String(amount).trim() !== '' && Number.isFinite(Number(amount)) && Number(amount) >= 0;
   if (value.ai?.pricingRates !== undefined && (!Array.isArray(value.ai.pricingRates) || value.ai.pricingRates.length > 100 || value.ai.pricingRates.some(rate => !allowedProviders.has(rate?.provider) || typeof rate?.model !== 'string' || !rate.model.trim() || !validNonNegativeAmount(rate.inputUsdPerMillion) || !validNonNegativeAmount(rate.outputUsdPerMillion)))) errors.push('Tarifas precisam ser uma lista válida por provedor/modelo e valores USD por milhão de tokens.');
-  if (value.ai?.monthlyBudgets !== undefined && (!Array.isArray(value.ai.monthlyBudgets) || value.ai.monthlyBudgets.length > 100 || value.ai.monthlyBudgets.some(budget => !Number.isFinite(Number(budget?.amountUsd)) || Number(budget.amountUsd) <= 0 || (budget.provider && !allowedProviders.has(budget.provider)) || (budget.model !== undefined && typeof budget.model !== 'string')))) errors.push('Limites mensais precisam ser valores USD positivos com provedor/modelo opcionais.');
+  const validMonthlyBudget = budget => {
+    if (!budget || typeof budget !== 'object' || Array.isArray(budget)) return false;
+    const amountUsd = Number(budget.amountUsd);
+    if (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > 1_000_000) return false;
+    if (budget.provider !== undefined && budget.provider !== '' && !allowedProviders.has(String(budget.provider).toLowerCase())) return false;
+    if (budget.model !== undefined && (typeof budget.model !== 'string' || budget.model.length > 160)) return false;
+    const warnPct = budget.warnPercent === undefined || budget.warnPercent === '' ? 75 : Number(budget.warnPercent);
+    const critPct = budget.criticalPercent === undefined || budget.criticalPercent === '' ? 95 : Number(budget.criticalPercent);
+    if (!Number.isFinite(warnPct) || warnPct < 1 || warnPct > 99) return false;
+    if (!Number.isFinite(critPct) || critPct < warnPct || critPct > 100) return false;
+    if (budget.notifyEnabled !== undefined && typeof budget.notifyEnabled !== 'boolean') return false;
+    return true;
+  };
+  if (value.ai?.monthlyBudgets !== undefined && (!Array.isArray(value.ai.monthlyBudgets) || value.ai.monthlyBudgets.length > 100 || value.ai.monthlyBudgets.some(budget => !validMonthlyBudget(budget)))) errors.push('Limites mensais precisam ser valores USD positivos com provedor/modelo opcionais e alertas válidos (1% a 100%).');
   const alertDest = value.human?.alertDestination || 'same_as_bot';
   if (value.human?.enabled && alertDest === 'custom') {
     const rawDigits = String(value.human?.phone || '').replace(/\D/g, '');

@@ -2133,13 +2133,53 @@ async function renderMetrics() {
 
     const sourceEl = $('#metrics-data-source');
     if (sourceEl) sourceEl.textContent = `Origem: ${source === 'supabase' ? 'histórico persistido no Supabase' : 'memória desta instância'} · ${scope || 'escopo indisponível'}${truncated ? ' · histórico limitado a 5.000 chamadas' : ''}${estimatedCost?.complete === false ? ' · custo incompleto por tarifa ausente, uso desconhecido ou histórico limitado' : ''}${overview?.tokenUsageComplete === false ? ' · tokens de falhas não contabilizados' : ''}`;
+
+    renderBudgetManager(data);
+
     const providerTable = $('#metrics-provider-model');
-    if (providerTable) providerTable.innerHTML = byProviderModel?.length ? byProviderModel.map(item => {
-      const monthCost = item.monthlyEstimatedUsd === null ? 'Não calculado' : `US$ ${Number(item.monthlyEstimatedUsd || 0).toFixed(4)}`;
-      const budget = item.budgetUsd === null ? '-' : `US$ ${Number(item.budgetUsd).toFixed(2)} · ${item.budgetUsagePercent === null ? (item.monthlyTokenUsageComplete ? 'sem tarifa' : 'uso incompleto') : `${item.budgetUsagePercent}%`}`;
-      const tokenUse = item.tokenUsageComplete ? `${Number(item.promptTokens || 0).toLocaleString('pt-BR')} / ${Number(item.completionTokens || 0).toLocaleString('pt-BR')}` : `${Number(item.promptTokens || 0).toLocaleString('pt-BR')} / ${Number(item.completionTokens || 0).toLocaleString('pt-BR')} · parcial`;
-      return `<tr><td><strong>${esc(item.provider)}</strong><div class="ops-muted">${esc(item.model)}</div></td><td>${item.requests} <span class="ops-muted">(${item.failedRequests} falhas)</span></td><td title="Chamadas com falha não têm tokens presumidos">${tokenUse}</td><td>${Number(item.avgLatencyMs || 0)} ms</td><td>${monthCost}</td><td>${budget}</td></tr>`;
-    }).join('') : '<tr><td colspan="6" class="table-empty">Nenhuma chamada persistida no escopo informado.</td></tr>';
+    if (providerTable) {
+      const canEditBudgets = state.role === 'admin';
+      const configuredRules = Array.isArray(data?.budgetSummary?.budgets) ? data.budgetSummary.budgets : [];
+      providerTable.innerHTML = byProviderModel?.length ? byProviderModel.map(item => {
+        const monthCost = item.monthlyEstimatedUsd === null
+          ? '<span class="ops-muted">Sem tarifa</span>'
+          : `<span class="mono-num">US$ ${Number(item.monthlyEstimatedUsd || 0).toFixed(4)}</span>`;
+        const tokenUse = item.tokenUsageComplete
+          ? `${Number(item.promptTokens || 0).toLocaleString('pt-BR')} / ${Number(item.completionTokens || 0).toLocaleString('pt-BR')}`
+          : `${Number(item.promptTokens || 0).toLocaleString('pt-BR')} / ${Number(item.completionTokens || 0).toLocaleString('pt-BR')} · parcial`;
+        const hasExactRule = configuredRules.some(
+          r => String(r.provider || '').toLowerCase() === String(item.provider || '').toLowerCase() && String(r.model || '') === String(item.model || '')
+        );
+        const statusMeta = budgetStatusLabel(item.budgetStatus, item.budgetWarnPercent, item.budgetCriticalPercent);
+        const pct = item.budgetUsagePercent;
+        const barWidth = pct !== null && pct !== undefined ? Math.min(100, Math.max(0, Number(pct))) : 0;
+        const scopeHint = item.budgetScope === 'provider' ? 'via provedor' : (item.budgetScope === 'global' ? 'via global' : '');
+        let budgetHtml;
+        if (item.budgetUsd !== null && item.budgetUsd !== undefined) {
+          budgetHtml = `
+            <div class="metrics-budget-cell">
+              <div class="metrics-budget-top">
+                <span class="mono-num">US$ ${Number(item.budgetUsd).toFixed(2)}</span>
+                <span class="budget-status-text is-${esc(item.budgetStatus || 'ok')}">${pct !== null && pct !== undefined ? `${Number(pct).toFixed(1)}% · ` : ''}${esc(statusMeta.short)}</span>
+              </div>
+              <div class="metrics-budget-mini-track" aria-hidden="true">
+                <div class="metrics-budget-mini-fill is-${esc(item.budgetStatus || 'ok')}" style="width:${barWidth}%"></div>
+              </div>
+              <div class="metrics-budget-foot">
+                <span class="ops-muted">${scopeHint ? esc(scopeHint) : 'limite do modelo'}</span>
+                ${canEditBudgets ? `<button type="button" class="metrics-row-action-btn" data-budget-action="configure" data-provider="${esc(item.provider)}" data-model="${esc(item.model)}">${hasExactRule ? 'Editar' : 'Definir por modelo'}</button>` : ''}
+              </div>
+            </div>`;
+        } else {
+          budgetHtml = `
+            <div class="metrics-budget-empty-cell">
+              <span class="ops-muted">Sem limite</span>
+              ${canEditBudgets ? `<button type="button" class="metrics-row-action-btn" data-budget-action="configure" data-provider="${esc(item.provider)}" data-model="${esc(item.model)}">Definir alerta</button>` : ''}
+            </div>`;
+        }
+        return `<tr><td><strong>${esc(item.provider)}</strong><div class="ops-muted">${esc(item.model)}</div></td><td class="mono-num">${item.requests} <span class="ops-muted">(${item.failedRequests} falhas)</span></td><td class="mono-num" title="Chamadas com falha não têm tokens presumidos">${tokenUse}</td><td class="mono-num">${Number(item.avgLatencyMs || 0)} ms</td><td>${monthCost}</td><td>${budgetHtml}</td></tr>`;
+      }).join('') : '<tr><td colspan="6" class="table-empty">Nenhuma chamada persistida no escopo informado.</td></tr>';
+    }
 
     if (state.role === 'admin') await loadPricingDraft();
 
@@ -2274,6 +2314,268 @@ async function renderMetrics() {
   } catch (err) {
     console.error('[metrics]', err);
   }
+}
+
+function budgetStatusLabel(status, warnPercent = 75, criticalPercent = 95) {
+  switch (status) {
+    case 'exceeded':
+      return { short: 'Excedido', full: 'Limite excedido (≥100%)' };
+    case 'critical':
+      return { short: 'Crítico', full: `Alerta crítico (≥${criticalPercent || 95}%)` };
+    case 'warning':
+      return { short: 'Atenção', full: `Aviso atingido (≥${warnPercent || 75}%)` };
+    case 'unpriced':
+      return { short: 'Sem tarifa', full: 'Configure a tarifa do modelo para calcular' };
+    case 'ok':
+      return { short: 'Normal', full: 'Dentro do orçamento' };
+    default:
+      return { short: 'Sem limite', full: 'Sem limite definido' };
+  }
+}
+
+function getBudgetRulesFromState() {
+  const fromMetrics = state.metrics?.budgetSummary?.budgets;
+  if (Array.isArray(fromMetrics)) {
+    return fromMetrics.map(rule => ({
+      provider: String(rule.provider || '').trim().toLowerCase(),
+      model: String(rule.model || '').trim(),
+      amountUsd: Number(rule.amountUsd),
+      warnPercent: Number(rule.warnPercent || 75),
+      criticalPercent: Number(rule.criticalPercent || 95),
+      notifyEnabled: rule.notifyEnabled !== false
+    }));
+  }
+  const fromConfig = state.adminConfig?.active?.ai?.monthlyBudgets || state.adminConfig?.draft?.ai?.monthlyBudgets || [];
+  return Array.isArray(fromConfig) ? fromConfig.map(rule => ({
+    provider: String(rule.provider || '').trim().toLowerCase(),
+    model: String(rule.model || '').trim(),
+    amountUsd: Number(rule.amountUsd),
+    warnPercent: Number(rule.warnPercent || 75),
+    criticalPercent: Number(rule.criticalPercent || 95),
+    notifyEnabled: rule.notifyEnabled !== false
+  })) : [];
+}
+
+function populateBudgetModelDatalist(metricsData) {
+  const datalist = $('#metrics-budget-models-list');
+  const providerSelect = $('#budget-field-provider');
+  const seenModels = new Set();
+  const seenProviders = new Set(Array.from(providerSelect?.options || []).map(o => o.value));
+
+  const addModel = (m) => {
+    const clean = String(m || '').trim();
+    if (clean) seenModels.add(clean);
+  };
+  const addProvider = (p) => {
+    const clean = String(p || '').trim().toLowerCase();
+    if (clean && providerSelect && !seenProviders.has(clean)) {
+      seenProviders.add(clean);
+      const opt = document.createElement('option');
+      opt.value = clean;
+      opt.textContent = clean;
+      providerSelect.appendChild(opt);
+    }
+  };
+
+  for (const row of metricsData?.byProviderModel || []) {
+    addProvider(row.provider);
+    addModel(row.model);
+  }
+  if (metricsData?.system?.activeProvider) addProvider(metricsData.system.activeProvider);
+  if (metricsData?.system?.activeModel) addModel(metricsData.system.activeModel);
+  for (const rule of metricsData?.budgetSummary?.budgets || []) {
+    if (rule.provider) addProvider(rule.provider);
+    if (rule.model) addModel(rule.model);
+  }
+
+  if (datalist) {
+    datalist.innerHTML = [...seenModels].sort().map(m => `<option value="${esc(m)}"></option>`).join('');
+  }
+}
+
+function renderBudgetManager(metricsData) {
+  const summary = metricsData?.budgetSummary || {
+    ruleCount: 0, totalBudgetUsd: 0, totalSpentUsd: 0, overallUsagePercent: null,
+    alertCount: 0, warningCount: 0, criticalCount: 0, exceededCount: 0, budgets: []
+  };
+  populateBudgetModelDatalist(metricsData);
+
+  const elTotal = $('#budget-kpi-total');
+  const elRules = $('#budget-kpi-rules');
+  const elSpent = $('#budget-kpi-spent');
+  const elPct = $('#budget-kpi-pct');
+  const elAlerts = $('#budget-kpi-alerts');
+  const elAlertDesc = $('#budget-kpi-alert-desc');
+
+  if (elTotal) elTotal.textContent = summary.ruleCount > 0 ? `US$ ${Number(summary.totalBudgetUsd || 0).toFixed(2)}` : 'Não definido';
+  if (elRules) elRules.textContent = summary.ruleCount === 0 ? 'Nenhuma regra ativa' : `${summary.ruleCount} ${summary.ruleCount === 1 ? 'limite ativo' : 'limites ativos'}`;
+  if (elSpent) elSpent.textContent = `US$ ${Number(summary.totalSpentUsd || 0).toFixed(4)}`;
+  if (elPct) elPct.textContent = summary.overallUsagePercent !== null && summary.overallUsagePercent !== undefined
+    ? `${Number(summary.overallUsagePercent).toFixed(1)}% do teto mensal`
+    : 'Configure um limite para acompanhar %';
+  if (elAlerts) {
+    elAlerts.textContent = String(summary.alertCount || 0);
+    elAlerts.className = `budget-kpi-value mono-num${summary.exceededCount > 0 || summary.criticalCount > 0 ? ' is-danger' : (summary.warningCount > 0 ? ' is-warn' : '')}`;
+  }
+  if (elAlertDesc) {
+    if (summary.exceededCount > 0) elAlertDesc.textContent = `${summary.exceededCount} excedido(s) · ação imediata`;
+    else if (summary.criticalCount > 0) elAlertDesc.textContent = `${summary.criticalCount} em nível crítico`;
+    else if (summary.warningCount > 0) elAlertDesc.textContent = `${summary.warningCount} em nível de atenção`;
+    else elAlertDesc.textContent = 'Todos os modelos dentro do limite';
+  }
+
+  const banner = $('#metrics-budget-alerts-banner');
+  if (banner) {
+    const activeAlerts = (summary.budgets || []).filter(b => b.status === 'exceeded' || b.status === 'critical' || b.status === 'warning');
+    if (!activeAlerts.length) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+    } else {
+      const worstStatus = activeAlerts[0].status;
+      banner.className = `budget-alert-banner is-${worstStatus}`;
+      const itemsText = activeAlerts.slice(0, 3).map(b => {
+        const label = b.model ? `${b.provider ? `${b.provider} / ` : ''}${b.model}` : (b.provider || 'Global');
+        return `<strong>${esc(label)}</strong> (${b.usagePercent !== null ? `${b.usagePercent}%` : '—'} · US$ ${Number(b.spentUsd || 0).toFixed(4)} / US$ ${Number(b.amountUsd).toFixed(2)})`;
+      }).join(' · ');
+      const extra = activeAlerts.length > 3 ? ` e +${activeAlerts.length - 3}` : '';
+      const heading = worstStatus === 'exceeded'
+        ? 'Orçamento excedido'
+        : (worstStatus === 'critical' ? 'Alerta crítico de consumo' : 'Alerta de atenção de orçamento');
+      banner.innerHTML = `<span class="budget-alert-title">${esc(heading)}:</span> <span class="budget-alert-copy">${itemsText}${esc(extra)}</span>`;
+    }
+  }
+
+  const listEl = $('#metrics-budget-list');
+  if (!listEl) return;
+  const rules = Array.isArray(summary.budgets) ? summary.budgets : [];
+  const canEdit = state.role === 'admin';
+
+  if (!rules.length) {
+    listEl.innerHTML = `
+      <div class="budget-empty-state">
+        <div>
+          <strong>Nenhum limite de orçamento configurado</strong>
+          <p>Defina um teto mensal por modelo de IA ou clique em <em>Definir alerta</em> em qualquer linha da tabela de consumo abaixo.</p>
+        </div>
+        ${canEdit ? '<button type="button" class="admin-ghost-btn btn-sm" data-budget-action="new">Criar primeiro alerta</button>' : ''}
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = rules.map((rule, idx) => {
+    const scopeLabel = rule.scope === 'model' ? 'Modelo' : (rule.scope === 'provider' ? 'Provedor' : 'Global');
+    const title = rule.model
+      ? `${rule.provider ? `${rule.provider} / ` : ''}${rule.model}`
+      : (rule.provider ? `${rule.provider} (todos os modelos)` : 'Todos os provedores e modelos');
+    const statusMeta = budgetStatusLabel(rule.status, rule.warnPercent, rule.criticalPercent);
+    const pct = rule.usagePercent !== null && rule.usagePercent !== undefined ? Number(rule.usagePercent) : 0;
+    const clampedPct = Math.min(100, Math.max(0, pct));
+    const spentText = rule.missingRate
+      ? 'Tarifa ausente'
+      : `US$ ${Number(rule.spentUsd || 0).toFixed(4)}`;
+    const projectedText = rule.projectedUsagePercent !== null && rule.projectedUsagePercent !== undefined
+      ? `Projeção mês: ${Number(rule.projectedUsagePercent).toFixed(0)}% (US$ ${Number(rule.projectedMonthlyUsd || 0).toFixed(2)})`
+      : (rule.missingRate ? 'Cadastre tarifas abaixo para monitorar' : 'Sem projeção');
+    return `
+      <div class="budget-rule-row is-${esc(rule.status || 'ok')}">
+        <div class="budget-rule-meta">
+          <div class="budget-rule-title-line">
+            <span class="budget-scope-label">${esc(scopeLabel)}</span>
+            <strong>${esc(title)}</strong>
+          </div>
+          <div class="budget-rule-sub">
+            <span class="mono-num">${Number(rule.requests || 0).toLocaleString('pt-BR')} req/mês</span>
+            <span>·</span>
+            <span>Aviso ${rule.warnPercent}% · Crítico ${rule.criticalPercent}%</span>
+            <span>·</span>
+            <span>${rule.notifyEnabled ? 'Notificação PC/web ativa' : 'Notificação silenciada'}</span>
+          </div>
+        </div>
+        <div class="budget-rule-progress">
+          <div class="budget-progress-numbers">
+            <span class="mono-num"><strong>${esc(spentText)}</strong> <span class="ops-muted">/ US$ ${Number(rule.amountUsd).toFixed(2)}</span></span>
+            <span class="mono-num budget-pct-label is-${esc(rule.status || 'ok')}">${rule.usagePercent !== null && rule.usagePercent !== undefined ? `${Number(rule.usagePercent).toFixed(1)}%` : '—'}</span>
+          </div>
+          <div class="budget-progress-track" title="${esc(statusMeta.full)}">
+            <div class="budget-progress-fill is-${esc(rule.status || 'ok')}" style="width:${clampedPct}%"></div>
+            <span class="budget-marker is-warn" style="left:${rule.warnPercent}%" title="Alerta atenção: ${rule.warnPercent}%"></span>
+            <span class="budget-marker is-crit" style="left:${rule.criticalPercent}%" title="Alerta crítico: ${rule.criticalPercent}%"></span>
+          </div>
+          <div class="budget-progress-foot">
+            <span class="ops-muted">${esc(projectedText)}</span>
+            <span class="budget-status-text is-${esc(rule.status || 'ok')}">${esc(statusMeta.short)}</span>
+          </div>
+        </div>
+        ${canEdit ? `
+        <div class="budget-rule-actions">
+          <button type="button" class="admin-ghost-btn btn-sm" data-budget-action="edit" data-budget-index="${idx}">Editar</button>
+          <button type="button" class="admin-ghost-btn btn-sm budget-del-btn" data-budget-action="delete" data-budget-index="${idx}">Remover</button>
+        </div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+function openBudgetForm({ editIndex = -1, provider = '', model = '', amountUsd = '', warnPercent = 75, criticalPercent = 95, notifyEnabled = true } = {}) {
+  const form = $('#metrics-budget-form');
+  if (!form) return;
+  const provEl = $('#budget-field-provider');
+  const normProv = String(provider || '').trim().toLowerCase();
+  if (normProv && provEl && !Array.from(provEl.options).some(o => o.value === normProv)) {
+    const opt = document.createElement('option');
+    opt.value = normProv;
+    opt.textContent = normProv;
+    provEl.appendChild(opt);
+  }
+  $('#budget-edit-index').value = String(editIndex);
+  if (provEl) provEl.value = normProv;
+  if ($('#budget-field-model')) $('#budget-field-model').value = String(model || '');
+  if ($('#budget-field-amount')) $('#budget-field-amount').value = amountUsd === '' || amountUsd === null || amountUsd === undefined ? '' : String(amountUsd);
+  if ($('#budget-field-warn')) $('#budget-field-warn').value = String(warnPercent ?? 75);
+  if ($('#budget-field-critical')) $('#budget-field-critical').value = String(criticalPercent ?? 95);
+  if ($('#budget-field-notify')) $('#budget-field-notify').checked = notifyEnabled !== false;
+  if ($('#budget-form-title')) {
+    $('#budget-form-title').textContent = editIndex >= 0
+      ? 'Editar alerta de orçamento'
+      : (model ? `Novo alerta para ${normProv ? `${normProv} / ` : ''}${model}` : 'Novo alerta de orçamento');
+  }
+  const fb = $('#metrics-budget-feedback');
+  if (fb) fb.classList.add('hidden');
+  form.classList.remove('hidden');
+  form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if (editIndex < 0 && model) {
+    $('#budget-field-amount')?.focus();
+  } else {
+    provEl?.focus();
+  }
+}
+
+function closeBudgetForm() {
+  const form = $('#metrics-budget-form');
+  if (!form) return;
+  form.classList.add('hidden');
+  const fb = $('#metrics-budget-feedback');
+  if (fb) fb.classList.add('hidden');
+}
+
+async function persistBudgetRules(nextRules, successMessage) {
+  const res = await api('/api/dashboard/metrics/budgets', {
+    method: 'PUT',
+    body: JSON.stringify({ monthlyBudgets: nextRules, publishNow: true })
+  });
+  if (!res?.ok) {
+    const msg = Array.isArray(res?.errors) && res.errors.length ? res.errors.join(' ') : (res?.error || 'Falha ao salvar orçamento.');
+    throw new Error(msg);
+  }
+  if (res.snapshot) {
+    state.adminConfig = res.snapshot;
+    updateSectionDiffBadges();
+  }
+  if ($('#metrics-monthly-budgets')) {
+    $('#metrics-monthly-budgets').value = JSON.stringify(res.monthlyBudgets || nextRules, null, 2);
+  }
+  closeBudgetForm();
+  if (typeof showToast === 'function') showToast(successMessage, 'success');
+  await renderMetrics();
 }
 
 function renderHandoff() {
@@ -4491,6 +4793,110 @@ function startDashboard() {
       opsFeedback('metrics-rates-feedback', 'Tarifas e limites salvos no rascunho. Publique para que passem a valer.', 'success');
       await renderMetrics();
     } catch (error) { opsFeedback('metrics-rates-feedback', `Não foi possível salvar: ${error.message}`, 'error'); }
+  });
+
+  // Gerenciamento visual de Orçamentos & Alertas por Modelo
+  $('#metrics-budget-new-btn')?.addEventListener('click', () => {
+    openBudgetForm({ editIndex: -1, provider: state.metrics?.system?.activeProvider || 'gemini', model: '' });
+  });
+
+  $('#metrics-budget-cancel-btn')?.addEventListener('click', () => {
+    closeBudgetForm();
+  });
+
+  $('#metrics-budget-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const saveBtn = $('#metrics-budget-save-btn');
+    const editIndex = Number($('#budget-edit-index')?.value ?? -1);
+    const provider = String($('#budget-field-provider')?.value || '').trim().toLowerCase();
+    const model = String($('#budget-field-model')?.value || '').trim();
+    const amountUsd = Number($('#budget-field-amount')?.value);
+    const warnPercent = Math.round(Number($('#budget-field-warn')?.value));
+    const criticalPercent = Math.round(Number($('#budget-field-critical')?.value));
+    const notifyEnabled = Boolean($('#budget-field-notify')?.checked);
+
+    if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+      opsFeedback('metrics-budget-feedback', 'Informe um teto mensal válido em USD (maior que zero).', 'error');
+      return;
+    }
+    if (!Number.isFinite(warnPercent) || warnPercent < 1 || warnPercent > 99) {
+      opsFeedback('metrics-budget-feedback', 'O limite de aviso deve ficar entre 1% e 99%.', 'error');
+      return;
+    }
+    if (!Number.isFinite(criticalPercent) || criticalPercent < warnPercent || criticalPercent > 100) {
+      opsFeedback('metrics-budget-feedback', 'O limite crítico deve ser maior ou igual ao de aviso e até 100%.', 'error');
+      return;
+    }
+
+    const currentRules = getBudgetRulesFromState();
+    const entry = { amountUsd, warnPercent, criticalPercent, notifyEnabled };
+    if (provider) entry.provider = provider;
+    if (model) entry.model = model;
+
+    const duplicateIdx = currentRules.findIndex(
+      (r, idx) => idx !== editIndex && String(r.provider || '').toLowerCase() === provider && String(r.model || '') === model
+    );
+    if (duplicateIdx >= 0) {
+      opsFeedback('metrics-budget-feedback', 'Já existe uma regra para este mesmo provedor/modelo. Edite a regra existente.', 'error');
+      return;
+    }
+
+    const nextRules = [...currentRules];
+    if (editIndex >= 0 && editIndex < nextRules.length) nextRules[editIndex] = entry;
+    else nextRules.push(entry);
+
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      await persistBudgetRules(nextRules, editIndex >= 0 ? 'Limite de orçamento atualizado e aplicado.' : 'Alerta de orçamento criado e aplicado.');
+    } catch (error) {
+      opsFeedback('metrics-budget-feedback', `Não foi possível salvar: ${error.message}`, 'error');
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  });
+
+  $('#metrics-budget-list')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-budget-action]');
+    if (!btn) return;
+    const action = btn.dataset.budgetAction;
+    if (action === 'new') {
+      openBudgetForm({ editIndex: -1, provider: state.metrics?.system?.activeProvider || 'gemini', model: '' });
+      return;
+    }
+    const idx = Number(btn.dataset.budgetIndex);
+    const rules = getBudgetRulesFromState();
+    if (!Number.isInteger(idx) || idx < 0 || idx >= rules.length) return;
+    if (action === 'edit') {
+      openBudgetForm({ editIndex: idx, ...rules[idx] });
+      return;
+    }
+    if (action === 'delete') {
+      btn.disabled = true;
+      try {
+        const nextRules = rules.filter((_, i) => i !== idx);
+        await persistBudgetRules(nextRules, 'Regra de orçamento removida.');
+      } catch (error) {
+        if (typeof showToast === 'function') showToast(`Erro ao remover orçamento: ${error.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  });
+
+  $('#metrics-provider-model')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-budget-action="configure"]');
+    if (!btn) return;
+    const provider = String(btn.dataset.provider || '').trim().toLowerCase();
+    const model = String(btn.dataset.model || '').trim();
+    const rules = getBudgetRulesFromState();
+    const existingIdx = rules.findIndex(
+      r => String(r.provider || '').toLowerCase() === provider && String(r.model || '') === model
+    );
+    if (existingIdx >= 0) {
+      openBudgetForm({ editIndex: existingIdx, ...rules[existingIdx] });
+    } else {
+      openBudgetForm({ editIndex: -1, provider, model, amountUsd: '', warnPercent: 75, criticalPercent: 95, notifyEnabled: true });
+    }
   });
 
   $('#overview-open-simulation')?.addEventListener('click', () => {

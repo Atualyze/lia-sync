@@ -16485,5 +16485,552 @@ html[data-theme="light"] .notif-item.is-unread:hover {
   }
 }
 
+/* ==========================================================================
+   GERENCIAMENTO DE ORÇAMENTO & ALERTAS POR MODELO (#metrics-budget-panel)
+   ========================================================================== */
+.mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
 
+.budget-mgr-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
 
+.budget-mgr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.budget-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.budget-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 20px;
+  border-right: 1px solid var(--border-hairline);
+  min-width: 0;
+}
+
+.budget-kpi-cell:last-child {
+  border-right: none;
+}
+
+.budget-kpi-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.budget-kpi-value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+.budget-kpi-value.is-warn {
+  color: var(--accent-amber);
+}
+
+.budget-kpi-value.is-danger {
+  color: var(--accent-red);
+}
+
+.budget-kpi-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.budget-alert-banner {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 11px 20px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  border-bottom: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--accent-amber);
+  background: rgba(226, 162, 59, 0.08);
+  color: var(--text-primary);
+}
+
+.budget-alert-banner.is-critical,
+.budget-alert-banner.is-exceeded {
+  border-left-color: var(--accent-red);
+  background: rgba(223, 86, 80, 0.09);
+}
+
+.budget-alert-title {
+  font-weight: 600;
+  color: var(--accent-amber);
+}
+
+.budget-alert-banner.is-critical .budget-alert-title,
+.budget-alert-banner.is-exceeded .budget-alert-title {
+  color: var(--accent-red);
+}
+
+.budget-alert-copy {
+  color: var(--text-secondary);
+}
+
+.budget-alert-copy strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.budget-inline-form {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.budget-form-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.budget-form-head strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.budget-form-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.budget-form-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 1.8fr 0.9fr 0.75fr 0.75fr;
+  gap: 12px;
+}
+
+.budget-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  min-width: 0;
+}
+
+.budget-field input,
+.budget-field select {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: var(--font-sans);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.budget-field input[type="number"] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-field input:focus,
+.budget-field select:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 2px rgba(50, 85, 99, 0.22);
+}
+
+.budget-form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.budget-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.budget-checkbox input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent-green);
+}
+
+.budget-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.budget-rules-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.budget-rule-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.25fr) minmax(240px, 1.35fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-hairline);
+  transition: background-color 0.14s ease;
+}
+
+.budget-rule-row:last-child {
+  border-bottom: none;
+}
+
+.budget-rule-row:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.budget-rule-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.budget-rule-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.budget-rule-title-line strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.budget-scope-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-mint);
+  border: 1px solid rgba(112, 179, 147, 0.28);
+  padding: 1px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.budget-rule-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.budget-rule-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.budget-progress-numbers,
+.budget-progress-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.budget-progress-numbers strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.budget-progress-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.budget-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-green);
+  transition: width 0.25s ease;
+}
+
+.budget-progress-fill.is-warning {
+  background: var(--accent-amber);
+}
+
+.budget-progress-fill.is-critical,
+.budget-progress-fill.is-exceeded {
+  background: var(--accent-red);
+}
+
+.budget-progress-fill.is-unpriced {
+  background: var(--text-muted);
+}
+
+.budget-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+}
+
+.budget-marker.is-crit {
+  background: rgba(223, 86, 80, 0.8);
+}
+
+.budget-status-text,
+.budget-pct-label {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.budget-status-text.is-ok,
+.budget-pct-label.is-ok {
+  color: var(--accent-mint);
+}
+
+.budget-status-text.is-warning,
+.budget-pct-label.is-warning {
+  color: var(--accent-amber);
+}
+
+.budget-status-text.is-critical,
+.budget-status-text.is-exceeded,
+.budget-pct-label.is-critical,
+.budget-pct-label.is-exceeded {
+  color: var(--accent-red);
+}
+
+.budget-status-text.is-unpriced,
+.budget-pct-label.is-unpriced {
+  color: var(--text-muted);
+}
+
+.budget-rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.budget-del-btn:hover {
+  color: var(--accent-red) !important;
+  border-color: rgba(223, 86, 80, 0.45) !important;
+}
+
+.budget-empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+}
+
+.budget-empty-state strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+
+.budget-empty-state p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* Células de orçamento integradas na tabela #metrics-provider-model */
+.metrics-budget-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 180px;
+}
+
+.metrics-budget-top,
+.metrics-budget-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.metrics-budget-mini-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.metrics-budget-mini-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-green);
+}
+
+.metrics-budget-mini-fill.is-warning {
+  background: var(--accent-amber);
+}
+
+.metrics-budget-mini-fill.is-critical,
+.metrics-budget-mini-fill.is-exceeded {
+  background: var(--accent-red);
+}
+
+.metrics-budget-empty-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 160px;
+}
+
+.metrics-row-action-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.metrics-row-action-btn:hover {
+  border-color: var(--accent-blue);
+  color: var(--text-primary);
+  background: rgba(50, 85, 99, 0.14);
+}
+
+/* Tema claro (Lia Sync Light Palette) */
+html[data-theme="light"] .budget-kpi-strip {
+  background: #f8fafb;
+}
+
+html[data-theme="light"] .budget-inline-form {
+  background: #f4f6f7;
+}
+
+html[data-theme="light"] .budget-field input,
+html[data-theme="light"] .budget-field select {
+  background: #ffffff;
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+html[data-theme="light"] .budget-rule-row:hover {
+  background: #f8fafb;
+}
+
+html[data-theme="light"] .budget-scope-label {
+  color: var(--lia-blue-dark);
+  border-color: rgba(50, 85, 99, 0.25);
+  background: rgba(50, 85, 99, 0.06);
+}
+
+html[data-theme="light"] .budget-progress-track,
+html[data-theme="light"] .metrics-budget-mini-track {
+  background: rgba(21, 31, 38, 0.09);
+}
+
+html[data-theme="light"] .budget-marker {
+  background: rgba(21, 31, 38, 0.35);
+}
+
+html[data-theme="light"] .budget-status-text.is-ok,
+html[data-theme="light"] .budget-pct-label.is-ok {
+  color: var(--lia-green-dark);
+}
+
+html[data-theme="light"] .metrics-row-action-btn {
+  border-color: var(--border-strong);
+  color: var(--lia-blue-dark);
+}
+
+html[data-theme="light"] .metrics-row-action-btn:hover {
+  background: rgba(50, 85, 99, 0.08);
+  border-color: var(--lia-blue);
+}
+
+@media (max-width: 980px) {
+  .budget-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .budget-field-wide {
+    grid-column: 1 / -1;
+  }
+  .budget-rule-row {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .budget-rule-actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 680px) {
+  .budget-kpi-strip {
+    grid-template-columns: 1fr;
+  }
+  .budget-kpi-cell {
+    border-right: none;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .budget-kpi-cell:last-child {
+    border-bottom: none;
+  }
+  .budget-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

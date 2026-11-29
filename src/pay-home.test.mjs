@@ -93,3 +93,22 @@ test('link Pix curto inexistente retorna página indisponível sem redirecionar'
   assert.equal(response.status, 404);
   assert.match(response.body, /Link Pix indisponível/);
 });
+
+test('portal Atualyze Pay aplica tipografia oficial, cabeçalhos de segurança e resolvedor inteligente', async () => {
+  const router = createRouter({
+    adminConfig: { active: { tools: { settings: { gerenciar_cobranca_pagamento: {} } } } },
+    auth: async () => ({ ok: false, status: 401 })
+  });
+  const res = responseCapture();
+  await router({ method: 'GET', url: '/', headers: { host: 'pay.atualyze.com.br' } }, res);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['x-frame-options'], 'DENY');
+  assert.equal(res.headers['x-content-type-options'], 'nosniff');
+  assert.match(res.headers['content-security-policy'], /frame-ancestors 'none'/);
+  assert.match(res.body, /Plus Jakarta Sans/);
+  assert.match(res.body, /JetBrains Mono/);
+  assert.match(res.body, /id="charge-input"/);
+  assert.match(res.body, /id="pix-inspect"/);
+  assert.match(res.body, /id="theme-toggle"/);
+});
+

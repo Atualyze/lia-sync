@@ -18,6 +18,7 @@ import { handleWebhookRoutes } from './webhook.mjs';
 import { checkReadiness } from './readiness.mjs';
 import { createApiV1Handler } from './api-v1.mjs';
 import { renderPayHomePage } from './pay-home.mjs';
+import { renderPayStatusPage } from './pay-theme.mjs';
 import { infinitePayOrders } from '../tools/gerenciar_cobranca_pagamento.mjs';
 import { handleNotificationRoutes } from './notifications-routes.mjs';
 import { notificationHub as defaultNotificationHub } from '../notifications.mjs';
@@ -58,6 +59,7 @@ const DASHBOARD_ROLE_RULES = Object.freeze([
   { path: '/api/dashboard/audit', role: 'admin' },
   { method: 'GET', path: '/api/dashboard/vps-monitor', role: 'admin' },
   { method: 'POST', path: '/api/dashboard/metrics/reset', role: 'admin' },
+  { method: 'PUT', path: '/api/dashboard/metrics/budgets', role: 'admin' },
   { method: 'PATCH', path: '/api/dashboard/tools', role: 'admin' },
   { method: 'DELETE', path: '/api/dashboard/suppressions', role: 'admin' },
   { method: 'POST', pattern: /^\/api\/dashboard\/campaigns\/[0-9a-f-]{36}\/execute$/i, role: 'admin' },
@@ -114,10 +116,11 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
     const pixToolSettings = adminConfig?.active?.tools?.settings?.gerenciar_cobranca_pagamento || {};
     const paymentPageEnabled = pixToolSettings.enablePaymentPage !== false;
     const payHomeEnabled = pixToolSettings.enablePayHome !== false && paymentPageEnabled;
-    const renderPaymentPageDisabled = () => {
-      res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      res.end('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Página indisponível</title></head><body style="font-family:system-ui,sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px"><div style="max-width:420px;text-align:center"><h2 style="margin:0 0 8px">Página de pagamento temporariamente desativada</h2><p style="color:#cbd5e1">Solicite a chave Pix ou QR Code diretamente pelo nosso WhatsApp.</p></div></body></html>');
-    };
+    const renderPaymentPageDisabled = () => renderPayStatusPage(res, {
+      statusCode: 404,
+      title: 'Página de pagamento temporariamente desativada',
+      message: 'Solicite a chave Pix ou QR Code diretamente pelo nosso WhatsApp.'
+    });
     const payHost = (() => { try { return new URL(pixToolSettings.paymentBaseUrl || '').host.replace(/:\d+$/, '').toLowerCase(); } catch { return ''; } })() || 'pay.atualyze.com.br';
     const isPayRoute = req.method === 'GET' && (u.pathname === '/pix' || /^\/p\/[A-Za-z0-9_-]{16}$/.test(u.pathname) || (u.pathname === '/' && requestHost === payHost));
     if (isPayRoute) {
@@ -127,10 +130,11 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
         return res.end('Muitas requisições. Tente novamente em instantes.');
       }
     }
-    const renderPixLinkUnavailable = () => {
-      res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      return res.end('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Link Pix indisponível</title></head><body style="margin:0;min-height:100dvh;display:grid;place-items:center;background:#151515;color:#f3f5f6;font:500 16px system-ui,sans-serif"><main style="max-width:420px;padding:28px;text-align:center"><h1>Link Pix indisponível</h1><p>Este link não existe ou não está mais disponível. Solicite uma nova cobrança pelo WhatsApp.</p></main></body></html>');
-    };
+    const renderPixLinkUnavailable = () => renderPayStatusPage(res, {
+      statusCode: 404,
+      title: 'Link Pix indisponível',
+      message: 'Este link não existe ou não está mais disponível. Solicite uma nova cobrança pelo WhatsApp.'
+    });
     const dashboardHost = (() => { try { return new URL(config.dashboardOrigin || '').host.replace(/:\d+$/, '').toLowerCase(); } catch { return ''; } })();
     if (req.method === 'GET' && u.pathname === '/' && dashboardHost && requestHost === dashboardHost) {
       res.writeHead(302, { location: '/dashboard', 'cache-control': 'no-store' });
@@ -259,7 +263,7 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
     if (operationsResult !== NOT_HANDLED) return operationsResult;
     const prospectingResult = await handleProspectingRoutes({ req, res, u, prospecting });
     if (prospectingResult !== NOT_HANDLED) return prospectingResult;
-    const runtimeResult = await handleDashboardRuntimeRoutes({ req, res, u, store, runtimeAI, readinessCheck, campaignStore, adminConfig, operationsStore, aiBudgetGate });
+    const runtimeResult = await handleDashboardRuntimeRoutes({ req, res, u, store, runtimeAI, readinessCheck, campaignStore, adminConfig, operationsStore, aiBudgetGate, notificationHub });
     if (runtimeResult !== NOT_HANDLED) return runtimeResult;
     const liaEngineResult = await handleRuntimeDashboardRoutes({ req, res, u, authContext: req.dashboardAuth || {}, liaRuntime, liaLearning, liaAutonomy, apiSettingsStore, customProviderStore, baileysProvider, operationsStore, copilotTaskStore, onAIConfigUpdated, adminConfig });
     if (liaEngineResult !== NOT_HANDLED) return liaEngineResult;
