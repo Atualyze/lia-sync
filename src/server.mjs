@@ -877,9 +877,9 @@ if (isDirectRun) {
       humanPhone: app.getHumanPhone(),
       activeInstancePhone: app.getActiveInstancePhone?.() || '',
       disableInactivityPings: true,
-      enableLeadFollowUp: app.adminConfig.active.behavior?.leadFollowUpEnabled !== false,
-      followUpMinHours: app.adminConfig.active.behavior?.leadFollowUpMinHours ?? 24,
-      followUpMaxHours: app.adminConfig.active.behavior?.leadFollowUpMaxHours ?? 72,
+      enableLeadFollowUp: (app.adminConfig.active.automation?.enableProactiveFollowUp ?? app.adminConfig.active.behavior?.leadFollowUpEnabled) !== false,
+      followUpMinHours: app.adminConfig.active.automation?.followUpMinHours ?? app.adminConfig.active.behavior?.leadFollowUpMinHours ?? 24,
+      followUpMaxHours: app.adminConfig.active.automation?.followUpMaxHours ?? app.adminConfig.active.behavior?.leadFollowUpMaxHours ?? 72,
       autoResumeOnOpen: app.adminConfig.active.business?.hoursConfig?.autoResumeOnOpen !== false,
       onPostponedResume: async (session) => {
         if (!session?.phone || isHumanHandoffActive(session) || session.archivedAt) return { continued: false };

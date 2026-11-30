@@ -1,10 +1,10 @@
 # Arquitetura do Lia Sync
 
-Versão: **3.10.0**
+Versão: **3.11.0**
 
 ## Objetivo
 
-O Lia Sync recebe eventos do WhatsApp (via **Baileys Nativo**, **ManyChat**, **GoHighLevel** ou Evolution API v2 opcional), decide o fluxo de atendimento, usa IA quando aplicável e mantém o painel (incluindo **Funil Kanban**, **Setores**, **Cadências**, **Reputação**, **Ligação Perdida** e **Multi-tenant**) sincronizado. Regras de segurança, autenticação e entrega não dependem de uma resposta de IA.
+O Lia Sync recebe eventos do WhatsApp (via **Baileys Nativo**, **ManyChat**, **GoHighLevel** ou Evolution API v2 opcional), decide o fluxo de atendimento, usa IA multi-tier quando aplicável e mantém o painel (incluindo **Financeiro Comercial & ROI**, **Motor de IA & Qualidade**, **Funil Kanban**, **Agenda Unificada**, **Setores**, **Cadências**, **Reputação**, **Ligação Perdida** e **Multi-tenant**) sincronizado. Regras de segurança, autenticação e entrega não dependem de uma resposta de IA.
 
 ## Camadas
 
@@ -46,9 +46,11 @@ WhatsApp (Baileys Nativo / Evolution) · Chatwoot · Dashboard
 | `flow/media.mjs` | Transcrição de áudio recebido e resposta em voz. |
 | `flow/pdf.mjs` | Entrega de PDF gerado como documento no WhatsApp. |
 | `flow/text.mjs` | Normalização, intenção e humanização de mensagens. |
-| `ai/` | Seleção de provedor/modelo (incl. Gemini 4 `thinkingLevel`), schema dinâmico (`buildGeminiResponseSchema`), Google Search Grounding (`@google/genai`), embeddings unificados (`gemini-embedding-2`), documentos multimodais, voz neural e orquestração de ferramentas. |
+| `ai/` | Seleção multi-tier (`Lite`/`Flash`/`Pro` com overrides `ai.liteModel`/`ai.proModel`), Prompt Caching estático/dinâmico, schema dinâmico (`buildGeminiResponseSchema`), Google Search Grounding (`@google/genai`), índice vetorial RAG em lote (`kb-vector-store.mjs`), compressão semântica híbrida (`context-compressor.mjs`), telemetria anonimizada de qualidade (`quality-store.mjs`), documentos multimodais, voz neural e orquestração de ferramentas. |
 | `ai/custom-providers.mjs` e `ai/errors.mjs` | Provedores OpenAI-compatible cadastrados pelo painel, roteamento por prioridade e classificação diagnóstica de falhas de IA. |
 | `api-settings.mjs` | Hot-reload e persistência segura de chaves/configurações de API em `runtime_projections` no Supabase. |
+| `finance.mjs` e `http/finance-routes.mjs` | Módulo Financeiro Comercial: cobranças, receitas, despesas, integração Pix/InfinitePay com baixa automática por webhook, cobrança automática em lead Ganho, lembretes de vencimento no WhatsApp e cálculo de ROI por modelo de IA (`finance_transactions`, `finance_settings` + fallback `data/finance.json`). |
+| `http/ai-engine-routes.mjs` | Rotas autenticadas para status/reindexação do índice vetorial RAG e telemetria de qualidade/ROI por modelo. |
 | `whatsapp/baileys-provider.mjs` e `whatsapp/baileys-auth.mjs` | Motor WhatsApp Nativo por WebSocket (QR/Pairing Code), Message Gate P0+P1, `BoundedLruCache`, sessão compacta (`auth-snapshot.json`) e backup no Supabase. |
 | `ai/catalog.mjs` | Consulta os catálogos de Gemini, Groq, NVIDIA, OpenRouter, Qwen, Cloudflare, OpenAI e provedores customizados no servidor, usando credenciais de ambiente e cache temporário. |
 | `ai/budget.mjs` | Reserva e liquida orçamento mensal por provedor/modelo (`gemini`, `openrouter`, `qwen`, `openai`); usa RPCs atômicas no Supabase quando disponíveis. |
@@ -57,7 +59,7 @@ WhatsApp (Baileys Nativo / Evolution) · Chatwoot · Dashboard
 | `admin-config.mjs` | Rascunho, publicação, revisão e rollback da configuração. |
 | `business-hours.mjs` | Regra canônica do expediente: normalização, janela aberta/fechada, próxima abertura, aviso e resumo projetado para a ponte. |
 | `sectors.mjs` | Projeção de runtime dos setores vindos do Chatwoot; valida, limita e persiste em arquivo próprio, sem tocar em rascunho ou revisão. |
-| `maintenance.mjs` | Manutenção das sessões e follow-up; reivindica atomicamente o envio no Supabase. |
+| `maintenance.mjs` | Manutenção das sessões, follow-up distribuído e disparo de lembretes financeiros de vencimento. |
 | `webhook-events.mjs` | Deduplicação/estado de eventos por chaves derivadas e sanitizadas. |
 | `sessions.mjs` e `supabase-runtime.mjs` | Estado local, persistência remota e fallback. |
 
@@ -88,6 +90,15 @@ Aliases e textos históricos são aceitos somente para migrar dados e conversas 
 - RPCs de follow-up e orçamento são restritas a `service_role`; tabelas operacionais não concedem escrita direta ao browser.
 - O dashboard não retorna chaves, tokens, prompts, respostas completas ou telefones sem mascaramento.
 - Testes de integração do painel são simulados por padrão e não enviam mensagens reais.
+
+## Módulo Financeiro Comercial & Motor de IA Multi-Tier (3.11.0)
+
+- **Financeiro Comercial (`src/finance.mjs`, `src/http/finance-routes.mjs`, `20261130120000_finance_module.sql`):** gerencia receitas, cobranças, despesas, recorrências e configurações financeiras em `finance_transactions` e `finance_settings` (RLS `service_role`-only) com fallback local atômico em `data/finance.json`. Integra Pix e Checkout InfinitePay com baixa automática por webhook, cria cobrança automática quando um lead é marcado como `ganho`, dispara lembretes de vencimento via WhatsApp respeitando `business.hoursConfig` e opt-out, e cruza receitas convertidas com custos de IA para calcular o **ROI por modelo**.
+- **Roteamento Multi-Tier (`src/model-router.mjs`, `src/ai/call.mjs`):** alterna automaticamente entre **Lite** (turnos simples e resumos em segundo plano), **Flash** (padrão e ferramentas) e **Pro** (raciocínio complexo e negociações longas), respeitando overrides opcionais (`ai.liteModel`, `ai.proModel`) configurados no painel com fallback para o modelo principal.
+- **Prompt Caching (`src/knowledge.mjs`, `src/ai/call.mjs`):** `buildSystemPromptParts` divide o prompt do sistema em prefixo estável (identidade e regras fixas) e sufixo dinâmico (hora, sessão, FAQ/RAG e memória) para reaproveitamento nativo de cache em Gemini, OpenAI, Anthropic e OpenRouter.
+- **RAG Vetorial Persistido (`src/ai/kb-vector-store.mjs`, `20261130150000_ai_engine_upgrades.sql`):** indexação em lote de seções `##` das bases `.md` com `content_hash` em `kb_embedding_chunks` (fallback `data/kb-embeddings.json`), exigindo apenas 1 embedding de consulta por turno.
+- **Compressão Semântica Híbrida (`src/ai/context-compressor.mjs`, `src/flow/client.mjs`):** extração instantânea de fatos determinísticos somada a resumo semântico assíncrono em segundo plano no tier Lite para conversas longas.
+- **Telemetria de Qualidade Anonimizada (`src/ai/quality-store.mjs`, `src/http/ai-engine-routes.mjs`, `20261130150000_ai_engine_upgrades.sql`):** registra acertos, taxa de cache hit, fallbacks, intervenções de segurança/handoff e latência por provedor/modelo/tier em `ai_quality_events` (zero PII, fallback `data/ai-quality.json`), alimentando a aba **Qualidade & Telemetria** e o card **ROI por Modelo de IA**.
 
 ## Busca Híbrida, Humanização e Aprendizado em Runtime (3.10.0)
 

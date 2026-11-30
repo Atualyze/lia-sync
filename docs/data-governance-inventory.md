@@ -1,7 +1,7 @@
 # Inventário de dados pessoais e retenção — Lia Sync
 
 **Tipo:** inventário técnico e plano de governança.  
-**Última verificação do schema:** 25/11/2026.  
+**Última verificação do schema:** 30/11/2026 (v3.11.0).  
 **Importante:** este documento não substitui a definição jurídica de finalidade, base legal, prazos, aviso de privacidade ou contratos com operadores.
 
 ## 1. Dados que a aplicação persiste
@@ -12,6 +12,9 @@
 | Conversas (`conversations`) | identificador externo, contato, nome, estado, modo bot/humano, intenções, handoff, motivo/urgência, timestamps, follow-up, metadata e legal hold | continuidade do atendimento e coordenação humana |
 | Mensagens (`conversation_messages`) | conteúdo textual, remetente/role, tipo, status de entrega, provider/model e metadata | histórico e auditoria operacional da conversa |
 | Pedidos (`payment_orders`) | telefone, nome, valor, valor pago, descrição, método, URLs, identificadores de transação, status e metadata | criação e conciliação de cobranças/pagamentos |
+| Financeiro (`finance_transactions`, `finance_settings`) | lançamentos de receita/despesa, telefone e nome do cliente em cobranças, categoria, vencimento, status, vínculo com `payment_orders`/Pix/InfinitePay e configurações de lembrete | gestão financeira comercial, cobranças, fluxo de caixa e cálculo de ROI |
+| Índice Vetorial RAG (`kb_embedding_chunks`) | identificador da base `.md`, título de seção `##`, `content_hash`, modelo de embedding e vetor numérico (sem dados pessoais de clientes) | busca semântica em lote sobre bases de conhecimento |
+| Qualidade de IA (`ai_quality_events`) | provedor, modelo, tier (`lite`/`flash`/`pro`), origem, cache hit, fallback, segurança/handoff, intenção, latência e custo estimado (**sem PII, sem telefone, sem texto de mensagem**) | telemetria operacional de qualidade e ROI por modelo |
 | Relacionamento (`lia_relationships`) | preferências, melhores horários, interesses, objeções, padrões de resposta, estágio comercial, sensibilidade, frequência e última interação | personalização e continuidade comercial |
 | Memória explícita | conteúdo curto, categoria e scope por tenant/telefone; arquivo local `data/memories.json` | lembrar preferências, projetos e decisões explicitamente registradas |
 | Tarefas do Copiloto (`copilot_tasks`) | pedido resumido, telefone de destino, passos/ferramentas, status, resultado e reconciliação | executar tarefas longas e notificar o responsável |
@@ -20,7 +23,7 @@
 | Telemetria de IA (`ai_calls`) | provider/model, tokens, latência, intenção, sucesso/erro e timestamp | custo, desempenho e diagnóstico |
 | Ledger de webhooks (`webhook_events`) | chave derivada/hash, tipo, instância, estado, tentativas e timestamps | deduplicação e diagnóstico sem guardar payload bruto |
 
-O schema confirma que `contacts`, `conversations`, `conversation_messages` e `payment_orders` contêm identificadores pessoais ou financeiros. A presença de uma coluna `metadata` ou `result_text` exige que a aplicação continue a limitar e sanitizar o conteúdo gravado.
+O schema confirma que `contacts`, `conversations`, `conversation_messages`, `payment_orders` e `finance_transactions` contêm identificadores pessoais ou financeiros. A presença de uma coluna `metadata` ou `result_text` exige que a aplicação continue a limitar e sanitizar o conteúdo gravado. `kb_embedding_chunks` e `ai_quality_events` são tabelas backend-only sem PII de clientes.
 
 ## 2. Onde os dados ficam
 

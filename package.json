@@ -1,7 +1,7 @@
 {
   "name": "lia-sync",
-  "version": "3.10.0",
-  "description": "Lia Sync - Runtime Persistente de Agente, Aprendizado Contínuo, Autonomia Operacional e Copiloto via WhatsApp",
+  "version": "3.11.0",
+  "description": "Lia Sync - Runtime Persistente de Agente, Motor de IA Multi-Tier, Financeiro Comercial, CRM Avançado, Autonomia Operacional e Copiloto via WhatsApp",
   "author": "Lia Sync",
   "private": true,
   "type": "module",

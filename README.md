@@ -2,7 +2,18 @@
 
 Bot Node 22 ESM de alta performance com motor **WhatsApp Nativo via Baileys** (WebSocket direto, baixo consumo de RAM) e suporte opcional à Evolution API v2, integrado ao Supabase CRM e ao Chatwoot Lia.
 
-**Versão atual: 3.10.0** (pacote, lockfile, painel, metadata, Runtime, autoconhecimento e documentação sincronizados).
+**Versão atual: 3.11.0** (pacote, lockfile, painel, metadata, Runtime, autoconhecimento e documentação sincronizados).
+
+## Novidades da Versão 3.11.0 — Módulo Financeiro Comercial, Motor de IA Multi-Tier, Prompt Caching, RAG Vetorial Persistido & Telemetria de Qualidade
+
+- **Módulo Financeiro Comercial (`src/finance.mjs`, `src/http/finance-routes.mjs`, `src/tools/gerenciar_cobranca_pagamento.mjs`, `public/`):** novo menu **Financeiro** com cobranças, receitas, despesas, fluxo de caixa, exportação CSV e **ROI com IA**; reaproveita Pix e Checkout InfinitePay (com baixa automática via webhook), gera cobrança automática ao marcar lead como **Ganho**, envia lembretes de vencimento no WhatsApp respeitando o expediente e permite à Lia consultar e registrar cobranças pelo chat (`consultar_cobrancas`, `registrar_cobranca`). Persistência no Supabase (`20261130120000_finance_module.sql`) com fallback local atômico (`data/finance.json`).
+- **Roteamento Real Multi-Tier (Lite / Flash / Pro) (`src/model-router.mjs`, `src/ai/call.mjs`, `src/admin-config.mjs`):** alterna automaticamente entre modelos rápidos (Lite), padrão (Flash) e avançados (Pro) conforme a complexidade do turno, com campos opcionais no painel (**Motor de IA & APIs → Motor & Reservas**) para fixar `ai.liteModel` e `ai.proModel` e fallback automático para o modelo principal.
+- **Prompt Caching & Compressão Semântica Híbrida (`src/knowledge.mjs`, `src/ai/call.mjs`, `src/ai/context-compressor.mjs`, `src/flow/client.mjs`):** separação entre prefixo estático e contexto dinâmico (`buildSystemPromptParts`) para aproveitar cache nativo em Gemini, OpenAI, Anthropic e OpenRouter, somada a resumo híbrido (extração instantânea + resumo por IA em segundo plano no tier Lite) em conversas longas.
+- **RAG Vetorial Persistido em Lote (`src/ai/kb-vector-store.mjs`, `src/ai/embeddings.mjs`, `src/knowledge-bases.mjs`, `src/http/ai-engine-routes.mjs`):** indexação vetorial em lote por seção `##` com `content_hash` persistida em `kb_embedding_chunks` (`20261130150000_ai_engine_upgrades.sql`) + fallback `data/kb-embeddings.json`, com status e botão **Reindexar Bases Agora** em **Motor de IA & APIs → Avançado & Diagnóstico**.
+- **Qualidade Real & ROI por Modelo (`src/ai/quality-store.mjs`, `src/http/ai-engine-routes.mjs`, `public/`):** telemetria anonimizada sem PII em `ai_quality_events` (fallback `data/ai-quality.json`), nova aba **Qualidade & Telemetria** em **Motor de IA & APIs** e card **ROI por Modelo de IA** no **Financeiro**.
+- **Validação (`src/finance.test.mjs`, `src/ai-engine-upgrades.test.mjs`):** **798/798** testes aprovados, **56/56** contratos `PASS` e `eslint --max-warnings=0`.
+
+Detalhes técnicos: [`docs/release-3.11.0.md`](docs/release-3.11.0.md).
 
 ## Novidades da Versão 3.10.0 — Auditoria do Motor Cognitivo, Gemini 4, Busca Híbrida, Humanização Consultiva & Autonomia Supervisionada
 
@@ -368,10 +379,23 @@ supabase/migrations/20261114072000_runtime_projections.sql
 supabase/migrations/20261115000000_prospecting.sql
 supabase/migrations/20261115000100_sync_archive.sql
 supabase/migrations/20261116000000_review_hardening.sql
+supabase/migrations/20261120150000_copilot_task_queue.sql
+supabase/migrations/20261121100000_lia_runtime.sql
+supabase/migrations/20261121120000_lia_learning.sql
+supabase/migrations/20261121150000_lia_autonomy.sql
+supabase/migrations/20261122100000_tracked_lia_commitments.sql
+supabase/migrations/20261122120000_copilot_task_reconciliation.sql
+supabase/migrations/20261123180000_payment_orders.sql
+supabase/migrations/20261125124934_harden_backend_privileges.sql
+supabase/migrations/20261125125401_private_staff_helper_and_fk_indexes.sql
+supabase/migrations/20261125180000_cleanup_operational_data.sql
+supabase/migrations/20261126194000_contact_ai_context_and_crm_fields.sql
+supabase/migrations/20261130120000_finance_module.sql
+supabase/migrations/20261130150000_ai_engine_upgrades.sql
 supabase/seed.sql  # opcional, somente desenvolvimento/teste
 ```
 
-As três migrations de follow-up/orçamento foram aplicadas e verificadas no Supabase conectado durante a release 2.3.0. Consulte [`supabase/README.md`](supabase/README.md) para detalhes de cada etapa, RLS, RPCs e configuração do usuário administrador. Na primeira inicialização com o runtime configurado, sessões e configuração locais existentes são importadas quando ainda não existem no banco; as APIs do painel informam `persistence: supabase` ou `fallback`.
+Consulte [`supabase/README.md`](supabase/README.md) para detalhes de cada etapa, RLS, RPCs e configuração do usuário administrador (ou aplique o arquivo consolidado `supabase/complete_schema_migration.sql` em projetos zerados). Na primeira inicialização com o runtime configurado, sessões e configuração locais existentes são importadas quando ainda não existem no banco; as APIs do painel informam `persistence: supabase` ou `fallback`.
 
 ## Provedores de IA e diagnóstico de conexão
 

@@ -1,8 +1,8 @@
 # Supabase independente do bot
 
-Esta documentação acompanha o Lia Sync **3.3.0**. O desenho do runtime e das fachadas de integração está em [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+Esta documentação acompanha o Lia Sync **3.11.0**. O desenho do runtime e das fachadas de integração está em [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
-A versão 3.3.0 não adiciona migration: a revisão diária usa `lia_proactive_notifications`, criada por `migrations/20261121150000_lia_autonomy.sql`. Com Supabase configurado, aplique essa migration antes de ativar a persistência de autonomia; a indisponibilidade do store bloqueia o envio proativo.
+A versão **3.11.0** adiciona as migrations `migrations/20261130120000_finance_module.sql` (`finance_transactions`, `finance_settings`) e `migrations/20261130150000_ai_engine_upgrades.sql` (`kb_embedding_chunks`, `ai_quality_events`), todas backend-only com RLS exclusivo para `service_role` e fallback local automático em `data/` quando o Supabase não está configurado. Para projetos novos, também há o arquivo consolidado `complete_schema_migration.sql`.
 
 Este diretório contém o schema do banco do Lia Sync, independente do Supabase do CRM original. O runtime usa o Supabase como fonte primária quando configurado e mantém armazenamento local como fallback compatível.
 
@@ -32,7 +32,11 @@ Para um projeto novo ou ambiente ainda não migrado, aplique os arquivos SQL nes
 20. `migrations/20261123180000_payment_orders.sql` — pedidos financeiros backend-only
 21. `migrations/20261125124934_harden_backend_privileges.sql` — restringe Data API em tabelas internas, reforça funções e remove índice duplicado
 22. `migrations/20261125125401_private_staff_helper_and_fk_indexes.sql` — isola o helper privilegiado do painel e indexa as chaves estrangeiras
-23. `seed.sql` — opcional, somente para ambiente de desenvolvimento/teste
+23. `migrations/20261125180000_cleanup_operational_data.sql` — limpeza operacional controlada
+24. `migrations/20261126194000_contact_ai_context_and_crm_fields.sql` — `ai_context` e campos customizados de CRM em contatos
+25. `migrations/20261130120000_finance_module.sql` — Módulo Financeiro Comercial (`finance_transactions`, `finance_settings`), RLS backend-only
+26. `migrations/20261130150000_ai_engine_upgrades.sql` — índice vetorial RAG persistido (`kb_embedding_chunks`) e telemetria anonimizada de qualidade (`ai_quality_events`), RLS backend-only
+27. `seed.sql` — opcional, somente para ambiente de desenvolvimento/teste
 
 As três migrations de follow-up/orçamento foram aplicadas e verificadas no projeto Supabase conectado durante a release 2.3.0. Em outros ambientes, confirme o histórico de migrations antes de aplicar. Não use `seed.sql` com preços de teste ativos em produção.
 
@@ -59,6 +63,9 @@ A migration inicial cria a camada de integração. A segunda contém o domínio 
 - `phone_suppressions`: fonte canônica backend-only de opt-out/supressões.
 - `webhook_events`: deduplicação e estado de webhooks sem payload de mensagem, telefone ou segredo.
 - `audit_log`: auditoria administrativa.
+- `finance_transactions` e `finance_settings`: lançamentos financeiros (receitas, cobranças Pix/InfinitePay, despesas e recorrências) e automações financeiras (backend-only).
+- `kb_embedding_chunks`: índice vetorial persistido por seção `##` das bases de conhecimento com `content_hash` (backend-only).
+- `ai_quality_events`: telemetria anonimizada de qualidade, cache hit, fallbacks e latência por modelo/tier sem PII (backend-only).
 
 ## Coordenação distribuída e permissões
 
@@ -78,6 +85,9 @@ archive/*.json              -> conversations.status = 'archived'
 copilot-tasks.json          -> fallback local da fila (somente uma réplica)
 lia-runtime.json            -> fallback local do Lia Runtime (somente uma réplica)
 lia-learning.json           -> fallback local do Learning Engine (somente uma réplica)
+finance.json                -> fallback local de finance_transactions + finance_settings
+kb-embeddings.json          -> fallback local de kb_embedding_chunks (RAG vetorial)
+ai-quality.json             -> fallback local de ai_quality_events (telemetria de qualidade)
 ```
 
 Na primeira inicialização com as variáveis de runtime configuradas, dados locais são importados quando ainda não existem no banco. Não remova os arquivos locais antes de validar a operação e o rollback.

@@ -14,7 +14,7 @@ self.addEventListener('message', (event) => {
   if (!payload || typeof payload !== 'object') return;
 
   if (payload.type === 'LIA_SW_PING') {
-    event.ports?.[0]?.postMessage?.({ ok: true, version: '3.10.0' });
+    event.ports?.[0]?.postMessage?.({ ok: true, version: '3.11.0' });
     return;
   }
 

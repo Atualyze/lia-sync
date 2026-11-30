@@ -124,8 +124,8 @@ export function selectRelevantFaqForPrompt(queryText = '', faqItems = [], { maxC
 const LIA_VERSION = (() => {
   try {
     const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-    return String(pkg?.version || '3.10.0');
-  } catch { return '3.10.0'; }
+    return String(pkg?.version || '3.11.0');
+  } catch { return '3.11.0'; }
 })();
 const companySuffix = companyName => (companyName ? ` da ${companyName}` : '');
 

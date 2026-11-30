@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Lia Sync — Console Operacional</title>
-  <meta name="description" content="Console operacional de atendimento via WhatsApp, roteamento de IA, automação e monitoramento em tempo real." />
+  <meta name="description" content="Central de Atendimento Inteligente via WhatsApp, Motor de IA Multi-Tier com RAG Vetorial, Financeiro Comercial & ROI, CRM Avançado, Agenda Unificada e Copiloto Executivo." />
   <meta property="og:title" content="Lia Sync — Console Operacional" />
-  <meta property="og:description" content="Console operacional de atendimento via WhatsApp, roteamento de IA, automação e monitoramento em tempo real." />
+  <meta property="og:description" content="Central de Atendimento Inteligente via WhatsApp, Motor de IA Multi-Tier com RAG Vetorial, Financeiro Comercial & ROI, CRM Avançado, Agenda Unificada e Copiloto Executivo." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -109,7 +109,7 @@
         <details class="nav-group" open>
           <summary class="nav-group-label"><span>Atendimento</span><svg class="chevron-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
           <div class="nav-group-items">
-            <button class="nav-item" data-view="inicio" data-role="operator" title="Início · Resumo Executivo do CRM">
+            <button class="nav-item active" data-view="inicio" data-role="operator" title="Início · Resumo Executivo do CRM">
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
               <span class="nav-label">Início</span>
             </button>
@@ -184,18 +184,13 @@
         <details class="nav-group">
           <summary class="nav-group-label"><span>Plataforma</span><svg class="chevron-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
           <div class="nav-group-items">
-            <button class="nav-item active" data-view="overview" title="Saúde & Operação">
-              <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/></svg>
-              <span class="nav-label">Saúde & Operação</span>
-              <b id="overview-status-badge" class="badge-mini ok">ok</b>
-            </button>
             <button class="nav-item" data-view="integrations" title="WhatsApp Baileys, Ponte & Webhooks">
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
               <span class="nav-label">Integrações</span>
             </button>
-            <button class="nav-item" data-view="metrics" title="Monitoramento & Custos">
+            <button class="nav-item" data-view="metrics" title="Monitoramento, Saúde Operacional & Custos">
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-              <span class="nav-label">Monitoramento</span>
+              <span class="nav-label">Monitoramento &amp; Saúde</span>
               <b id="metrics-status-badge" class="badge-mini ok">ok</b>
             </button>
             <button class="nav-item" data-view="vps" data-role="admin" title="Monitor VPS (Somente Leitura)">
@@ -359,7 +354,7 @@
       <!-- ====================================================================
            VIEW 0: INÍCIO — CENTRAL EXECUTIVA DO CRM (ESTILO APPLE)
            ==================================================================== -->
-      <section id="inicio-view" class="view" data-role="operator">
+      <section id="inicio-view" class="view active-view" data-role="operator">
         <div class="crmh-shell">
           <header class="crmh-header">
             <div class="crmh-title-block">
@@ -474,152 +469,6 @@
         </div>
       </section>
 
-      <!-- ====================================================================
-           VIEW 1: SAÚDE & OPERAÇÃO (OVERVIEW)
-           ==================================================================== -->
-      <section id="overview-view" class="view active-view">
-        <div class="ops-container">
-          <div class="ops-hero panel">
-            <div class="hero-copy">
-              <h2>Saúde &amp; Operação</h2>
-              <p>Integrações, consumo mensal, provedores de IA e atendimentos ativos.</p>
-            </div>
-            <div class="hero-actions">
-  <button type="button" class="btn-secondary overview-config-action" id="overview-go-config" data-role="admin" title="Abrir configurações da assistente">
-    <svg class="svg-icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9"/><path d="M17 7h3"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
-    <span>Configurar Lia</span>
-  </button>
-</div>
-          </div>
-
-          <!-- KPI CARDS EM TEMPO REAL -->
-          <div class="kpi-strip" id="overview-kpi-strip">
-            <article class="kpi-tile panel">
-              <div class="kpi-head">
-                <span class="kpi-label">Canal WhatsApp</span>
-                <span class="kpi-icon mint">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-                </span>
-              </div>
-              <strong class="kpi-val" id="ov-kpi-wa">Verificando…</strong>
-              <small class="kpi-sub" id="ov-kpi-wa-sub">Conexão da instância</small>
-            </article>
-            <article class="kpi-tile panel">
-              <div class="kpi-head">
-                <span class="kpi-label">Motor IA Publicado</span>
-                <span class="kpi-icon blue">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                </span>
-              </div>
-              <strong class="kpi-val" id="ov-kpi-ai">-</strong>
-              <small class="kpi-sub" id="ov-kpi-ai-sub">Roteamento por capacidades</small>
-            </article>
-            <article class="kpi-tile panel" id="ov-kpi-sessions-card" style="cursor:pointer" title="Ir para Conversas">
-              <div class="kpi-head">
-                <span class="kpi-label">Atendimentos Ativos</span>
-                <span class="kpi-icon purple">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                </span>
-              </div>
-              <strong class="kpi-val" id="ov-kpi-sessions">0</strong>
-              <small class="kpi-sub" id="ov-kpi-sessions-sub">0 aguardando humano</small>
-            </article>
-            <article class="kpi-tile panel">
-              <div class="kpi-head">
-                <span class="kpi-label">Ponte Chatwoot Lia</span>
-                <span class="kpi-icon amber">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                </span>
-              </div>
-              <strong class="kpi-val" id="ov-kpi-bridge">Verificando…</strong>
-              <small class="kpi-sub" id="ov-kpi-bridge-sub">Sincronização de runtime</small>
-            </article>
-          </div>
-
-          <div id="overview-health" class="health-grid hidden" aria-hidden="true"></div>
-
-          <!-- GRÁFICOS EM TEMPO REAL (DADOS REAIS DO RUNTIME) -->
-          <div class="ops-grid overview-charts-grid" id="overview-charts-grid">
-            <section class="panel ops-section overview-chart-card">
-              <div class="panel-head">
-                <div>
-                  <strong>Latência das Chamadas</strong>
-                  <span id="chart-latency-subtitle">Leitura contínua das respostas da IA</span>
-                </div>
-              </div>
-              <div id="overview-chart-latency" class="overview-chart-body"></div>
-            </section>
-
-            <section class="panel ops-section overview-chart-card">
-              <div class="panel-head">
-                <div>
-                  <strong>Modelos &amp; Taxa de Sucesso</strong>
-                  <span id="chart-models-subtitle">Chamadas registradas no período</span>
-                </div>
-                <span class="pill mini ok" id="chart-success-badge">-%</span>
-              </div>
-              <div id="overview-chart-models" class="overview-chart-body"></div>
-            </section>
-          </div>
-
-          <div class="ops-grid">
-            <section class="panel ops-section">
-              <div class="panel-head">
-                <div>
-                  <strong>Consumo &amp; Orçamento</strong>
-                  <span>Custos e volumes calculados pelas chamadas</span>
-                </div>
-              </div>
-              <div id="overview-costs" class="ops-list"></div>
-            </section>
-
-            <section class="panel ops-section">
-              <div class="panel-head">
-                <div>
-                  <strong>Provedores de IA</strong>
-                  <span>Status das conexões e contingência</span>
-                </div>
-                <div style="display:flex;gap:6px;align-items:center">
-                  <button type="button" class="btn-secondary btn-sm" id="overview-providers-toggle" data-role="admin" title="Gerenciar provedores, modelos e credenciais" aria-label="Gerenciar provedores, modelos e credenciais">Gerenciar provedores</button>
-                  <button class="icon-btn btn-sm" id="overview-ping-quick" data-role="operator" title="Testar Ping IA" aria-label="Testar Ping IA">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                  </button>
-                </div>
-              </div>
-              <div id="overview-models" class="ops-list"></div>
-              
-            </section>
-          </div>
-
-          <div class="ops-grid">
-            <section class="panel ops-section">
-              <div class="panel-head">
-                <div>
-                  <strong>Sessões &amp; Persistência</strong>
-                  <span>Armazenamento e filas de atendimento</span>
-                </div>
-              </div>
-              <div id="overview-operations" class="ops-list"></div>
-            </section>
-
-            <section class="panel ops-section">
-              <div class="panel-head">
-                <div>
-                  <strong>Simulador de Testes</strong>
-                  <span>Validação isolada sem envio real no WhatsApp</span>
-                </div>
-              </div>
-              <p class="ops-safe-copy">Use o simulador ou o teste de ping para validar prompts, ferramentas e roteamento antes de publicar.</p>
-              <div class="hero-actions">
-                <button class="admin-primary-btn" id="overview-open-simulation">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                  <span>Abrir Simulador</span>
-                </button>
-              </div>
-            </section>
-          </div>
-        </div>
-      </section>
 
       <!-- ====================================================================
            VIEW 2: CONVERSAS (INBOX INTELIGENTE MULTIMODAL + CONTEXT MENU)
@@ -1231,9 +1080,6 @@
                       <option value="America/Noronha">Fernando de Noronha (UTC-2)</option>
                       <option value="UTC">UTC (Tempo Universal)</option>
                     </select>
-                  </label>
-                  <label>Descrição Textual do Horário (exibida em resumos)
-                    <input type="text" data-config="business.hours" placeholder="Seg a Sex, 08h às 18h" />
                   </label>
                   <label class="wide">Aviso Automático Fora do Expediente
                     <textarea data-config="business.hoursConfig.outOfHoursNotice" rows="2" maxlength="2000"></textarea>
@@ -1856,10 +1702,14 @@
         <div class="metrics-container ops-container">
           <div class="ops-hero panel">
             <div class="hero-copy">
-              <h2>Monitoramento &amp; Custos</h2>
-              <p>Latência, consumo de tokens, custo mensal estimado e chamadas recentes.</p>
+              <h2>Monitoramento &amp; Saúde</h2>
+              <p>Saúde das integrações, latência, consumo de tokens, orçamento mensal e chamadas em tempo real.</p>
             </div>
             <div class="toolbar-actions">
+              <button type="button" class="btn-secondary overview-config-action" id="overview-go-config" data-role="admin" title="Abrir configurações da assistente">
+                <svg class="svg-icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9"/><path d="M17 7h3"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+                <span>Configurar Lia</span>
+              </button>
               <select id="metrics-refresh-rate" class="metrics-select" title="Intervalo de atualização">
                 <option value="5000">Auto: 5s</option>
                 <option value="15000" selected>Auto: 15s</option>
@@ -1880,7 +1730,132 @@
           </div>
 
           <div id="ping-result-banner" class="ping-banner hidden"></div>
-          <div id="metrics-ping-banner" class="ping-banner hidden"></div>
+
+          <!-- SAÚDE OPERACIONAL EM TEMPO REAL -->
+          <div class="kpi-strip" id="overview-kpi-strip">
+            <article class="kpi-tile panel">
+              <div class="kpi-head">
+                <span class="kpi-label">Canal WhatsApp</span>
+                <span class="kpi-icon mint">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                </span>
+              </div>
+              <strong class="kpi-val" id="ov-kpi-wa">Verificando…</strong>
+              <small class="kpi-sub" id="ov-kpi-wa-sub">Conexão da instância</small>
+            </article>
+            <article class="kpi-tile panel">
+              <div class="kpi-head">
+                <span class="kpi-label">Motor IA Publicado</span>
+                <span class="kpi-icon blue">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                </span>
+              </div>
+              <strong class="kpi-val" id="ov-kpi-ai">-</strong>
+              <small class="kpi-sub" id="ov-kpi-ai-sub">Roteamento por capacidades</small>
+            </article>
+            <article class="kpi-tile panel" id="ov-kpi-sessions-card" style="cursor:pointer" title="Ir para Conversas">
+              <div class="kpi-head">
+                <span class="kpi-label">Atendimentos Ativos</span>
+                <span class="kpi-icon purple">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                </span>
+              </div>
+              <strong class="kpi-val" id="ov-kpi-sessions">0</strong>
+              <small class="kpi-sub" id="ov-kpi-sessions-sub">0 aguardando humano</small>
+            </article>
+            <article class="kpi-tile panel">
+              <div class="kpi-head">
+                <span class="kpi-label">Ponte Chatwoot Lia</span>
+                <span class="kpi-icon amber">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                </span>
+              </div>
+              <strong class="kpi-val" id="ov-kpi-bridge">Verificando…</strong>
+              <small class="kpi-sub" id="ov-kpi-bridge-sub">Sincronização de runtime</small>
+            </article>
+          </div>
+
+          <div id="overview-health" class="health-grid hidden" aria-hidden="true"></div>
+
+          <!-- GRÁFICOS EM TEMPO REAL (DADOS REAIS DO RUNTIME) -->
+          <div class="ops-grid overview-charts-grid" id="overview-charts-grid">
+            <section class="panel ops-section overview-chart-card">
+              <div class="panel-head">
+                <div>
+                  <strong>Latência das Chamadas</strong>
+                  <span id="chart-latency-subtitle">Leitura contínua das respostas da IA</span>
+                </div>
+              </div>
+              <div id="overview-chart-latency" class="overview-chart-body"></div>
+            </section>
+
+            <section class="panel ops-section overview-chart-card">
+              <div class="panel-head">
+                <div>
+                  <strong>Modelos &amp; Taxa de Sucesso</strong>
+                  <span id="chart-models-subtitle">Chamadas registradas no período</span>
+                </div>
+                <span class="pill mini ok" id="chart-success-badge">-%</span>
+              </div>
+              <div id="overview-chart-models" class="overview-chart-body"></div>
+            </section>
+          </div>
+
+          <div class="ops-grid">
+            <section class="panel ops-section">
+              <div class="panel-head">
+                <div>
+                  <strong>Consumo &amp; Orçamento</strong>
+                  <span>Custos e volumes calculados pelas chamadas</span>
+                </div>
+              </div>
+              <div id="overview-costs" class="ops-list"></div>
+            </section>
+
+            <section class="panel ops-section">
+              <div class="panel-head">
+                <div>
+                  <strong>Provedores de IA</strong>
+                  <span>Status das conexões e contingência</span>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <button type="button" class="btn-secondary btn-sm" id="overview-providers-toggle" data-role="admin" title="Gerenciar provedores, modelos e credenciais" aria-label="Gerenciar provedores, modelos e credenciais">Gerenciar provedores</button>
+                  <button class="icon-btn btn-sm" id="overview-ping-quick" data-role="operator" title="Testar Ping IA" aria-label="Testar Ping IA">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div id="overview-models" class="ops-list"></div>
+            </section>
+          </div>
+
+          <div class="ops-grid">
+            <section class="panel ops-section">
+              <div class="panel-head">
+                <div>
+                  <strong>Sessões &amp; Persistência</strong>
+                  <span>Armazenamento e filas de atendimento</span>
+                </div>
+              </div>
+              <div id="overview-operations" class="ops-list"></div>
+            </section>
+
+            <section class="panel ops-section">
+              <div class="panel-head">
+                <div>
+                  <strong>Simulador de Testes</strong>
+                  <span>Validação isolada sem envio real no WhatsApp</span>
+                </div>
+              </div>
+              <p class="ops-safe-copy">Use o simulador ou o teste de ping para validar prompts, ferramentas e roteamento antes de publicar.</p>
+              <div class="hero-actions">
+                <button class="admin-primary-btn" id="overview-open-simulation">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  <span>Abrir Simulador</span>
+                </button>
+              </div>
+            </section>
+          </div>
 
           <div class="metrics-kpi-grid">
             <div class="metric-card panel">
@@ -3710,22 +3685,11 @@
               <div class="auto-switch-list">
                 <label class="auto-switch-row">
                   <div class="auto-switch-copy">
-                    <strong>Motor de follow-up proativo (Operações)</strong>
-                    <span>Ativa o agendador automático de follow-ups da plataforma em segundo plano.</span>
+                    <strong>Motor de follow-up proativo</strong>
+                    <span>Ativa o reengajamento automático de leads inativos dentro da janela mínima e máxima configurada.</span>
                   </div>
                   <span class="auto-switch">
                     <input data-config="automation.enableProactiveFollowUp" type="checkbox" />
-                    <span class="auto-switch-track"></span>
-                  </span>
-                </label>
-
-                <label class="auto-switch-row">
-                  <div class="auto-switch-copy">
-                    <strong>Reengajamento automático de leads inativos</strong>
-                    <span>Retoma leads que pararam de interagir dentro da janela mínima e máxima configurada.</span>
-                  </div>
-                  <span class="auto-switch">
-                    <input id="admin-followup-enabled" data-config="behavior.leadFollowUpEnabled" type="checkbox" />
                     <span class="auto-switch-track"></span>
                   </span>
                 </label>
@@ -3746,19 +3710,11 @@
 
               <div class="auto-metrics-grid">
                 <label class="auto-field">
-                  <span>Leads: Mínimo (h)</span>
-                  <input id="admin-followup-min" data-config="behavior.leadFollowUpMinHours" type="number" min="1" max="719" step="1" />
-                </label>
-                <label class="auto-field">
-                  <span>Leads: Máximo (h)</span>
-                  <input id="admin-followup-max" data-config="behavior.leadFollowUpMaxHours" type="number" min="2" max="720" step="1" />
-                </label>
-                <label class="auto-field">
-                  <span>Operacional: Mínimo (h)</span>
+                  <span>Janela mínima (h)</span>
                   <input data-config="automation.followUpMinHours" type="number" min="1" max="719" step="1" />
                 </label>
                 <label class="auto-field">
-                  <span>Operacional: Máximo (h)</span>
+                  <span>Janela máxima (h)</span>
                   <input data-config="automation.followUpMaxHours" type="number" min="2" max="720" step="1" />
                 </label>
                 <label class="auto-field">
@@ -4201,9 +4157,9 @@
 
   <!-- NAVEGAÇÃO INFERIOR ESTILO APP MOBILE -->
   <nav class="mobile-bottom-nav hidden" id="mobile-bottom-nav" aria-label="Navegação rápida móvel" aria-hidden="true">
-    <button type="button" class="mob-nav-btn active" data-view="overview">
-      <svg class="svg-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-      <span>Operação</span>
+    <button type="button" class="mob-nav-btn active" data-view="inicio" data-role="operator">
+      <svg class="svg-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <span>Início</span>
     </button>
     <button type="button" class="mob-nav-btn" data-view="inbox" data-role="operator">
       <svg class="svg-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>

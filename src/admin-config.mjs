@@ -29,14 +29,39 @@ export function normalizeBotConfig(raw = {}) {
       source.voice.deliveryMode = 'audio_and_text';
     }
   }
-  if (source.business?.hoursConfig?.timezone && typeof source.business.hoursConfig.timezone === 'string') {
-    const tz = source.business.hoursConfig.timezone.trim();
+  if (source.business?.hoursConfig && typeof source.business.hoursConfig === 'object' && !Array.isArray(source.business.hoursConfig)) {
+    const tz = typeof source.business.hoursConfig.timezone === 'string' ? source.business.hoursConfig.timezone.trim() : '';
     if (tz) {
       source.business.timezone = tz;
       if (!source.integrations) source.integrations = {};
       if (!source.integrations.googleCalendar) source.integrations.googleCalendar = {};
       source.integrations.googleCalendar.timezone = tz;
     }
+    const derivedHours = resumoJanelaDeAtendimento(source.business.hoursConfig);
+    if (derivedHours?.summary && !String(source.business.hours || '').trim()) {
+      source.business.hours = derivedHours.summary;
+    }
+  }
+  const hasAutoFollow = source.automation && (
+    source.automation.enableProactiveFollowUp !== undefined
+    || source.automation.followUpMinHours !== undefined
+    || source.automation.followUpMaxHours !== undefined
+  );
+  const hasBehFollow = source.behavior && (
+    source.behavior.leadFollowUpEnabled !== undefined
+    || source.behavior.leadFollowUpMinHours !== undefined
+    || source.behavior.leadFollowUpMaxHours !== undefined
+  );
+  if (hasAutoFollow && !hasBehFollow) {
+    source.behavior ||= {};
+    if (source.automation.enableProactiveFollowUp !== undefined) source.behavior.leadFollowUpEnabled = source.automation.enableProactiveFollowUp;
+    if (source.automation.followUpMinHours !== undefined) source.behavior.leadFollowUpMinHours = source.automation.followUpMinHours;
+    if (source.automation.followUpMaxHours !== undefined) source.behavior.leadFollowUpMaxHours = source.automation.followUpMaxHours;
+  } else if (hasBehFollow && !hasAutoFollow) {
+    source.automation ||= {};
+    if (source.behavior.leadFollowUpEnabled !== undefined) source.automation.enableProactiveFollowUp = source.behavior.leadFollowUpEnabled;
+    if (source.behavior.leadFollowUpMinHours !== undefined) source.automation.followUpMinHours = source.behavior.leadFollowUpMinHours;
+    if (source.behavior.leadFollowUpMaxHours !== undefined) source.automation.followUpMaxHours = source.behavior.leadFollowUpMaxHours;
   }
   return merge(DEFAULT_BOT_CONFIG, source);
 }
@@ -442,7 +467,35 @@ export class AdminConfigStore {
     const previousDraft = clone(this.draft);
     const previousUpdatedAt = this.updatedAt;
     const previousHistory = clone(this.history);
-    const next = normalizeBotConfig(merge(this.draft, patch));
+    const normalizedPatch = clone(patch && typeof patch === 'object' ? patch : {});
+    if (normalizedPatch.automation && typeof normalizedPatch.automation === 'object') {
+      const a = normalizedPatch.automation;
+      if (a.enableProactiveFollowUp !== undefined && normalizedPatch.behavior?.leadFollowUpEnabled === undefined) {
+        normalizedPatch.behavior = { ...(normalizedPatch.behavior || {}), leadFollowUpEnabled: a.enableProactiveFollowUp };
+      }
+      if (a.followUpMinHours !== undefined && normalizedPatch.behavior?.leadFollowUpMinHours === undefined) {
+        normalizedPatch.behavior = { ...(normalizedPatch.behavior || {}), leadFollowUpMinHours: a.followUpMinHours };
+      }
+      if (a.followUpMaxHours !== undefined && normalizedPatch.behavior?.leadFollowUpMaxHours === undefined) {
+        normalizedPatch.behavior = { ...(normalizedPatch.behavior || {}), leadFollowUpMaxHours: a.followUpMaxHours };
+      }
+    } else if (normalizedPatch.behavior && typeof normalizedPatch.behavior === 'object') {
+      const b = normalizedPatch.behavior;
+      if (b.leadFollowUpEnabled !== undefined) {
+        normalizedPatch.automation = { ...(normalizedPatch.automation || {}), enableProactiveFollowUp: b.leadFollowUpEnabled };
+      }
+      if (b.leadFollowUpMinHours !== undefined) {
+        normalizedPatch.automation = { ...(normalizedPatch.automation || {}), followUpMinHours: b.leadFollowUpMinHours };
+      }
+      if (b.leadFollowUpMaxHours !== undefined) {
+        normalizedPatch.automation = { ...(normalizedPatch.automation || {}), followUpMaxHours: b.leadFollowUpMaxHours };
+      }
+    }
+    const next = normalizeBotConfig(merge(this.draft, normalizedPatch));
+    if (normalizedPatch.business?.hoursConfig && normalizedPatch.business?.hours === undefined) {
+      const derived = resumoJanelaDeAtendimento(next.business?.hoursConfig);
+      if (derived?.summary) next.business.hours = derived.summary;
+    }
     if (!String(next.ai?.activeModel || '').trim() && String(this.draft.ai?.activeModel || '').trim()) {
       next.ai.activeModel = this.draft.ai.activeModel;
     }

@@ -5,11 +5,17 @@ A partir da **2.3.1**, o expediente da Lia também é administrado aqui. Setores
 
 ## Áreas do painel
 
-O painel em `/dashboard` exige autenticação Supabase/JWT e reúne Saúde & Operação, configurações administrativas, provedores e modelos, métricas, orçamento, campanhas, supressões e auditoria observacional. Rotas administrativas validam perfil ativo e papéis permitidos antes de ler ou alterar dados.
+O painel em `/dashboard` exige autenticação Supabase/JWT e reúne **Início**, **Conversas**, **Funil / Kanban**, **Contatos**, **Agenda**, **Financeiro**, **Motor de IA & APIs**, **Autonomia & Memória**, **Ferramentas**, **Configurar Lia**, **Saúde & Operação**, **Integrações**, **Monitoramento & Custos**, **Monitor VPS** e **Usuários & Auditoria**. Rotas administrativas validam perfil ativo e papéis permitidos antes de ler ou alterar dados.
 
-A lista de modelos é consultada pelo backend nas APIs dos provedores suportados quando suas credenciais estão configuradas. O usuário pode publicar um modelo principal e até três fallbacks. As credenciais permanecem no servidor e não são incluídas nas respostas do painel.
+Na tela **Motor de IA & APIs**, o administrador gerencia:
+- **Motor & Reservas:** provedor/modelo principal, até três modelos de fallback e roteamento dinâmico por complexidade (**Lite / Flash / Pro**) com campos opcionais `ai.liteModel` e `ai.proModel`.
+- **Provedores & Chaves:** credenciais nativas (hot-reload) e provedores OpenAI-compatible customizados.
+- **Avançado & Diagnóstico:** busca semântica por embeddings, status do índice vetorial persistido e reindexação sob demanda (**Reindexar Bases Agora**).
+- **Qualidade & Telemetria:** acertos, taxa de Prompt Cache Hit, fallbacks, intervenções de segurança/handoff e latência por modelo e período (24h, 7d, 30d).
 
-Custos são estimativas enquanto não houver tabela de preços confiável por provedor/modelo. Tarifas ausentes/nulas, uso de tokens desconhecido em chamadas com falha ou histórico truncado tornam o total incompleto; nunca assumir esses custos como zero. Limites mensais configurados por provedor/modelo usam reserva distribuída e não admitem chamada quando a reserva não pode ser confirmada. Tokens conhecidos, latência, falhas e circuit breakers são métricas operacionais. Telefones de supressão permanecem mascarados no browser.
+Na tela **Financeiro**, operadores e administradores acompanham **Visão Geral & ROI** (incluindo **ROI por Modelo de IA**), **Cobranças** (Pix e Checkout InfinitePay com baixa automática por webhook), **Despesas & Recorrências** e **Automações** (cobrança automática ao marcar lead como Ganho e lembretes de vencimento no WhatsApp respeitando o expediente).
+
+As credenciais permanecem no servidor e não são incluídas nas respostas do painel. Custos são estimativas enquanto não houver tabela de preços confiável por provedor/modelo. Tarifas ausentes/nulas, uso de tokens desconhecido em chamadas com falha ou histórico truncado tornam o total incompleto; nunca assumir esses custos como zero. Limites mensais configurados por provedor/modelo usam reserva distribuída e não admitem chamada quando a reserva não pode ser confirmada. Telefones de supressão permanecem mascarados no browser.
 
 ## Janela de atendimento e setores
 

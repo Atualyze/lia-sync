@@ -675,7 +675,7 @@ document.addEventListener('click', (e) => {
     openTechTermContextMenu(termEl.dataset.techKey, rect.left, rect.bottom + 6);
     return;
   }
-  if (!e.target.closest('#apple-context-menu') && !e.target.closest('#chat-more-menu') && !e.target.closest('#chat-more-btn') && !e.target.closest('#composer-attach-btn') && !e.target.closest('[data-msg-menu]')) {
+  if (!e.target.closest('#apple-context-menu') && !e.target.closest('#chat-more-menu') && !e.target.closest('#composer-attach-btn') && !e.target.closest('[data-msg-menu]')) {
     closeAppleContextMenu();
   }
   if (!e.target.closest('#chat-smart-bar') && !e.target.closest('#composer-attach-btn')) {
@@ -902,62 +902,6 @@ function updateSidebarUserProfile() {
   if (avatarEl) avatarEl.textContent = initials(display);
 }
 
-function updateSidebarConnection({ integrations, health, adminConfig } = {}) {
-  const integ = integrations || state.integrations;
-  const hlth = health || state.health;
-  const cfg = adminConfig || state.adminConfig;
-
-  const waDot = $('#sidebar-wa-dot');
-  const waPill = $('#sidebar-wa-pill');
-  const waMeta = $('#sidebar-wa-meta');
-  const hoursPill = $('#sidebar-hours-pill');
-
-  if (integ?.evolution) {
-    const ev = integ.evolution;
-    const isOk = ev.connected || ev.status === 'connected';
-    if (waDot) waDot.className = `status-dot ${isOk ? '' : ev.configured ? 'warn' : 'err'}`;
-    if (waPill) {
-      waPill.textContent = isOk ? 'Conectado' : ev.status === 'not_configured' ? 'Não config.' : ev.status;
-      waPill.className = `pill mini ${isOk ? 'mint' : 'amber'}`;
-    }
-    if (waMeta) {
-      waMeta.textContent = ev.isBaileysNative
-        ? `Baileys Nativo · ${ev.instance || '-'}`
-        : ev.instance === 'manychat' || ev.provider === 'manychat'
-          ? 'ManyChat · API Oficial'
-          : ev.instance === 'ghl' || ev.provider === 'ghl'
-            ? 'GoHighLevel · API Oficial'
-            : `Instância: ${ev.instance || '-'}${ev.latencyMs != null ? ` · ${ev.latencyMs}ms` : ''}`;
-    }
-  } else if (hlth?.readiness?.checks) {
-    const evCheck = hlth.readiness.checks.find(c => c.name === 'whatsapp' || c.name === 'evolution');
-    const isOk = evCheck?.status === 'ready' || evCheck?.status === 'ok';
-    if (waDot) waDot.className = `status-dot ${isOk ? '' : 'warn'}`;
-    if (waPill) {
-      waPill.textContent = isOk ? 'Online' : (evCheck?.status || 'verificando');
-      waPill.className = `pill mini ${isOk ? 'mint' : 'amber'}`;
-    }
-    if (waMeta) {
-      waMeta.textContent = evCheck?.name === 'whatsapp'
-        ? `WhatsApp · Baileys Nativo`
-        : `Instância: ${hlth.system?.instance || '-'} · Evolution API`;
-    }
-  }
-
-  const hours = integ?.businessHours || cfg?.hoursPreview;
-  if (hours && hoursPill) {
-    if (!hours.enabled) {
-      hoursPill.textContent = '24 horas';
-      hoursPill.className = 'pill mini mint';
-    } else if (hours.isOpenNow) {
-      hoursPill.textContent = 'Expediente aberto';
-      hoursPill.className = 'pill mini mint';
-    } else {
-      hoursPill.textContent = 'Fora de hora';
-      hoursPill.className = 'pill mini amber';
-    }
-  }
-}
 
 async function initAuth() {
   try {
@@ -1317,8 +1261,8 @@ function setReplyTo(message, index) {
   const content = String(message.content || '').slice(0, 180);
   state.replyTo = { sender, content, index };
   const bar = $('#composer-reply-bar');
-  const senderEl = $('#reply-bar-sender') || $('#composer-reply-sender');
-  const textEl = $('#reply-bar-text') || $('#composer-reply-text');
+  const senderEl = $('#reply-bar-sender');
+  const textEl = $('#reply-bar-text');
   if (bar && senderEl && textEl) {
     senderEl.textContent = `Respondendo a ${sender}`;
     textEl.textContent = content;
@@ -2086,18 +2030,17 @@ async function renderMetrics() {
   try {
     const data = await api('/api/dashboard/metrics');
     state.metrics = data;
-    updateSidebarConnection();
     const { overview, circuitBreakers, recentCalls, recentErrors, system, estimatedCost, byProviderModel, source, scope, truncated } = data || {};
 
     // 1. Latência
     const avg = overview?.avgLatencyMs || 0;
-    const elAvg = $('#metric-avg-latency') || $('#kpi-latency');
+    const elAvg = $('#metric-avg-latency');
     if (elAvg) elAvg.textContent = avg;
     const elLast = $('#metric-last-latency');
     if (elLast) elLast.textContent = overview?.lastLatencyMs ? `${overview.lastLatencyMs} ms` : '-';
     const elP95 = $('#metric-p95-latency');
     if (elP95) elP95.textContent = overview?.p95LatencyMs ? `${overview.p95LatencyMs} ms` : '-';
-    const latBadge = $('#metric-latency-badge') || $('#kpi-latency-status');
+    const latBadge = $('#metric-latency-badge');
     if (latBadge) {
       if (avg === 0) {
         latBadge.textContent = 'Sem dados';
@@ -2187,9 +2130,9 @@ async function renderMetrics() {
     const rate = overview?.successRate ?? 100;
     const elRate = $('#metric-success-rate');
     if (elRate) elRate.textContent = `${rate}%`;
-    const elReqs = $('#metric-total-reqs') || $('#kpi-calls');
+    const elReqs = $('#metric-total-reqs');
     if (elReqs) elReqs.textContent = overview?.totalRequests || 0;
-    const elFails = $('#metric-total-fails') || $('#kpi-errors');
+    const elFails = $('#metric-total-fails');
     if (elFails) elFails.textContent = overview?.failedRequests || 0;
     const rateBadge = $('#metric-rate-badge');
     if (rateBadge) {
@@ -2203,9 +2146,9 @@ async function renderMetrics() {
     }
 
     // 4. Provedor Ativo
-    const elProv = $('#metric-active-provider') || $('#kpi-provider');
+    const elProv = $('#metric-active-provider');
     if (elProv) elProv.textContent = (system?.activeProvider || 'Gemini').toUpperCase();
-    const elModel = $('#metric-active-model') || $('#kpi-model');
+    const elModel = $('#metric-active-model');
     if (elModel) elModel.textContent = system?.activeModel || '-';
     renderActiveModelLabel();
 
@@ -2877,7 +2820,6 @@ function renderAdmin({ force = false } = {}) {
   renderAdminFaq();
   renderAdminHistory();
   updateSectionDiffBadges();
-  updateSidebarConnection();
 }
 
 function renderActiveModelLabel() {
@@ -3231,7 +3173,7 @@ async function publishAdminChanges() {
     renderAdmin({ force: true });
     adminFeedback(`Revisão v${result.snapshot.revision} publicada e ativa em tempo real!`, 'success');
     if (state.view === 'tools') await renderTools();
-    if (state.view === 'overview') await renderOverview();
+    if (state.view === 'metrics') await renderOverview();
   } catch (error) {
     if (error?.payload?.noChanges || /Não há alterações no rascunho para publicar/i.test(error?.message || '')) {
       if (error?.payload?.snapshot) state.adminConfig = error.payload.snapshot;
@@ -3262,7 +3204,7 @@ async function discardAdminDraft() {
     renderAdmin({ force: true });
     adminFeedback('Rascunho descartado. Configurações restauradas para a versão publicada.', 'success');
     if (state.view === 'tools') await renderTools();
-    if (state.view === 'overview') await renderOverview();
+    if (state.view === 'metrics') await renderOverview();
   } catch (error) {
     adminFeedback(`Erro ao cancelar rascunho: ${error.message}`, 'error');
     opsFeedback('tools-feedback', `Erro ao cancelar rascunho: ${error.message}`, 'error');
@@ -3284,7 +3226,7 @@ function applyRoleVisibility() {
   const operationalControls = ['#refresh', '#new-sim', '#overview-open-simulation'];
   operationalControls.forEach(selector => $(selector)?.classList.toggle('hidden', level < ROLE_LEVEL.operator));
   syncModeSelectorVisibility();
-  if (level < ROLE_LEVEL.operator && ['inbox', 'handoff', 'admin'].includes(state.view)) showView('overview');
+  if (level < ROLE_LEVEL.operator && ['inicio', 'inbox', 'handoff', 'admin'].includes(state.view)) showView('metrics');
   updateSidebarUserProfile();
 }
 
@@ -3443,7 +3385,7 @@ function renderOverviewCharts(metrics, health) {
 function startOverviewPolling() {
   if (state.overviewPollTimer) clearInterval(state.overviewPollTimer);
   state.overviewPollTimer = setInterval(() => {
-    if (!document.hidden && state.initialized && state.view === 'overview') {
+    if (!document.hidden && state.initialized && state.view === 'metrics') {
       renderOverview({ silent: true }).catch(() => {});
     }
   }, 10000);
@@ -3478,14 +3420,6 @@ async function renderOverview(opts = {}) {
     state.health = health;
     state.metrics = metrics;
     if (integrations) state.integrations = integrations;
-    updateSidebarConnection({ integrations, health });
-
-    const ovBadge = $('#overview-status-badge');
-    if (ovBadge) {
-      const isReady = health?.readiness?.ok !== false && health?.liveness?.status === 'alive';
-      ovBadge.textContent = isReady ? 'ok' : 'atenção';
-      ovBadge.className = `badge-mini ${isReady ? 'ok' : 'warn'}`;
-    }
 
     const ev = integrations?.evolution;
     if ($('#ov-kpi-wa')) {
@@ -3537,7 +3471,7 @@ async function renderOverview(opts = {}) {
     }
     renderOverviewCharts(metrics, health);
     startOverviewPolling();
-    decorateTechnicalTerms($('#overview-view'));
+    decorateTechnicalTerms($('#metrics-view'));
   } finally {
     if (!opts.silent) setTopProgress(false);
   }
@@ -3810,7 +3744,6 @@ async function renderIntegrations() {
     hydrateIntegrationGuideUrls();
     const data = await api('/api/dashboard/integrations');
     state.integrations = data;
-    updateSidebarConnection({ integrations: data });
     const hours = data.businessHours || {};
     const sectors = data.sectorsProjection || {};
     const hoursDetail = `${hours.summary || 'Expediente indisponível.'}${hours.enabled && !hours.isOpenNow && hours.nextOpenAt ? ` · reabertura ${new Date(hours.nextOpenAt).toLocaleString('pt-BR')}` : ''}`;
@@ -3884,8 +3817,10 @@ function render({ background = false } = {}) {
   if (!background) {
     if (state.view === 'admin') { try { renderAdmin(); } catch (e) { console.error('[renderAdmin]', e); } }
     if (state.view === 'agent') { try { renderAgent(); } catch (e) { console.error('[renderAgent]', e); } }
-    if (state.view === 'metrics') { try { renderMetrics(); } catch (e) { console.error('[renderMetrics]', e); } }
-    if (state.view === 'overview') { try { renderOverview(); } catch (e) { console.error('[renderOverview]', e); } }
+    if (state.view === 'metrics') {
+      try { renderMetrics(); } catch (e) { console.error('[renderMetrics]', e); }
+      try { renderOverview({ silent: true }); } catch (e) { console.error('[renderOverview]', e); }
+    }
     if (state.view === 'tools') { try { renderTools(); } catch (e) { console.error('[renderTools]', e); } }
     if (state.view === 'users') { try { renderUsers(); } catch (e) { console.error('[renderUsers]', e); } }
     if (state.view === 'integrations') { try { renderIntegrations(); } catch (e) { console.error('[renderIntegrations]', e); } }
@@ -4029,7 +3964,7 @@ async function clearSession() {
 
 const VIEW_TITLES = {
   inicio: 'Início',
-  overview: 'Saúde & Operação',
+  overview: 'Monitoramento & Saúde',
   inbox: 'Conversas',
   handoff: 'Fila Humana',
   'ai-hub': 'Motor de IA & APIs',
@@ -4038,7 +3973,7 @@ const VIEW_TITLES = {
   agent: 'Motor de IA & APIs',
   integrations: 'Integrações & Webhooks',
   users: 'Acessos & Auditoria',
-  metrics: 'Monitoramento & Custos',
+  metrics: 'Monitoramento & Saúde',
   vps: 'Monitor da VPS',
   runtime: 'Autonomia & Memória',
   funnel: 'CRM · Funil de Leads',
@@ -4052,19 +3987,23 @@ const VIEW_TITLES = {
 
 function resolveViewFromUrl() {
   const m = window.location.pathname.match(/^(?:\/dashboard)?\/([a-z0-9-]+)\/?$/i);
-  const candidate = m ? m[1].toLowerCase() : '';
+  let candidate = m ? m[1].toLowerCase() : '';
+  if (candidate === 'overview') candidate = 'metrics';
+  if (candidate === 'agent') candidate = 'ai-hub';
   return candidate && document.querySelector(`#${candidate}-view`) ? candidate : null;
 }
 
 window.addEventListener('popstate', () => {
-  const v = resolveViewFromUrl() || 'overview';
+  const defaultView = (ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator ? 'inicio' : 'metrics';
+  const v = resolveViewFromUrl() || defaultView;
   showView(v, { skipHistory: true });
 });
 
 function showView(view, opts = {}) {
   if (view === 'agent') view = 'ai-hub';
+  if (view === 'overview') view = 'metrics';
   state.view = view;
-  const targetUrl = view === 'overview' ? '/dashboard' : `/${view}`;
+  const targetUrl = view === 'inicio' ? '/dashboard' : `/${view}`;
   if (!opts.skipHistory && window.location.pathname !== targetUrl) {
     try { window.history.pushState({ view }, '', targetUrl); } catch {}
   }
@@ -4149,10 +4088,12 @@ function showView(view, opts = {}) {
     renderAgent();
     window.loadAiHubExtras?.();
   }
-  if (view === 'metrics') renderMetrics();
+  if (view === 'metrics') {
+    renderMetrics();
+    renderOverview();
+  }
   if (view === 'vps') renderVpsMonitor();
   if (view === 'admin') renderAdminData();
-  if (view === 'overview') renderOverview();
   if (view === 'tools') {
     renderTools();
     window.loadApiSettingsGroup?.();
@@ -4174,8 +4115,7 @@ function setupCommandPalette() {
 
   const commands = [
     { title: 'Atendimento: Início (CRM)', sub: 'Indicadores, funil interativo, gráficos e prioridades do CRM', role: 'operator', action: () => showView('inicio') },
-    { title: 'Saúde & Operação', sub: 'Visão geral, liveness e readiness', action: () => showView('overview') },
-    { title: 'Monitoramento & Custos', sub: 'Telemetria, latência e circuit breakers', action: () => showView('metrics') },
+    { title: 'Monitoramento & Saúde', sub: 'Saúde operacional, telemetria, latência, orçamento e circuit breakers', action: () => showView('metrics') },
     { title: 'Monitor VPS (Somente Leitura)', sub: 'CPU, RAM, Swap/ZRAM, Docker e processos em tempo real', action: () => showView('vps') },
     { title: 'Conversas (Inbox)', sub: 'Atendimento em tempo real e simulador', role: 'operator', action: () => showView('inbox') },
     { title: 'Fila de Transbordos', sub: 'Atendimentos aguardando humano', role: 'operator', action: () => showView('handoff') },
@@ -4394,7 +4334,7 @@ async function sendChatMessage({ text, mediaType = 'text', fileName = '' } = {})
 }
 
 function startDashboard() {
-  showView(resolveViewFromUrl() || 'overview', { skipHistory: true });
+  showView(resolveViewFromUrl() || 'inicio', { skipHistory: true });
   setupCommandPalette();
 
   $('#mode-selector').value = state.mode;
@@ -4546,7 +4486,6 @@ function startDashboard() {
     });
   };
   $('#chat-more-menu')?.addEventListener('click', openChatHeaderMenu);
-  $('#chat-more-btn')?.addEventListener('click', openChatHeaderMenu);
   $('#chat-finish-btn')?.addEventListener('click', finishSession);
 
   // Composer Attach (+) Integrated WhatsApp Panel
@@ -4564,7 +4503,6 @@ function startDashboard() {
 
   // Composer Reply Cancel
   $('#reply-bar-cancel')?.addEventListener('click', clearReplyTo);
-  $('#composer-reply-cancel')?.addEventListener('click', clearReplyTo);
 
   // Integrated Panel: Media Simulation, Quick Replies & Transcript Export
   document.querySelectorAll('[data-sim-media]').forEach((chip) => {
@@ -4635,7 +4573,7 @@ function startDashboard() {
     if (btn) btn.classList.add('spinning');
     try {
       await refresh();
-      if (state.view === 'overview') await renderOverview();
+      if (state.view === 'metrics') { await renderMetrics(); await renderOverview(); }
       if (state.view === 'integrations') await renderIntegrations();
       showToast({ title: 'Dados Sincronizados', message: 'Sessões e indicadores atualizados em tempo real.', type: 'info', duration: 2400 });
     } finally {
@@ -5176,19 +5114,13 @@ function startDashboard() {
 
   // Métricas: Ping ao vivo
   const handlePing = async () => {
-    const btn = $('#btn-ping-ai') || $('#metrics-ping-btn');
-    const banner = $('#ping-result-banner') || $('#metrics-ping-banner');
+    const btn = $('#btn-ping-ai');
+    const banner = $('#ping-result-banner');
     if (!btn || !banner) return;
-    const selectVal = $('#metrics-model-select')?.value;
-    const body = {};
-    if (selectVal && selectVal !== 'active') {
-      body.provider = 'openrouter';
-      body.model = selectVal;
-    }
     setButtonLoading(btn, true, 'Testando…');
     banner.classList.add('hidden');
     try {
-      const res = await api('/api/dashboard/ping-ai', { method: 'POST', body: JSON.stringify(body) });
+      const res = await api('/api/dashboard/ping-ai', { method: 'POST', body: JSON.stringify({}) });
       banner.classList.remove('hidden');
       if (res.ok) {
         banner.className = 'ping-banner success';
@@ -5199,7 +5131,7 @@ function startDashboard() {
       } else {
         banner.className = 'ping-banner error';
         banner.innerHTML = `<strong>Falha no teste:</strong> Provedor <b>${esc(res.provider)}</b> (${esc(
-          res.model || selectVal || 'modelo padrão'
+          res.model || 'modelo padrão'
         )}) retornou erro: ${esc(res.error || 'sem resposta')}`;
         showToast({ title: 'Falha no Ping IA', message: res.error || 'Sem resposta do provedor', type: 'error' });
       }
@@ -5215,7 +5147,6 @@ function startDashboard() {
   };
 
   $('#btn-ping-ai')?.addEventListener('click', handlePing);
-  $('#metrics-ping-btn')?.addEventListener('click', handlePing);
 
   $('#btn-refresh-metrics')?.addEventListener('click', () => withIconSpin($('#btn-refresh-metrics'), renderMetrics));
   $('#btn-reset-metrics')?.addEventListener('click', async () => {
@@ -5326,7 +5257,6 @@ function startDashboard() {
       api('/api/admin/config').then(snap => {
         state.adminConfig = snap;
         updateSectionDiffBadges();
-        updateSidebarConnection();
       }).catch(() => {});
     }
     if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.operator) {
@@ -5334,6 +5264,7 @@ function startDashboard() {
         const convBox = $('#conversation-items');
         if (convBox && !convBox.children.length) convBox.innerHTML = renderConversationSkeletons(6);
         await refresh();
+        if (state.view === 'inicio') refreshInicioMetrics().catch(() => {});
         if (state.refreshTimer) clearInterval(state.refreshTimer);
         state.refreshTimer = setInterval(() => { if (!document.hidden) refresh({ background: true }).catch(() => {}); }, 2500);
       } catch (error) {
@@ -9616,8 +9547,7 @@ function updateAutomationsKpis() {
       : 'Nenhum estágio automatizado';
   }
 
-  const proactiveOn = Boolean(document.querySelector('#proactive-followup-panel [data-config="automation.enableProactiveFollowUp"]')?.checked)
-    || Boolean($('#admin-followup-enabled')?.checked);
+  const proactiveOn = Boolean(document.querySelector('#proactive-followup-panel [data-config="automation.enableProactiveFollowUp"]')?.checked);
   const repOn = Boolean($('#rep-enabled')?.checked);
   const mcOn = Boolean($('#mc-enabled')?.checked);
   const activeChannels = [proactiveOn, repOn, mcOn].filter(Boolean).length;
@@ -10356,17 +10286,19 @@ document.querySelectorAll('#ac-mode-tabs [data-ac-mode]').forEach((btn) => {
 });
 
 async function saveCrmDraftAndPublish(patch) {
-  const cfgData = await api('/api/dashboard/config');
+  const cfgData = await api('/api/admin/config');
   const baseRevision = cfgData?.revision;
-  await api('/api/dashboard/config/draft', {
+  await api('/api/admin/config/draft', {
     method: 'PATCH',
     body: JSON.stringify({ ...patch, ...(Number.isInteger(baseRevision) ? { baseRevision } : {}) })
   });
-  await api('/api/dashboard/config/publish', { method: 'POST', body: JSON.stringify({}) });
+  const pubRes = await api('/api/admin/config/publish', { method: 'POST', body: JSON.stringify({}) });
+  if (pubRes?.snapshot) state.adminConfig = pubRes.snapshot;
 }
 
 async function loadAccessAndStageAutomations() {
-  const data = await api('/api/dashboard/config');
+  const data = await api('/api/admin/config');
+  if (data?.active) state.adminConfig = data;
   const active = data?.active || {};
   const ac = active.accessControl || {};
   syncAccessModeUi(ac.mode || 'open');
@@ -14384,15 +14316,7 @@ function renderFinanceSidebar() {
     const multText = s.aiRoiMultiple !== null && s.aiRoiMultiple !== undefined
       ? `${Number(s.aiRoiMultiple).toLocaleString('pt-BR')}x`
       : '—';
-    const models = Array.isArray(s.aiModelsBreakdown) ? s.aiModelsBreakdown : [];
-    const modelsHtml = models.length
-      ? models.map((m) => `
-          <div class="finance-roi-row">
-            <span>${esc(m.model)} (${esc(String(m.calls))})</span>
-            <strong>${esc(fmtFinBrl(m.costBrlCents))}</strong>
-          </div>
-        `).join('')
-      : '<div class="finance-roi-row"><span>Nenhuma chamada tarifada registrada no mês.</span></div>';
+    const modelsCount = Array.isArray(s.aiModelsBreakdown) ? s.aiModelsBreakdown.length : 0;
 
     roiEl.innerHTML = `
       <div class="finance-roi-headline">
@@ -14413,7 +14337,10 @@ function renderFinanceSidebar() {
         <span>Saldo projetado (c/ a receber)</span>
         <strong>${esc(fmtFinBrl(s.projectedBalanceCents))}</strong>
       </div>
-      ${modelsHtml}
+      <div class="finance-roi-row">
+        <span>Modelos ativos no mês</span>
+        <strong>${modelsCount > 0 ? `${modelsCount} modelo(s) · ver Visão Geral` : 'Nenhuma chamada tarifada'}</strong>
+      </div>
     `;
   }
 }

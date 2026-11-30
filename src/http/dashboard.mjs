@@ -550,7 +550,10 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
     await saveKnowledgeBase(safeId, content);
     const bases = (await listKnowledgeBases()).filter(kb => !kb.copilotOnly);
     if (adminConfig?.active?.ai?.embeddingEnabled) {
-      const hydrated = bases.map(kb => ({ id: kb.id, title: kb.title, content: getKnowledgeBaseContentSync(kb.id) || '' })).filter(kb => kb.content.trim());
+      const hydrated = bases.map(kb => {
+        const doc = getKnowledgeBaseContentSync(kb.id);
+        return { id: kb.id, title: kb.title, content: typeof doc === 'string' ? doc : String(doc?.content || '') };
+      }).filter(kb => kb.content.trim());
       void knowledgeVectorIndex.reindexKnowledgeBases(hydrated, { botConfig: adminConfig.active }).catch(() => {});
     }
     return json(res, 200, { ok: true, id: safeId, knowledgeBases: bases });

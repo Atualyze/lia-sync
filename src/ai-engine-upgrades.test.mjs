@@ -15,6 +15,8 @@ import {
 } from './ai/context-compressor.mjs';
 import { AIQualityStore } from './ai/quality-store.mjs';
 import { handleAiEngineRoutes } from './http/ai-engine-routes.mjs';
+import { handleOperationsRoutes } from './http/operations.mjs';
+import { AdminConfigStore } from './admin-config.mjs';
 import { requiredRole } from './http/router.mjs';
 
 function mockRes() {
@@ -366,3 +368,85 @@ test('Upgrade 5: AIQualityStore persiste métricas, calcula ROI real excluindo s
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Regressão: GET /api/dashboard/ai/rag-status hidrata bases reais do disco sem TypeError (HTTP 200)', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lia-rag-status-test-'));
+  try {
+    const idx = new KnowledgeVectorIndex({
+      filePath: path.join(tmpDir, 'kb-embeddings.json'),
+      logger: { warn() {} }
+    });
+    const res = mockRes();
+    await handleAiEngineRoutes({
+      req: { method: 'GET' },
+      res,
+      u: new URL('http://localhost/api/dashboard/ai/rag-status'),
+      knowledgeVectorIndex: idx,
+      adminConfig: { active: { ai: { embeddingEnabled: true } } },
+      authContext: { role: 'operator' }
+    });
+    assert.equal(res.statusCode, 200);
+    const body = res.json();
+    assert.equal(body.ok, true);
+    assert.ok(body.status?.totalExpectedSections > 0, 'Deve hidratar e contar seções reais das bases de conhecimento em disco');
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Regressão: AdminConfigStore sincroniza chaves unificadas de follow-up e deriva business.hours de hoursConfig', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lia-admin-cfg-test-'));
+  try {
+    const store = new AdminConfigStore(path.join(tmpDir, 'admin-config.json'), {
+      baseConfig: {
+        businessName: 'Atualyze',
+        businessHours: 'Seg a Sex, 08h às 18h',
+        ownerPhone: '5511999999999'
+      }
+    });
+    const res = await store.updateDraft({
+      automation: {
+        enableProactiveFollowUp: false,
+        followUpMinHours: 12,
+        followUpMaxHours: 36
+      },
+      business: {
+        hoursConfig: {
+          enabled: true,
+          weekdays: [1, 2, 3, 4, 5],
+          start: '09:00',
+          end: '17:30',
+          timezone: 'America/Sao_Paulo'
+        }
+      }
+    });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(store.draft.automation.enableProactiveFollowUp, false);
+    assert.equal(store.draft.behavior.leadFollowUpEnabled, false);
+    assert.equal(store.draft.automation.followUpMinHours, 12);
+    assert.equal(store.draft.behavior.leadFollowUpMinHours, 12);
+    assert.equal(store.draft.automation.followUpMaxHours, 36);
+    assert.equal(store.draft.behavior.leadFollowUpMaxHours, 36);
+    assert.ok(String(store.draft.business.hours || '').includes('09:00'));
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Regressão: GET /api/dashboard/operations retorna 200 vazio quando persistência de campanhas não está configurada', async () => {
+  const res = mockRes();
+  await handleOperationsRoutes({
+    req: { method: 'GET' },
+    res,
+    u: new URL('http://localhost/api/dashboard/operations'),
+    campaignStore: { enabled: false },
+    authContext: { role: 'operator' }
+  });
+  assert.equal(res.statusCode, 200);
+  const body = res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.configured, false);
+  assert.deepEqual(body.campaigns, []);
+  assert.deepEqual(body.suppressions, []);
+});
+

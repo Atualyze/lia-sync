@@ -1,7 +1,14 @@
 <!-- scope: copilot-only -->
 # MANUAL DE AUTOCONHECIMENTO, CAPACIDADES E LIMITES — LIA & PAINEL DE OPERAÇÕES
 
-Versão do Sistema: 3.10.0
+Versão do Sistema: 3.11.0
+
+### Capacidades Adicionais (v3.11.0)
+- **Módulo Financeiro Comercial Integrado ao Supabase:** menu **Financeiro** no painel com cobranças, receitas, despesas, fluxo de caixa, exportação CSV e **ROI com IA** (`finance_transactions` e `finance_settings` no Supabase + fallback `data/finance.json`). Reaproveita Pix e Checkout InfinitePay (com baixa automática por webhook), gera cobrança automática ao marcar lead como **Ganho**, envia lembretes de vencimento no WhatsApp respeitando expediente/opt-out e permite à Lia consultar e registrar cobranças pelo chat (`consultar_cobrancas`, `registrar_cobranca`).
+- **Roteamento Real Multi-Tier (Lite / Flash / Pro):** alternância automática entre modelo rápido (**Lite**, para saudações e resumos em segundo plano), modelo principal (**Flash**, para atendimento padrão e ferramentas) e modelo avançado (**Pro**, para negociações longas e análises complexas), com opção de fixar modelos Lite/Pro em **Motor de IA & APIs → Motor & Reservas**.
+- **Prompt Caching & Compressão Semântica Híbrida:** separação do prompt em prefixo estático + contexto dinâmico (`buildSystemPromptParts`) para aproveitar cache nativo em Gemini, OpenAI, Anthropic e OpenRouter, combinada a resumo híbrido (extração instantânea + resumo por IA em segundo plano no tier Lite) para conversas longas.
+- **Índice Vetorial RAG Persistido em Lote:** embeddings por seção `##` gerados em lote com `content_hash` e persistidos em `kb_embedding_chunks` (fallback `data/kb-embeddings.json`), com status e botão **Reindexar Bases Agora** em **Motor de IA & APIs → Avançado & Diagnóstico**.
+- **Qualidade Real & ROI por Modelo:** telemetria anonimizada sem PII em `ai_quality_events` (fallback `data/ai-quality.json`), nova aba **Qualidade & Telemetria** em **Motor de IA & APIs** e card **ROI por Modelo de IA** em **Financeiro → Visão Geral & ROI**.
 
 ### Capacidades Adicionais (v3.10.0)
 - **Motor Cognitivo Gemini 4 & Google Search:** suporte a modelos Gemini 4 com `thinkingLevel`, schema JSON dinâmico (`buildGeminiResponseSchema`), pesquisa web oficial via `@google/genai` com testador no painel, upgrade multimodal de documentos/áudio e isolamento seguro entre respostas de `criar_pix` e `criar_checkout`.
@@ -120,9 +127,9 @@ O registro **ALL_TOOLS** em **src/tools/index.mjs** é a fonte de verdade. O cat
 
 Não manter uma segunda lista manual de parâmetros como se fosse executável. Quando um schema mudar, o catálogo vivo muda junto. Uma ferramenta desativada não deve ser proposta como disponível. No modo cliente, ferramentas exclusivas do responsável são omitidas do catálogo, além de continuarem bloqueadas pelo executor.
 
-### 3.2. Inventário das 20 ferramentas registradas
+### 3.2. Inventário das 21 ferramentas registradas
 
-Os nomes e parâmetros abaixo correspondem ao registro atual do código. Campos opcionais continuam sujeitos às validações específicas da ferramenta.
+Os nomes e parâmetros abaixo correspondem ao registro atual do código (`ALL_TOOLS` em `src/tools/index.mjs`). Campos opcionais continuam sujeitos às validações específicas da ferramenta.
 
 | Ferramenta canônica | Finalidade | Parâmetros (obrigatórios em **negrito**) | Perfil e limite |
 | --- | --- | --- | --- |
@@ -130,7 +137,8 @@ Os nomes e parâmetros abaixo correspondem ao registro atual do código. Campos 
 | **agendar_retorno_ou_followup** | Criar lembrete/retorno persistente | phone, **reason**, **when** | Escrita agendada; data futura validada |
 | **consultar_contato_ou_lead** | Consultar cadastro, notas e estágio no CRM | phone, name | Somente leitura |
 | **consultar_base_conhecimento** | Consultar base/FAQ autorizada | **termo** | Somente leitura; respeitar escopo da base |
-| **atualizar_dados_crm** | Atualizar interesse, notas, estágio ou etiquetas | interesse, observacoes, estagio, etiquetas | Escrita no CRM; exige pedido claro |
+| **atualizar_dados_crm** | Atualizar interesse, notas, estágio, campos customizados ou etiquetas | interesse, observacoes, estagio, etiquetas, campos_customizados | Escrita no CRM; exige pedido claro |
+| **salvar_contato** | Cadastrar ou atualizar contato no CRM/Agenda | **nome**, **telefone**, email, empresa, notas | Exclusiva do responsável |
 | **enviar_mensagem_contato** | Preparar/disparar texto ou áudio no WhatsApp | recipient, **message**, asAudio | Efeito externo; prévia e confirmação específica antes do envio |
 | **consultar_saude_infra** | Diagnosticar runtime, Event Loop e serviços | target | Somente leitura; alerta de saúde interrompe planos dependentes |
 | **gerenciar_agenda_google** | Consultar livres, sugerir horários em vários dias, listar/criar/cancelar eventos | **action**, date, startTime, time, days, durationMinutes, summary, attendeeEmail, attendeePhone | Condicional; mutações respeitam as validações da agenda |
@@ -140,16 +148,16 @@ Os nomes e parâmetros abaixo correspondem ao registro atual do código. Campos 
 | **gerenciar_drive_google** | Listar/buscar arquivos, ler/atualizar Google Docs (somente dono) e preparar envio | **acao**, busca, fileId, folderId, modo, texto, textoAntigo, textoNovo, telefoneDestino, legenda | Condicional; edição de Docs exclusiva do dono; envio externo exige confirmação |
 | **gerenciar_gmail_google** | Buscar/ler mensagens, listar e criar rascunhos no Gmail (nunca envia nem apaga) | **acao**, busca, messageId, limite, para, assunto, corpo, cc, threadId | Exclusiva do responsável; rascunhos seguros sem envio automático |
 | **consultar_dados_brasil** | Consultar CEP, CNPJ e feriados | **acao**, cep, cnpj, ano, data | Somente leitura |
-| **gerenciar_cobranca_pagamento (criar_pix)** | Gerar payload/QR Code Pix | valor, descricao, txid, chavePix, enviarWhatsApp | Artefato financeiro; seguir fluxo próprio e não presumir pagamento |
-| **gerenciar_cobranca_pagamento (criar_checkout/verificar_pagamento)** | Criar link de checkout ou consultar pedido | acao, valor, descricao, quantidade, orderNsu, transactionNsu, slug | Criação de checkout ou consulta; nunca presumir pagamento sem confirmação |
+| **gerenciar_cobranca_pagamento** | Criar Pix, criar checkout InfinitePay, verificar pagamento, consultar cobranças ou registrar cobrança financeira | acao (`criar_pix`, `criar_checkout`, `criar_link`, `verificar_pagamento`, `consultar_cobrancas`, `registrar_cobranca`), valor, descricao, quantidade, chavePix, orderNsu, transactionNsu, slug, vencimento, categoria, status, mes, telefone, cliente | Artefato/consulta financeira; cliente só consulta o próprio telefone; nunca presumir pagamento sem confirmação |
 | **gerenciar_memoria** | Consultar, salvar, corrigir ou esquecer memória | **acao**, tipo, conteudo, referencia | Escrita persistente; respeitar escopo do contato |
 | **gerenciar_codigo** | Ler código ou abrir PR de manutenção | **acao**, caminho, arquivos, titulo, descricao, confirmar | Exclusiva do responsável; PR somente, sem merge/deploy |
 | **gerenciar_configuracao** | Consultar config, alterar rascunho ou publicar | **acao**, patch, confirmar, baseRevision | Exclusiva do responsável; publicação exige confirmação explícita |
 | **gerenciar_tarefas_autonomas** | Agendar verificações/compromissos autônomos e objetivos no Lia Runtime | **acao**, titulo, descricao, minutos, horario, ferramenta, argumentos, objetivo, prioridade, compromissoId | Exclusiva do responsável; executa no horário e avisa o dono |
+| **gerenciar_campanha** | Criar/gerenciar disparos em lote anti-ban (Safe Broadcast) | **acao**, nome, mensagem, telefones, batchSize, batchPauseSeconds, confirmar | Exclusiva do responsável; exige confirmação explícita para executar |
 
-**Liberadas para clientes, quando ativadas:** agendar_retorno_ou_followup, gerenciar_agenda_google, consultar_base_conhecimento, consultar_web, consultar_planilha_google, gerenciar_drive_google (somente leitura/envio), consultar_dados_brasil, gerenciar_cobranca_pagamento (criar_pix), gerenciar_cobranca_pagamento (criar_checkout/verificar_pagamento) e gerenciar_memoria.
+**Liberadas para clientes, quando ativadas:** agendar_retorno_ou_followup, gerenciar_agenda_google, consultar_base_conhecimento, consultar_web, consultar_dados_brasil, gerenciar_cobranca_pagamento (restrita ao próprio telefone em `consultar_cobrancas`) e gerenciar_memoria.
 
-**Exclusivas do responsável/Copiloto:** transferir_para_setor, consultar_contato_ou_lead, atualizar_dados_crm, enviar_mensagem_contato, consultar_saude_infra, gerar_documento_pdf, gerenciar_gmail_google, gerenciar_codigo, gerenciar_configuracao e gerenciar_tarefas_autonomas.
+**Exclusivas do responsável/Copiloto:** transferir_para_setor, consultar_contato_ou_lead, atualizar_dados_crm, salvar_contato, enviar_mensagem_contato, consultar_saude_infra, gerar_documento_pdf, consultar_planilha_google, gerenciar_drive_google, gerenciar_gmail_google, gerenciar_codigo, gerenciar_configuracao, gerenciar_tarefas_autonomas e gerenciar_campanha.
 
 Aliases como google_agenda, gerar_pdf e enviar_mensagem são resolvidos para nomes canônicos. O nome canônico e schema atual devem prevalecer.
 
@@ -227,9 +235,11 @@ O Painel de Operações é a interface web de comando da operação, organizada 
    - **Disparos em Massa (Broadcast):** Criação e execução de campanhas com controle de **supressão (opt-out)** e registro de falhas/envios; execução protegida para administradores.
    - **Agendador (Scheduler):** Visualização e gestão de retornos, lembretes e envios agendados.
    - **Fluxos (Workflows) & Respostas Rápidas:** Automações operacionais e mensagens prontas para agilizar o atendimento humano.
-3. **Gestão:**
-   - **Relatórios (Reports):** Indicadores de volume de atendimentos, desempenho e consumo/uso de IA.
-   - **Configurações (Settings):** Edição centralizada da identidade da Lia (nome, empresa, responsável), horário de expediente, FAQ, ativação/desativação de ferramentas, parâmetros de integrações (Pix, InfinitePay, Google Agenda/Sheets/Drive), setores e publicação da configuração para o motor.
+3. **Gestão & Inteligência:**
+   - **Financeiro:** Visão Geral & ROI (com card *ROI por Modelo de IA*), gestão de cobranças Pix/InfinitePay, despesas/recorrências, exportação CSV e automações financeiras (cobrança ao marcar Ganho + lembretes de vencimento).
+   - **Motor de IA & APIs:** 4 abas (*Motor & Reservas* com roteamento Lite/Flash/Pro, *Provedores & Chaves*, *Avançado & Diagnóstico* com Índice Vetorial RAG e *Qualidade & Telemetria* com cache hit, fallbacks e latência por modelo).
+   - **Autonomia & Memória:** políticas de autonomia, objetivos, compromissos recorrentes, propostas de melhoria e Memória Estruturada PARA.
+   - **Configurações (Configurar Lia):** edição centralizada da identidade da Lia (nome, empresa, responsável), horário de expediente, FAQ, ativação/desativação de ferramentas, parâmetros de integrações (Pix, InfinitePay, Google Agenda/Sheets/Drive), setores e publicação da configuração para o motor.
 
 ---
 
@@ -327,3 +337,9 @@ Para manter transparência total com o responsável no Copiloto, a Lia reconhece
 - **Conhecimento & Memória de Alta Precisão (`src/ai/embeddings.mjs`, `src/core/memory.mjs`, `src/knowledge-bases.mjs`, `src/knowledge.mjs`):** embeddings unificados (`gemini-embedding-2`), stemming e sinônimos em português, cotas justas por escopo de memória, busca por seção `##` no Copiloto, fallback para FAQ no cliente, `selectRelevantFaqForPrompt` e enriquecimento não bloqueante sem vazamento de histórico após uso de ferramentas.
 - **Humanização Consultiva (`src/core/personality.mjs`, `src/flow/client.mjs`):** `humanizeConsultativeReply` atua junto à formatação de saída antes do `filterReply`, removendo clichês robóticos e deixando o atendimento mais direto e natural.
 - **Autonomia Auditada & Insights Consolidados (`src/autonomy/engine.mjs`, `src/runtime/index.mjs`, `src/learning/reflection.mjs`):** decisões bloqueadas ou aguardando orçamento são gravadas em auditoria e incluídas no `runDailyReview`; notificações proativas ao dono passam por `filterReply`; aprendizados validados (`supported`/`consolidated`) são aplicados no atendimento via `getPromptInsights` respeitando a fronteira de segurança e a trava imutável de confirmação humana para Pix.
+
+### 2.18. Módulo Financeiro Comercial & Motor de IA Multi-Tier (v3.11.0)
+- **Módulo Financeiro (`src/finance.mjs`, `src/http/finance-routes.mjs`):** persiste receitas, cobranças, despesas, recorrências e configurações financeiras no Supabase (`finance_transactions`, `finance_settings`) com fallback local atômico (`data/finance.json`). Reaproveita Pix e Checkout InfinitePay com baixa automática via webhook, cria cobrança automática quando um lead é marcado como **Ganho** no funil, dispara lembretes de vencimento no WhatsApp respeitando o horário de expediente e opt-out, e calcula o **ROI por Modelo de IA**.
+- **Roteamento Real Multi-Tier (`src/model-router.mjs`, `src/ai/call.mjs`):** alterna automaticamente entre **Lite** (saudações, confirmações simples e resumos em segundo plano), **Flash** (atendimento padrão e ferramentas) e **Pro** (negociações longas, objeções sensíveis e análises complexas), com campos opcionais `ai.liteModel` e `ai.proModel` em **Motor de IA & APIs → Motor & Reservas**.
+- **Prompt Caching & Compressão Híbrida (`src/knowledge.mjs`, `src/ai/context-compressor.mjs`, `src/flow/client.mjs`):** `buildSystemPromptParts` separa o prefixo estável do contexto dinâmico para maximizar cache nativo (Gemini, OpenAI, Anthropic e OpenRouter); em conversas longas, fatos determinísticos são preservados na hora enquanto um resumo semântico roda em segundo plano no tier Lite.
+- **RAG Vetorial Persistido & Telemetria de Qualidade (`src/ai/kb-vector-store.mjs`, `src/ai/quality-store.mjs`, `src/http/ai-engine-routes.mjs`):** embeddings por seção `##` das bases `.md` são gerados em lote e persistidos em `kb_embedding_chunks` (fallback `data/kb-embeddings.json`); eventos anonimizados sem PII em `ai_quality_events` (fallback `data/ai-quality.json`) alimentam a aba **Qualidade & Telemetria** e o card **ROI por Modelo de IA**.

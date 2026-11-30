@@ -236,12 +236,21 @@ export async function handleOperationsRoutes({ req, res, u, campaignStore, opera
   }
 
   if (req.method === 'GET' && u.pathname === '/api/dashboard/operations') {
-    try {
-      const campaigns = campaignStore ? await campaignStore.listSummaries() : [];
-      const suppressions = campaignStore ? await campaignStore.listSuppressions(100) : [];
+    if (!campaignStore?.enabled) {
       return json(res, 200, {
         ok: true,
-        configured: Boolean(campaignStore?.enabled),
+        configured: false,
+        campaigns: [],
+        suppressions: [],
+        queue: { campaigns: 0 }
+      });
+    }
+    try {
+      const campaigns = await campaignStore.listSummaries();
+      const suppressions = await campaignStore.listSuppressions(100);
+      return json(res, 200, {
+        ok: true,
+        configured: true,
         campaigns: campaigns || [],
         suppressions: (suppressions || []).map(item => ({ phone: maskPhone(item.phone), reason: item.reason, source: item.source, suppressedAt: item.suppressed_at, createdAt: item.created_at })),
         queue: { campaigns: campaigns?.length || 0 }

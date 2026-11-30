@@ -37,3 +37,9 @@ Esta documentação define explicitamente os limites operacionais do **Lia Runti
 - **Isolamento Pix vs. Checkout:** o fluxo de cliente impede que uma resposta de checkout sobrescreva um retorno Pix (ou vice-versa) no mesmo turno.
 - **Higienização ponta a ponta:** tanto respostas humanizadas ao cliente (`humanizeConsultativeReply`) quanto notificações proativas ao responsável (`notifyProactive`) passam obrigatoriamente por `filterReply`.
 - **Auditoria de bloqueios:** toda ação barrada por permissão ou orçamento fica registrada na trilha auditável sem executar efeito colateral.
+
+## Guardrails adicionados na versão 3.11.0 (Financeiro & Motor de IA)
+- **Isolamento financeiro no atendimento ao cliente:** clientes que consultam cobranças via `gerenciar_cobranca_pagamento (consultar_cobrancas)` só visualizam cobranças vinculadas ao próprio telefone; consultas globais, relatórios mensais e registro de cobranças para terceiros permanecem restritos ao responsável/Copiloto.
+- **Lembretes de vencimento seguros:** disparos automáticos de vencimento via WhatsApp respeitam `business.hoursConfig`, lista de supressão/opt-out, janelas de deduplicação e `filterReply`; em caso de ausência de confirmação bancária, Pix estático nunca é marcado como pago automaticamente (apenas baixa manual ou webhook autenticado InfinitePay).
+- **Zero PII na telemetria de qualidade:** `ai_quality_events` grava apenas métricas técnicas agregáveis (provedor, modelo, tier, cache hit, fallback, latência, custo estimado e flags de segurança/handoff), nunca armazenando prompts, respostas, nomes ou telefones.
+- **Isolamento de tabelas backend-only:** `finance_transactions`, `finance_settings`, `kb_embedding_chunks` e `ai_quality_events` possuem RLS habilitado e permissões restritas exclusivamente a `service_role`.

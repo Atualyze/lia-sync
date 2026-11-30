@@ -11,11 +11,15 @@ function isAdminRole(authContext = {}) {
 async function loadHydratedKnowledgeBases() {
   const list = await listKnowledgeBases();
   return list
-    .map(kb => ({
-      id: kb.id,
-      title: kb.title,
-      content: getKnowledgeBaseContentSync(kb.id) || ''
-    }))
+    .map(kb => {
+      const doc = getKnowledgeBaseContentSync(kb.id);
+      const content = typeof doc === 'string' ? doc : String(doc?.content || '');
+      return {
+        id: kb.id,
+        title: kb.title,
+        content
+      };
+    })
     .filter(kb => kb.content.trim());
 }
 
