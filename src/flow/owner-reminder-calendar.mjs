@@ -1,4 +1,7 @@
 import { validateClientReminderRequest } from './client-reminder-guard.mjs';
+import { normalizeAgendaAction, normalizeAgendaToolArgs } from '../tools/gerenciar_agenda_google.mjs';
+import { appendActivity } from '../crm/crm-engine.mjs';
+import { OWNER_SELF_KEY } from '../core/identity.mjs';
 
 export function claimsUnverifiedCalendarCreation(reply = '') {
   const text = String(reply || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -8,8 +11,10 @@ export function claimsUnverifiedCalendarCreation(reply = '') {
 }
 
 function isCalendarCreateCall(call) {
-  return ['gerenciar_agenda_google', 'google_agenda'].includes(String(call?.name || '').trim())
-    && call?.args?.action === 'criar_evento';
+  const name = String(call?.name || '').trim();
+  if (!['gerenciar_agenda_google', 'google_agenda'].includes(name)) return false;
+  const canonicalAction = normalizeAgendaAction(call?.args?.action || call?.args?.acao || '');
+  return canonicalAction === 'criar_evento';
 }
 
 function isScheduleToolCall(call) {
@@ -144,12 +149,13 @@ function explicitTimeFromMessage(message) {
 }
 
 function dueAtFromCalendarCall(call, now, timezone) {
-  const args = call?.args || {};
-  const rawStart = String(args.start || '').trim();
+  const rawArgs = call?.args || {};
+  const rawStart = String(rawArgs.start || rawArgs.startDateTime || rawArgs.when || '').trim();
   if (/^\d{4}-\d{2}-\d{2}T/.test(rawStart)) {
     const parsed = new Date(rawStart);
     return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : '';
   }
+  const args = normalizeAgendaToolArgs(rawArgs);
   const rawTime = args.startTime || args.time || rawStart.match(/T(\d{2}:\d{2})/)?.[1] || '';
   const clock = normalizeClock(rawTime);
   const dateIso = dateHintToIso(args.date || rawStart, now, timezone);
@@ -190,10 +196,11 @@ export function prepareOwnerReminderCalendarCall({
     ['agendar_retorno_ou_followup', 'agendar_retorno'].includes(String(call?.name || '').trim())
   );
   const directCalendarCall = calls.find(isCalendarCreateCall);
+  const normalizedDirectArgs = directCalendarCall ? normalizeAgendaToolArgs(directCalendarCall.args || {}) : null;
   const candidate = reminder
     || (legacyReminderCall ? { text: legacyReminderCall.args?.reason, dueAt: legacyReminderCall.args?.when } : null)
     || (directCalendarCall ? {
-      text: directCalendarCall.args?.summary,
+      text: normalizedDirectArgs?.summary,
       dueAt: dueAtFromCalendarCall(directCalendarCall, now, timezone)
     } : null);
 
@@ -211,9 +218,9 @@ export function prepareOwnerReminderCalendarCall({
 
   if (!gate.allowed) {
     const ownerReply = gate.code === 'schedule_not_explicit' && !/Qual recado/i.test(gate.reply)
-      ? 'Você quer que eu crie esse compromisso na sua Agenda Google? Me confirme o título, o dia e o horário.'
+      ? 'Você quer que eu crie esse compromisso na sua agenda? Me confirme o título, o dia e o horário.'
       : gate.code === 'reminder_subject_missing'
-        ? 'Sobre qual assunto ou título você quer que eu crie esse compromisso na Agenda Google?'
+        ? 'Sobre qual assunto ou título você quer que eu crie esse compromisso na sua agenda?'
         : gate.reply;
     return {
       state: 'clarification',
@@ -259,6 +266,9 @@ export function prepareOwnerReminderCalendarCall({
     };
   }
 
+  const attendeePhone = String(normalizedDirectArgs?.attendeePhone || legacyReminderCall?.args?.phone || '').trim();
+  const attendeeEmail = String(normalizedDirectArgs?.attendeeEmail || '').trim();
+
   return {
     state: 'ready',
     reminder: null,
@@ -270,9 +280,100 @@ export function prepareOwnerReminderCalendarCall({
           action: 'criar_evento',
           date: `${dateParts.year}-${dateParts.month}-${dateParts.day}`,
           startTime: `${timeParts.hour}:${timeParts.minute}`,
-          summary
+          summary,
+          ...(attendeePhone ? { attendeePhone } : {}),
+          ...(attendeeEmail ? { attendeeEmail } : {})
         }
       }
     ]
+  };
+}
+
+function normalizeMatchText(raw = '') {
+  return String(raw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+/**
+ * Sincroniza um evento criado pelo Copiloto com o campo nextFollowUpAt do lead real no CRM.
+ * Nunca altera sessões de simulação (`sim:`) nem sessões internas do responsável.
+ */
+export function syncLeadFollowUpFromAgendaEvent({
+  store,
+  args = {},
+  result = null,
+  cleanCommand = '',
+  nowIso = new Date().toISOString()
+} = {}) {
+  if (!store || !result?.success || args?.action !== 'criar_evento') {
+    return { synced: false };
+  }
+  const startAt = String(result?.event?.startAt || '').trim();
+  if (!startAt || !Number.isFinite(Date.parse(startAt))) {
+    return { synced: false };
+  }
+
+  const rawEntries = typeof store.entries === 'function'
+    ? store.entries()
+    : typeof store.all === 'function'
+      ? store.all().map(s => [s?.phone || '', s])
+      : Object.entries(store.sessions || {});
+
+  const realLeads = [];
+  for (const [key, session] of rawEntries) {
+    if (!session || typeof session !== 'object') continue;
+    const idKey = String(key || session.phone || '');
+    if (!idKey || idKey === OWNER_SELF_KEY || idKey.startsWith('sim:')) continue;
+    if (session.origin === 'simulation' || session.isInternal) continue;
+    realLeads.push({ key: idKey, session });
+  }
+  if (!realLeads.length) return { synced: false };
+
+  const targetDigits = String(args?.attendeePhone || '').replace(/\D/g, '');
+  let matched = null;
+
+  if (targetDigits.length >= 8) {
+    const suffix = targetDigits.slice(-8);
+    matched = realLeads.find(({ key, session }) => {
+      const p = String(session.phone || key).replace(/\D/g, '');
+      return p && (p === targetDigits || p.endsWith(suffix));
+    }) || null;
+  }
+
+  if (!matched) {
+    const haystack = normalizeMatchText(`${args?.summary || ''} ${cleanCommand || ''}`);
+    if (haystack) {
+      const candidates = realLeads.filter(({ session }) => {
+        const names = [session.clientName, session.contactName, session.name]
+          .map(normalizeMatchText)
+          .filter(n => n.length >= 3);
+        return names.some(name => {
+          const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return new RegExp(`(?:^|\\W)${escaped}(?:$|\\W)`, 'i').test(haystack);
+        });
+      });
+      if (candidates.length === 1) {
+        matched = candidates[0];
+      }
+    }
+  }
+
+  if (!matched) return { synced: false };
+
+  const lead = matched.session;
+  const displayName = lead.clientName || lead.contactName || lead.name || 'Lead';
+  lead.nextFollowUpAt = startAt;
+  lead.updatedAt = nowIso;
+  appendActivity(lead, {
+    type: 'crm_update',
+    title: 'Follow-up agendado na agenda',
+    detail: `${String(result?.event?.title || args?.summary || 'Compromisso').slice(0, 140)} (${result?.event?.date || ''} ${result?.event?.time || ''})`.trim(),
+    actor: 'Copiloto',
+    at: nowIso
+  });
+  store.markDirty?.();
+  return {
+    synced: true,
+    displayName,
+    nextFollowUpAt: startAt
   };
 }

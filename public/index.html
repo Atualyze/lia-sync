@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/dashboard/styles.css?v=20261129d" />
+  <link rel="stylesheet" href="/dashboard/styles.css?v=20261130c" />
   <script>try{if(localStorage.getItem('lia_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch{}</script>
 </head>
 <body>
@@ -137,6 +137,11 @@
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
               <span class="nav-label">Agenda</span>
               <b id="agenda-count">0</b>
+            </button>
+            <button class="nav-item" data-view="finance" data-role="operator" title="Financeiro Comercial: Cobranças, Fluxo de Caixa &amp; ROI com IA">
+              <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+              <span class="nav-label">Financeiro</span>
+              <b id="finance-overdue-count" class="badge-mini danger hidden">0</b>
             </button>
             <button class="nav-item" data-view="sectors" data-role="admin" title="Configuração de Setores &amp; Triagem">
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
@@ -3317,39 +3322,198 @@
         </div>
       </section>
       <section id="agenda-view" class="view" data-role="operator">
-        <div class="ops-container">
-          <div class="admin-hero panel">
+        <div class="ops-container agenda-shell">
+          <div class="ops-hero agenda-header">
             <div class="hero-copy">
-              <h2>Agenda Unificada</h2>
-              <p>Reuniões, retornos automáticos no WhatsApp, compromissos da Lia e sincronização opcional com Google Calendar.</p>
+              <h2>Agenda Inteligente</h2>
+              <p>Calendário operacional integrado ao CRM, horário comercial, alertas nativos, WhatsApp e Google Calendar.</p>
             </div>
-            <div class="hero-actions">
-              <span id="agenda-google-badge" class="pill mini">Agenda Local</span>
+            <div class="hero-actions agenda-hero-actions">
+              <span id="agenda-google-badge" class="agenda-provider-meta"><span class="agenda-provider-dot"></span><span>Agenda Nativa ativa</span></span>
+              <button type="button" class="btn-handoff" id="agenda-export-ics-btn" title="Baixar arquivo .ics para Google, Apple ou Outlook">Exportar .ics</button>
               <button type="button" class="btn-handoff primary" id="agenda-new-btn">+ Novo Agendamento</button>
-              <button type="button" class="btn-handoff" id="agenda-refresh-btn">Atualizar</button>
+              <button type="button" class="btn-handoff contacts-refresh-icon" id="agenda-refresh-btn" title="Atualizar agenda" aria-label="Atualizar agenda">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
             </div>
           </div>
 
-          <div id="agenda-kpi-grid" class="agenda-kpi-grid"></div>
+          <div id="agenda-kpi-grid" class="agenda-kpi-strip" role="region" aria-label="Resumo da agenda"></div>
 
-          <div class="panel agenda-toolbar">
-            <div class="inbox-filter-tabs agenda-type-tabs" id="agenda-type-tabs">
-              <button type="button" class="inbox-tab active" data-agenda-type="all">Todos</button>
-              <button type="button" class="inbox-tab" data-agenda-type="meeting">Reuniões</button>
-              <button type="button" class="inbox-tab" data-agenda-type="reminder">Retornos</button>
-              <button type="button" class="inbox-tab" data-agenda-type="commitment">Rotinas Lia</button>
-              <button type="button" class="inbox-tab" data-agenda-type="google">Google</button>
+          <div class="agenda-nav-toolbar">
+            <div class="agenda-nav-left">
+              <div class="agenda-view-switcher" id="agenda-view-switcher" role="tablist" aria-label="Modo de visualização da agenda">
+                <button type="button" class="agenda-seg-btn" data-agenda-view="month" role="tab">Mês</button>
+                <button type="button" class="agenda-seg-btn active" data-agenda-view="week" role="tab">Semana</button>
+                <button type="button" class="agenda-seg-btn" data-agenda-view="day" role="tab">Dia</button>
+                <button type="button" class="agenda-seg-btn" data-agenda-view="list" role="tab">Lista</button>
+              </div>
+              <div class="agenda-date-nav">
+                <button type="button" class="agenda-nav-icon" id="agenda-prev-btn" aria-label="Período anterior">‹</button>
+                <button type="button" class="agenda-nav-today" id="agenda-today-btn">Hoje</button>
+                <button type="button" class="agenda-nav-icon" id="agenda-next-btn" aria-label="Próximo período">›</button>
+              </div>
+              <strong id="agenda-period-label" class="agenda-period-label">Carregando…</strong>
             </div>
-            <input type="search" id="agenda-search" class="kanban-stage-select" placeholder="Buscar por título, contato ou telefone..." />
-            <select id="agenda-status-filter" class="kanban-stage-select">
-              <option value="active">Pendentes / Ativos</option>
-              <option value="all">Todos os status</option>
-              <option value="completed">Concluídos / Enviados</option>
-              <option value="cancelled">Cancelados</option>
-            </select>
+
+            <div class="agenda-nav-right">
+              <div class="agenda-search-wrap">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="search" id="agenda-search" placeholder="Buscar compromisso, contato ou local..." />
+              </div>
+              <select id="agenda-type-filter" class="agenda-compact-select" aria-label="Filtrar por origem">
+                <option value="all">Todas origens</option>
+                <option value="meeting">Reuniões</option>
+                <option value="reminder">Retornos WhatsApp</option>
+                <option value="commitment">Rotinas Lia</option>
+                <option value="google">Google Calendar</option>
+              </select>
+              <select id="agenda-category-filter" class="agenda-compact-select" aria-label="Filtrar por categoria">
+                <option value="all">Todas categorias</option>
+                <option value="reuniao">Reunião</option>
+                <option value="followup">Follow-up</option>
+                <option value="demonstracao">Demonstração</option>
+                <option value="suporte">Suporte</option>
+                <option value="pessoal">Pessoal</option>
+                <option value="bloqueio">Bloqueio</option>
+              </select>
+              <select id="agenda-status-filter" class="agenda-compact-select" aria-label="Filtrar por status">
+                <option value="active">Pendentes / Ativos</option>
+                <option value="all">Todos os status</option>
+                <option value="completed">Concluídos</option>
+                <option value="cancelled">Cancelados</option>
+              </select>
+            </div>
           </div>
 
-          <div id="agenda-list" class="agenda-list"></div>
+          <div class="agenda-workspace">
+            <div id="agenda-canvas" class="agenda-canvas"></div>
+            <aside class="agenda-sidebar" aria-label="Assistente inteligente de horários">
+              <div class="agenda-side-card">
+                <div class="agenda-side-head">
+                  <div>
+                    <strong>Horários Livres Sugeridos</strong>
+                    <span>Baseado no expediente e compromissos</span>
+                  </div>
+                  <select id="agenda-slot-duration" class="agenda-slot-dur-select" aria-label="Duração para sugestão">
+                    <option value="30">30 min</option>
+                    <option value="45">45 min</option>
+                    <option value="60">60 min</option>
+                  </select>
+                </div>
+                <div id="agenda-smart-slots" class="agenda-smart-slots"></div>
+              </div>
+
+              <div class="agenda-side-card">
+                <div class="agenda-side-head">
+                  <div>
+                    <strong id="agenda-day-focus-title">Foco do Dia</strong>
+                    <span id="agenda-day-focus-sub">Selecione um dia no calendário</span>
+                  </div>
+                  <button type="button" class="agenda-side-add-btn" id="agenda-day-quick-add" title="Agendar neste dia">+ Agendar</button>
+                </div>
+                <div id="agenda-day-focus" class="agenda-day-focus"></div>
+              </div>
+
+              <div class="agenda-side-card">
+                <div class="agenda-side-head">
+                  <div>
+                    <strong>Categorias</strong>
+                    <span>Filtro rápido por tipo de compromisso</span>
+                  </div>
+                </div>
+                <div id="agenda-category-summary" class="agenda-category-summary"></div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+      <section id="finance-view" class="view" data-role="operator">
+        <div class="ops-container finance-shell">
+          <div class="ops-hero finance-header">
+            <div class="hero-copy">
+              <h2>Financeiro Comercial</h2>
+              <p>Cobranças integradas ao CRM, Pix e InfinitePay, despesas operacionais, lembretes no WhatsApp e ROI real de IA.</p>
+            </div>
+            <div class="hero-actions finance-hero-actions">
+              <span id="finance-persistence-badge" class="finance-db-meta"><span class="finance-db-dot"></span><span>Sincronizando…</span></span>
+              <button type="button" class="btn-handoff" id="finance-export-csv-btn" title="Exportar lançamentos filtrados em CSV">Exportar CSV</button>
+              <button type="button" class="btn-handoff" id="finance-new-expense-btn" data-role="admin">+ Despesa</button>
+              <button type="button" class="btn-handoff primary" id="finance-new-receivable-btn">+ Nova Cobrança</button>
+              <button type="button" class="btn-handoff contacts-refresh-icon" id="finance-refresh-btn" title="Atualizar financeiro" aria-label="Atualizar financeiro">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="finance-kpi-grid" class="finance-kpi-strip" role="region" aria-label="Indicadores financeiros do período"></div>
+
+          <div class="finance-nav-toolbar">
+            <div class="finance-nav-left">
+              <div class="finance-tab-switcher" id="finance-tab-switcher" role="tablist" aria-label="Seções do módulo financeiro">
+                <button type="button" class="finance-seg-btn active" data-finance-tab="overview" role="tab" aria-selected="true">Visão Geral &amp; ROI</button>
+                <button type="button" class="finance-seg-btn" data-finance-tab="receivables" role="tab" aria-selected="false">Cobranças</button>
+                <button type="button" class="finance-seg-btn" data-finance-tab="expenses" role="tab" aria-selected="false">Despesas</button>
+                <button type="button" class="finance-seg-btn" data-finance-tab="settings" data-role="admin" role="tab" aria-selected="false">Configurações</button>
+              </div>
+              <div class="finance-month-nav">
+                <button type="button" class="finance-nav-icon" id="finance-month-prev" aria-label="Mês anterior">‹</button>
+                <button type="button" class="finance-nav-today" id="finance-month-current">Mês atual</button>
+                <button type="button" class="finance-nav-icon" id="finance-month-next" aria-label="Próximo mês">›</button>
+              </div>
+              <strong id="finance-period-label" class="finance-period-label">Carregando…</strong>
+            </div>
+
+            <div class="finance-nav-right" id="finance-filters-bar">
+              <div class="finance-search-wrap">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="search" id="finance-search" placeholder="Buscar cobrança, cliente, NSU ou categoria..." />
+              </div>
+              <select id="finance-status-filter" class="finance-compact-select" aria-label="Filtrar por status">
+                <option value="all">Todos os status</option>
+                <option value="open">Em aberto (Pendente + Atraso)</option>
+                <option value="pending">Pendentes</option>
+                <option value="overdue">Em atraso</option>
+                <option value="paid">Pagos</option>
+                <option value="cancelled">Cancelados</option>
+              </select>
+              <select id="finance-method-filter" class="finance-compact-select" aria-label="Filtrar por método">
+                <option value="all">Todos os métodos</option>
+                <option value="pix_copy_paste">Pix Copia e Cola</option>
+                <option value="pix_key">Chave Pix</option>
+                <option value="checkout">Checkout InfinitePay</option>
+                <option value="manual">Manual / Outro</option>
+                <option value="credit_card">Cartão de Crédito</option>
+                <option value="bank_transfer">Transferência / TED</option>
+                <option value="boleto">Boleto</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="finance-workspace" id="finance-workspace">
+            <div id="finance-canvas" class="finance-canvas"></div>
+            <aside class="finance-sidebar" id="finance-sidebar" aria-label="Pendências e ROI de IA">
+              <div class="finance-side-card">
+                <div class="finance-side-head">
+                  <div>
+                    <strong>Vencimentos &amp; Atrasos</strong>
+                    <span>Próximos 14 dias e cobranças vencidas</span>
+                  </div>
+                </div>
+                <div id="finance-upcoming-list" class="finance-upcoming-list"></div>
+              </div>
+
+              <div class="finance-side-card">
+                <div class="finance-side-head">
+                  <div>
+                    <strong>Custo de IA vs. Receita</strong>
+                    <span id="finance-ai-rate-sub">Conversão USD → BRL</span>
+                  </div>
+                </div>
+                <div id="finance-ai-roi-panel" class="finance-ai-roi-panel"></div>
+              </div>
+            </aside>
+          </div>
         </div>
       </section>
       <section id="automations-view" class="view" data-role="admin">
@@ -3975,26 +4139,273 @@
     </div>
   </div>
 
-  <div id="agenda-modal" class="cmd-modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Novo Agendamento">
-    <div class="cmd-modal-card crm-modal-card modal-compact">
-      <div class="modal-head">
-        <strong>Novo Agendamento</strong>
-        <button type="button" class="cmd-close-btn" id="agenda-modal-close">Fechar</button>
+  <div id="agenda-modal" class="cmd-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="agenda-modal-title">
+    <div class="cmd-modal-card crm-modal-card agenda-smart-modal-card">
+      <div class="agenda-modal-head">
+        <div class="agenda-modal-title-wrap">
+          <strong id="agenda-modal-title">Novo Agendamento</strong>
+          <span id="agenda-modal-subtitle">Agende compromissos com detecção de conflitos, recorrência e sincronização automática no CRM</span>
+        </div>
+        <button type="button" class="cmd-close-btn" id="agenda-modal-close" aria-label="Fechar modal">Esc</button>
       </div>
-      <div class="crm-modal-grid">
-        <label class="modal-field"><span>Tipo</span><select id="agenda-form-type" class="kanban-stage-select"><option value="meeting">Reunião / Horário Marcado</option><option value="reminder">Retorno / Lembrete WhatsApp</option></select></label>
-        <label class="modal-field"><span>Duração (min)</span><input type="number" id="agenda-form-duration" min="5" max="480" value="30" class="kanban-stage-select" /></label>
+      <div class="agenda-modal-body">
+        <input type="hidden" id="agenda-form-id" value="" />
+
+        <div id="agenda-conflict-banner" class="agenda-conflict-banner hidden" role="alert">
+          <div class="agenda-conflict-copy">
+            <strong>Conflito de horário detectado</strong>
+            <span id="agenda-conflict-msg"></span>
+          </div>
+          <div id="agenda-conflict-slots" class="agenda-conflict-slots"></div>
+          <div class="agenda-conflict-actions">
+            <button type="button" class="btn-handoff" id="agenda-conflict-force-btn">Salvar mesmo assim</button>
+          </div>
+        </div>
+
+        <div class="crm-modal-grid">
+          <label class="modal-field">
+            <span>Tipo</span>
+            <select id="agenda-form-type" class="kanban-stage-select">
+              <option value="meeting">Compromisso / Reunião</option>
+              <option value="reminder">Retorno / Lembrete WhatsApp</option>
+            </select>
+          </label>
+          <label class="modal-field" id="agenda-category-wrap">
+            <span>Categoria</span>
+            <select id="agenda-form-category" class="kanban-stage-select">
+              <option value="reuniao">Reunião</option>
+              <option value="followup">Follow-up</option>
+              <option value="demonstracao">Demonstração</option>
+              <option value="suporte">Suporte</option>
+              <option value="pessoal">Pessoal</option>
+              <option value="bloqueio">Bloqueio de agenda</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="modal-field">
+          <span>Título / Assunto</span>
+          <input type="text" id="agenda-form-title" class="kanban-stage-select" placeholder="Ex: Reunião de proposta, Follow-up comercial ou Demonstração" />
+        </label>
+
+        <div class="crm-modal-grid">
+          <label class="modal-field">
+            <span>Data e Hora</span>
+            <input type="datetime-local" id="agenda-form-start" class="kanban-stage-select" />
+          </label>
+          <label class="modal-field">
+            <span>Duração (minutos)</span>
+            <div class="agenda-dur-row">
+              <input type="number" id="agenda-form-duration" min="5" max="480" value="30" class="kanban-stage-select" />
+              <div class="agenda-dur-presets" id="agenda-dur-presets">
+                <button type="button" class="agenda-dur-chip" data-dur="15">15m</button>
+                <button type="button" class="agenda-dur-chip active" data-dur="30">30m</button>
+                <button type="button" class="agenda-dur-chip" data-dur="45">45m</button>
+                <button type="button" class="agenda-dur-chip" data-dur="60">1h</button>
+              </div>
+            </div>
+          </label>
+        </div>
+
+        <div class="crm-modal-grid" id="agenda-recurrence-row">
+          <label class="modal-field">
+            <span>Recorrência</span>
+            <select id="agenda-form-recurrence" class="kanban-stage-select">
+              <option value="none">Não repetir</option>
+              <option value="daily">Diário</option>
+              <option value="weekly">Semanal</option>
+              <option value="biweekly">Quinzenal</option>
+              <option value="monthly">Mensal</option>
+            </select>
+          </label>
+          <label class="modal-field" id="agenda-recurrence-count-wrap" style="display:none;">
+            <span>Repetições (até 12)</span>
+            <input type="number" id="agenda-form-recurrence-count" min="2" max="12" value="4" class="kanban-stage-select" />
+          </label>
+          <label class="modal-field" id="agenda-reminder-wrap">
+            <span>Alerta pré-reunião</span>
+            <select id="agenda-form-reminder" class="kanban-stage-select">
+              <option value="15" selected>15 minutos antes</option>
+              <option value="5">5 minutos antes</option>
+              <option value="10">10 minutos antes</option>
+              <option value="30">30 minutos antes</option>
+              <option value="60">1 hora antes</option>
+              <option value="1440">1 dia antes</option>
+              <option value="0">Sem alerta</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="crm-modal-grid" id="agenda-location-row">
+          <label class="modal-field">
+            <span>Local ou Link da reunião</span>
+            <input type="text" id="agenda-form-location" class="kanban-stage-select" placeholder="Ex: Google Meet, Zoom, WhatsApp ou endereço" />
+          </label>
+          <label class="modal-field">
+            <span>Responsável</span>
+            <input type="text" id="agenda-form-assignee" class="kanban-stage-select" placeholder="Ex: Gabriel, Comercial, Suporte" />
+          </label>
+        </div>
+
+        <label class="modal-field">
+          <span>Vincular Lead do CRM (opcional)</span>
+          <select id="agenda-form-lead-picker" class="kanban-stage-select">
+            <option value="">Selecionar contato existente no CRM...</option>
+          </select>
+        </label>
+
+        <div class="crm-modal-grid">
+          <label class="modal-field">
+            <span>Telefone CRM (opcional)</span>
+            <input type="text" id="agenda-form-phone" class="kanban-stage-select" placeholder="5585999991111" />
+          </label>
+          <label class="modal-field">
+            <span>Nome do Contato (opcional)</span>
+            <input type="text" id="agenda-form-client" class="kanban-stage-select" placeholder="Ex: João Silva" />
+          </label>
+        </div>
+
+        <label class="toggle-field modal-toggle" id="agenda-sync-google-wrap">
+          <input type="checkbox" id="agenda-form-sync-google" checked />
+          <span>Espelhar no Google Calendar (quando conectado)</span>
+        </label>
+
+        <label class="modal-field">
+          <span>Observações e pauta</span>
+          <textarea id="agenda-form-notes" class="kanban-stage-select" style="min-height:68px;" placeholder="Contexto do lead, pauta ou instruções..."></textarea>
+        </label>
       </div>
-      <label class="modal-field"><span>Título / Assunto</span><input type="text" id="agenda-form-title" class="kanban-stage-select" placeholder="Ex: Reunião de demonstração ou Retornar orçamento" /></label>
-      <div class="crm-modal-grid">
-        <label class="modal-field"><span>Data e Hora</span><input type="datetime-local" id="agenda-form-start" class="kanban-stage-select" /></label>
-        <label class="modal-field"><span>Telefone CRM (opcional)</span><input type="text" id="agenda-form-phone" class="kanban-stage-select" placeholder="5585999991111" /></label>
+      <div class="agenda-modal-foot">
+        <div class="agenda-modal-foot-left">
+          <button type="button" class="btn-handoff hidden" id="agenda-form-remind-wa">Avisar WhatsApp</button>
+          <button type="button" class="btn-handoff danger hidden" id="agenda-form-delete">Excluir</button>
+        </div>
+        <div class="agenda-modal-foot-right">
+          <button type="button" class="btn-handoff" id="agenda-form-cancel-btn">Cancelar</button>
+          <button type="button" class="btn-handoff primary" id="agenda-form-save">Salvar Agendamento</button>
+        </div>
       </div>
-      <label class="modal-field"><span>Nome do Contato (opcional)</span><input type="text" id="agenda-form-client" class="kanban-stage-select" placeholder="Ex: João Silva" /></label>
-      <label class="toggle-field modal-toggle" id="agenda-sync-google-wrap"><input type="checkbox" id="agenda-form-sync-google" checked /><span>Espelhar no Google Calendar (se conectado)</span></label>
-      <label class="modal-field"><span>Observações</span><textarea id="agenda-form-notes" class="kanban-stage-select" style="min-height:68px;" placeholder="Detalhes, link ou contexto..."></textarea></label>
-      <div class="crm-modal-actions end">
-        <button type="button" class="btn-handoff primary" id="agenda-form-save">Salvar Agendamento</button>
+    </div>
+  </div>
+
+  <!-- MODAL FINANCEIRO: NOVA COBRANÇA / DESPESA / EDIÇÃO -->
+  <div id="finance-modal" class="cmd-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="finance-modal-title">
+    <div class="cmd-modal-card crm-modal-card finance-modal-card">
+      <div class="finance-modal-head">
+        <div class="finance-modal-title-wrap">
+          <strong id="finance-modal-title">Nova Cobrança</strong>
+          <span id="finance-modal-subtitle">Registre recebíveis, gere link Pix ou InfinitePay e mantenha o caixa sincronizado com o banco</span>
+        </div>
+        <button type="button" class="cmd-close-btn" id="finance-modal-close" aria-label="Fechar modal">Esc</button>
+      </div>
+      <div class="finance-modal-body">
+        <input type="hidden" id="finance-form-id" value="" />
+        <input type="hidden" id="finance-form-entry-type" value="receivable" />
+
+        <div class="finance-type-toggle" id="finance-form-type-toggle">
+          <button type="button" class="finance-type-btn active" data-fin-type="receivable">Recebível / Cobrança</button>
+          <button type="button" class="finance-type-btn" data-fin-type="expense" data-role="admin">Despesa Operacional</button>
+        </div>
+
+        <label class="modal-field">
+          <span>Título / Descrição</span>
+          <input type="text" id="finance-form-title" class="kanban-stage-select" placeholder="Ex: Implantação CRM Lia Sync, Mensalidade Maio, Tráfego Meta Ads" />
+        </label>
+
+        <div class="crm-modal-grid">
+          <label class="modal-field">
+            <span>Valor (R$)</span>
+            <input type="text" inputmode="decimal" id="finance-form-amount" class="kanban-stage-select" placeholder="Ex: 1500,00" />
+          </label>
+          <label class="modal-field">
+            <span>Vencimento</span>
+            <input type="date" id="finance-form-due" class="kanban-stage-select" />
+          </label>
+        </div>
+
+        <div class="crm-modal-grid">
+          <label class="modal-field">
+            <span>Categoria</span>
+            <select id="finance-form-category" class="kanban-stage-select"></select>
+          </label>
+          <label class="modal-field">
+            <span>Status</span>
+            <select id="finance-form-status" class="kanban-stage-select">
+              <option value="pending">Pendente</option>
+              <option value="paid">Pago</option>
+              <option value="cancelled">Cancelado</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="finance-receivable-fields">
+          <label class="modal-field">
+            <span>Vincular Lead do CRM (opcional)</span>
+            <select id="finance-form-lead-picker" class="kanban-stage-select">
+              <option value="">Selecionar contato do CRM...</option>
+            </select>
+          </label>
+
+          <div class="crm-modal-grid">
+            <label class="modal-field">
+              <span>Nome do Cliente</span>
+              <input type="text" id="finance-form-client" class="kanban-stage-select" placeholder="Ex: Maria Oliveira" />
+            </label>
+            <label class="modal-field">
+              <span>Telefone WhatsApp</span>
+              <input type="text" id="finance-form-phone" class="kanban-stage-select" placeholder="5511999990000" />
+            </label>
+          </div>
+
+          <div class="crm-modal-grid" id="finance-gateway-row">
+            <label class="modal-field">
+              <span>Gerar cobrança instantânea</span>
+              <select id="finance-form-gateway" class="kanban-stage-select">
+                <option value="none">Apenas registrar no Financeiro</option>
+                <option value="pix">Gerar Pix Copia e Cola / QR Code</option>
+                <option value="checkout">Gerar Checkout InfinitePay (Pix + Cartão)</option>
+              </select>
+            </label>
+            <label class="modal-field">
+              <span>Método de pagamento</span>
+              <select id="finance-form-method" class="kanban-stage-select">
+                <option value="manual">Manual / Outro</option>
+                <option value="pix_copy_paste">Pix Copia e Cola</option>
+                <option value="pix_key">Chave Pix</option>
+                <option value="checkout">Checkout InfinitePay</option>
+                <option value="bank_transfer">Transferência / TED</option>
+                <option value="credit_card">Cartão de Crédito</option>
+                <option value="boleto">Boleto</option>
+                <option value="cash">Dinheiro</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="crm-modal-grid">
+          <label class="modal-field">
+            <span>Recorrência</span>
+            <select id="finance-form-recurring" class="kanban-stage-select">
+              <option value="none">Lançamento único</option>
+              <option value="monthly">Mensal</option>
+              <option value="weekly">Semanal</option>
+              <option value="yearly">Anual</option>
+            </select>
+          </label>
+          <label class="modal-field">
+            <span>Observações internas</span>
+            <input type="text" id="finance-form-notes" class="kanban-stage-select" placeholder="Número de contrato, parcela ou nota..." />
+          </label>
+        </div>
+      </div>
+      <div class="finance-modal-foot">
+        <div class="finance-modal-foot-left">
+          <button type="button" class="btn-handoff danger hidden" id="finance-form-delete" data-role="admin">Excluir</button>
+        </div>
+        <div class="finance-modal-foot-right">
+          <button type="button" class="btn-handoff" id="finance-form-cancel-btn">Cancelar</button>
+          <button type="button" class="btn-handoff primary" id="finance-form-save">Salvar Lançamento</button>
+        </div>
       </div>
     </div>
   </div>
@@ -4345,6 +4756,6 @@
       </div>
     </div>
   </div>
-  <script src="/dashboard/app.js?v=20261128l"></script>
+  <script src="/dashboard/app.js?v=20261130c"></script>
 </body>
 </html>

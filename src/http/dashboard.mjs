@@ -393,7 +393,7 @@ export async function handleDashboardRoutes({ req, res, u, store, f, adminConfig
 }
 
 // Modo/limpeza/configuração do painel (executadas depois das rotas /api/bridge/*).
-export async function handleDashboardSettingsRoutes({ req, res, u, store, runtimeAI, adminConfig = null, tenantStore = null, customSectorStore = null, f = null, deliverReactivationReply = null, getActiveInstancePhone = null }) {
+export async function handleDashboardSettingsRoutes({ req, res, u, store, runtimeAI, adminConfig = null, tenantStore = null, customSectorStore = null, financeStore = null, notificationHub = defaultNotificationHub, f = null, deliverReactivationReply = null, getActiveInstancePhone = null }) {
   const activeTenantStore = tenantStore || defaultTenantStore;
   const activeSectorStore = customSectorStore || defaultSectorStore;
   if (req.method === 'POST' && u.pathname === '/api/dashboard/mode') {
@@ -620,6 +620,33 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
       session.customFields = { ...(session.customFields || {}), ...normalizeCustomFields(body.customFields) };
       appendActivity(session, { type: 'custom_field', title: 'Campos customizados salvos', actor: 'Painel' });
     }
+    let financeEntry = null;
+    const isRealDealPhone = !String(rawPhone || '').toLowerCase().startsWith('sim:') && session.origin !== 'simulation';
+    if (session.funnelStage === 'fechado' && Number(session.dealValue || 0) > 0 && isRealDealPhone && financeStore?.ensureReceivableForWonDeal) {
+      const wonRes = await financeStore.ensureReceivableForWonDeal({
+        phone: rawPhone,
+        clientName: session.clientName || session.contactName || session.pushName || '',
+        dealValue: session.dealValue
+      }).catch(() => null);
+      if (wonRes?.created && wonRes.entry) {
+        financeEntry = wonRes.entry;
+        appendActivity(session, {
+          type: 'crm_update',
+          title: 'Cobrança gerada automaticamente',
+          detail: `${wonRes.entry.title} · venc. ${wonRes.entry.dueDate}`,
+          actor: 'Financeiro'
+        });
+        notificationHub?.emit?.({
+          type: 'system_alert',
+          severity: 'success',
+          title: `Cobrança gerada: ${wonRes.entry.title}`,
+          body: `Lead marcado como Ganho no CRM (vencimento ${wonRes.entry.dueDate}).`,
+          view: 'finance',
+          dedupeKey: `finance-won:${wonRes.entry.id}`,
+          dedupeWindowMs: 15000
+        });
+      }
+    }
     session.updatedAt = new Date().toISOString();
     store.markDirty();
     await store.flush?.().catch(() => {});
@@ -653,6 +680,7 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
       ok: true,
       phone: rawPhone,
       crm: crmPayload,
+      ...(financeEntry ? { financeEntry } : {}),
       session: {
         ...crmPayload,
         phone: rawPhone,
@@ -821,10 +849,44 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
     if (stage === 'fechado' && adminConfig?.active?.reputation?.enabled) {
       void sendReputationSurvey({ session, phone: body.phone, sendText, reputationConfig: adminConfig.active.reputation }).catch(() => {});
     }
+    let financeEntry = null;
+    const isRealFunnelPhone = !String(body.phone || '').toLowerCase().startsWith('sim:') && session.origin !== 'simulation';
+    if (stage === 'fechado' && Number(session.dealValue || 0) > 0 && isRealFunnelPhone && financeStore?.ensureReceivableForWonDeal) {
+      const wonRes = await financeStore.ensureReceivableForWonDeal({
+        phone: body.phone,
+        clientName: session.clientName || session.contactName || session.pushName || '',
+        dealValue: session.dealValue
+      }).catch(() => null);
+      if (wonRes?.created && wonRes.entry) {
+        financeEntry = wonRes.entry;
+        appendActivity(session, {
+          type: 'crm_update',
+          title: 'Cobrança gerada automaticamente',
+          detail: `${wonRes.entry.title} · venc. ${wonRes.entry.dueDate}`,
+          actor: 'Financeiro'
+        });
+        notificationHub?.emit?.({
+          type: 'system_alert',
+          severity: 'success',
+          title: `Cobrança gerada: ${wonRes.entry.title}`,
+          body: `Lead marcado como Ganho no Kanban (vencimento ${wonRes.entry.dueDate}).`,
+          view: 'finance',
+          dedupeKey: `finance-won:${wonRes.entry.id}`,
+          dedupeWindowMs: 15000
+        });
+      }
+    }
     session.updatedAt = new Date().toISOString();
     store.markDirty();
     await store.flush?.().catch(() => {});
-    return json(res, 200, { ok: true, phone: body.phone, stage, lossReason: session.lossReason || '', leadScore: computeLeadScore(session) });
+    return json(res, 200, {
+      ok: true,
+      phone: body.phone,
+      stage,
+      lossReason: session.lossReason || '',
+      leadScore: computeLeadScore(session),
+      ...(financeEntry ? { financeEntry } : {})
+    });
   }
   if (req.method === 'POST' && u.pathname === '/api/dashboard/finish') {
     let body;

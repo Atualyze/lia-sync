@@ -282,26 +282,183 @@ export function computeSuggestedSlots({
   return suggestions;
 }
 
+const AGENDA_ACTION_ALIASES = Object.freeze({
+  consultar_livres: 'consultar_livres',
+  consultar: 'consultar_livres',
+  livres: 'consultar_livres',
+  horarios_livres: 'consultar_livres',
+  disponibilidade: 'consultar_livres',
+  disponiveis: 'consultar_livres',
+  ver_horarios: 'consultar_livres',
+  free: 'consultar_livres',
+  free_slots: 'consultar_livres',
+  check: 'consultar_livres',
+  check_availability: 'consultar_livres',
+  sugerir_horarios: 'sugerir_horarios',
+  sugerir: 'sugerir_horarios',
+  sugestoes: 'sugerir_horarios',
+  proximos_horarios: 'sugerir_horarios',
+  suggest: 'sugerir_horarios',
+  suggest_slots: 'sugerir_horarios',
+  criar_evento: 'criar_evento',
+  criar: 'criar_evento',
+  agendar: 'criar_evento',
+  agendar_evento: 'criar_evento',
+  agendar_reuniao: 'criar_evento',
+  agendar_followup: 'criar_evento',
+  agendar_follow_up: 'criar_evento',
+  agendar_retorno: 'criar_evento',
+  marcar: 'criar_evento',
+  marcar_evento: 'criar_evento',
+  marcar_reuniao: 'criar_evento',
+  novo_evento: 'criar_evento',
+  create: 'criar_evento',
+  create_event: 'criar_evento',
+  schedule: 'criar_evento',
+  book: 'criar_evento',
+  add: 'criar_evento',
+  add_event: 'criar_evento',
+  listar_eventos: 'listar_eventos',
+  listar: 'listar_eventos',
+  list: 'listar_eventos',
+  list_events: 'listar_eventos',
+  ver_agenda: 'listar_eventos',
+  agenda: 'listar_eventos',
+  compromissos: 'listar_eventos',
+  eventos: 'listar_eventos',
+  buscar_eventos: 'listar_eventos',
+  consultar_eventos: 'listar_eventos',
+  cancelar_evento: 'cancelar_evento',
+  cancelar: 'cancelar_evento',
+  cancel: 'cancelar_evento',
+  cancel_event: 'cancelar_evento',
+  remover: 'cancelar_evento',
+  remover_evento: 'cancelar_evento',
+  excluir: 'cancelar_evento',
+  excluir_evento: 'cancelar_evento',
+  deletar: 'cancelar_evento',
+  delete: 'cancelar_evento',
+  delete_event: 'cancelar_evento'
+});
+
+/**
+ * Normaliza sinônimos naturais de `action` (ex.: "criar", "agendar_followup", "listar")
+ * para os valores canônicos do schema da agenda. Valores desconhecidos permanecem inalterados
+ * para que a validação continue falhando fechado.
+ */
+export function normalizeAgendaAction(rawAction = '') {
+  const clean = String(rawAction || '').trim();
+  if (!clean) return '';
+  const key = clean
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  return AGENDA_ACTION_ALIASES[key] || clean;
+}
+
+/**
+ * Normaliza argumentos da ferramenta de agenda antes da validação do plano e da execução:
+ * - converte sinônimos de `action` (ou `acao` -> `action`);
+ * - extrai `date`, `startTime` e `durationMinutes` quando o modelo envia `start`/`end`/`when` em ISO;
+ * - mapeia `title` -> `summary`, `id` -> `eventId` e `phone` -> `attendeePhone`.
+ */
+export function normalizeAgendaToolArgs(rawArgs = {}) {
+  if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) return rawArgs;
+  const out = { ...rawArgs };
+
+  if (out.action === undefined && typeof out.acao === 'string') {
+    out.action = out.acao;
+  }
+  delete out.acao;
+  if (typeof out.action === 'string') {
+    out.action = normalizeAgendaAction(out.action);
+  }
+
+  if (!out.summary && typeof out.title === 'string' && out.title.trim()) {
+    out.summary = out.title.trim();
+  }
+  delete out.title;
+
+  if (!out.eventId && typeof out.id === 'string' && out.id.trim()) {
+    out.eventId = out.id.trim();
+  }
+  delete out.id;
+
+  if (!out.attendeePhone && typeof out.phone === 'string' && out.phone.trim()) {
+    out.attendeePhone = out.phone.trim();
+  }
+  delete out.phone;
+
+  const isoStartCandidate = String(out.start || out.startDateTime || out.when || '').trim();
+  if (isoStartCandidate) {
+    const isoParts = isoStartCandidate.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
+    if (isoParts) {
+      if (!out.date) out.date = isoParts[1];
+      if (!out.startTime && !out.time && isoParts[2]) out.startTime = isoParts[2];
+    } else if (!out.date) {
+      out.date = isoStartCandidate;
+    }
+  }
+  const isoEndCandidate = String(out.end || out.endDateTime || '').trim();
+  if (isoStartCandidate && isoEndCandidate && out.durationMinutes === undefined) {
+    const sMs = Date.parse(isoStartCandidate);
+    const eMs = Date.parse(isoEndCandidate);
+    if (Number.isFinite(sMs) && Number.isFinite(eMs) && eMs > sMs) {
+      out.durationMinutes = Math.max(15, Math.min(240, Math.round((eMs - sMs) / 60000)));
+    }
+  }
+  delete out.start;
+  delete out.startDateTime;
+  delete out.end;
+  delete out.endDateTime;
+  delete out.when;
+
+  if (typeof out.days === 'string' && /^\d+$/.test(out.days.trim())) {
+    out.days = Number(out.days.trim());
+  }
+  if (typeof out.durationMinutes === 'string' && /^\d+$/.test(out.durationMinutes.trim())) {
+    out.durationMinutes = Number(out.durationMinutes.trim());
+  }
+  return out;
+}
+
 export const toolGerenciarAgendaGoogle = {
   name: 'gerenciar_agenda_google',
-  description: 'Gerencia a agenda do Google Calendar: consulta horários livres, sugere janelas livres em vários dias, cria reuniões/atendimentos, lista eventos ou cancela compromissos.',
+  description: 'Gerencia compromissos e follow-ups na agenda (usa Google Calendar quando conectado e habilitado, ou Agenda Nativa da Lia automaticamente nos demais casos): consulta horários livres, sugere janelas livres, cria eventos, lista compromissos ou cancela eventos.',
   parameters: {
     type: 'OBJECT',
     properties: {
       action: { type: 'STRING', enum: ['consultar_livres', 'sugerir_horarios', 'criar_evento', 'listar_eventos', 'cancelar_evento'] },
-      date: { type: 'STRING' },
-      startTime: { type: 'STRING' },
-      time: { type: 'STRING' },
-      query: { type: 'STRING', description: 'Texto para localizar eventos por nome, assunto ou descrição em listar_eventos.' },
+      date: { type: 'STRING', description: 'Data do compromisso (YYYY-MM-DD, DD/MM/YYYY, hoje, amanhã).' },
+      startTime: { type: 'STRING', description: 'Horário de início em HH:MM (ex.: 14:30).' },
+      time: { type: 'STRING', description: 'Alias opcional para startTime em HH:MM.' },
+      eventId: { type: 'STRING', description: 'Identificador do evento para cancelamento.' },
+      query: { type: 'STRING', description: 'Texto para localizar eventos por nome, assunto ou descrição em listar_eventos ou cancelar_evento.' },
       days: { type: 'INTEGER', description: 'Quantos dias pesquisar em sugerir_horarios (padrão 3, máximo 14).' },
-      durationMinutes: { type: 'INTEGER', description: 'Duração desejada em minutos para sugerir_horarios (padrão 30).' },
-      summary: { type: 'STRING' },
+      durationMinutes: { type: 'INTEGER', description: 'Duração desejada em minutos para sugerir_horarios ou criar_evento (padrão 30).' },
+      summary: { type: 'STRING', description: 'Título ou assunto do compromisso/follow-up.' },
       attendeeEmail: { type: 'STRING' },
-      attendeePhone: { type: 'STRING' }
+      attendeePhone: { type: 'STRING', description: 'Telefone do lead/cliente para vincular ao compromisso e ao follow-up no CRM.' }
     },
     required: ['action']
   },
-  async execute({ action, date, startTime, time: altTime, start: altStart, query, days, durationMinutes, summary, attendeeEmail, attendeePhone }, context = {}) {
+  async execute(rawInput = {}, context = {}) {
+    const normalizedInput = normalizeAgendaToolArgs(rawInput);
+    const {
+      action,
+      date,
+      startTime,
+      time: altTime,
+      eventId,
+      query,
+      days,
+      durationMinutes,
+      summary,
+      attendeeEmail,
+      attendeePhone
+    } = normalizedInput;
+    const altStart = rawInput?.start;
     if (context.actor === 'client' && !['consultar_livres', 'sugerir_horarios', 'criar_evento'].includes(action)) {
       return { success: false, error: 'forbidden_for_client', message: 'A consulta de eventos internos e o cancelamento da agenda são operações restritas ao responsável.' };
     }
@@ -309,9 +466,6 @@ export const toolGerenciarAgendaGoogle = {
       return { success: false, error: 'invalid_action', message: 'Ação de agenda inválida.' };
     }
     const settings = integration(context.botConfig);
-    if (!settings.enabled) {
-      return { success: false, error: 'google_calendar_disabled', message: 'A integração com o Google Calendar está desativada no painel.' };
-    }
     const startDateTimePart = String(altStart || '').match(/T(\d{2}:\d{2})/)?.[1] || '';
     const rawTime = String(startTime || altTime || startDateTimePart || '').trim();
     const hasExplicitDate = Boolean(String(date || altStart || '').trim());
@@ -327,6 +481,7 @@ export const toolGerenciarAgendaGoogle = {
     const weekday = getWeekdayInZone(targetDate, settings.timezone);
     const isoDate = getIsoDateInZone(targetDate, settings.timezone);
     const chosenTime = normalizeTimeStr(rawTime) || '14:00';
+    const eventDuration = Math.max(15, Math.min(240, Number(durationMinutes) || settings.defaultEventDurationMinutes));
     const isClosedDay = Boolean(
       settings.businessHoursEnforced
       && Array.isArray(settings.allowedWeekdays)
@@ -337,7 +492,7 @@ export const toolGerenciarAgendaGoogle = {
     const workEndMinutes = parseHHMMToMinutes(settings.workdayEnd, 18 * 60);
     const isOutsideWorkHours = Boolean(
       settings.businessHoursEnforced
-      && (chosenMinutes < workStartMinutes || chosenMinutes + settings.defaultEventDurationMinutes > workEndMinutes)
+      && (chosenMinutes < workStartMinutes || chosenMinutes + eventDuration > workEndMinutes)
     );
 
     if (action === 'consultar_livres' && isClosedDay) {
@@ -364,7 +519,7 @@ export const toolGerenciarAgendaGoogle = {
       };
     }
 
-    if (settings.showMockSlotsWhenUnavailable) {
+    if (settings.enabled && settings.showMockSlotsWhenUnavailable) {
       if (action === 'consultar_livres') return { success: true, mocked: true, date: dateFormatted, availableSlots: MOCK_SLOTS, message: `SIMULAÇÃO DE TESTE — estes horários não foram consultados no Google Agenda: ${MOCK_SLOTS.join(', ')}.` };
       if (action === 'sugerir_horarios') {
         const dur = Number(durationMinutes) || settings.defaultEventDurationMinutes;
@@ -382,31 +537,123 @@ export const toolGerenciarAgendaGoogle = {
         if (!Number.isFinite(Date.parse(start)) || Date.parse(start) <= Date.now()) {
           return { success: false, error: 'event_datetime_not_future', message: 'A data e o horário do evento precisam estar no futuro. Nenhum evento foi criado.' };
         }
+        const conflicts = typeof store.findConflicts === 'function'
+          ? store.findConflicts({ startAt: start, durationMinutes: eventDuration })
+          : [];
+        if (conflicts.length > 0 && normalizedInput.allowConflict !== true) {
+          const busy = activeEvents.map(ev => ({ start: ev.startAt, end: ev.endAt }));
+          const suggestedSlots = computeSuggestedSlots({
+            startDate: targetDate,
+            days: 3,
+            durationMinutes: eventDuration,
+            stepMinutes: settings.slotDurationMinutes || 30,
+            workdayStart: settings.workdayStart,
+            workdayEnd: settings.workdayEnd,
+            allowedWeekdays: settings.allowedWeekdays,
+            timezone: settings.timezone,
+            busyIntervals: busy,
+            maxSuggestions: 4
+          });
+          const conflictSummary = conflicts.slice(0, 2).map(c => `"${c.title}"`).join(', ');
+          const slotText = suggestedSlots.length
+            ? ` Horários livres próximos: ${suggestedSlots.map(s => `${s.date} às ${s.startTime}`).join(', ')}.`
+            : '';
+          return {
+            success: false,
+            provider: 'agenda_nativa',
+            error: 'schedule_conflict',
+            conflicts: conflicts.map(c => ({ id: c.id, title: c.title, startAt: c.startAt, endAt: c.endAt })),
+            suggestedSlots,
+            message: `Conflito de horário detectado em ${dateFormatted} às ${chosenTime} com ${conflictSummary}.${slotText}`
+          };
+        }
+        const inferredCategory = normalizedInput.category
+          || (/follow[\s-]?up|retorno/i.test(String(summary || '')) ? 'followup'
+            : (/demo|demonstra/i.test(String(summary || '')) ? 'demonstracao'
+              : (/suporte|ajuda/i.test(String(summary || '')) ? 'suporte' : 'reuniao')));
         const saved = await store.add({
           title: String(summary).trim(),
           startAt: start,
-          durationMinutes: settings.defaultEventDurationMinutes,
-          phone: attendeePhone || context?.phone || '',
-          clientName: context?.clientName || '',
+          durationMinutes: eventDuration,
+          phone: attendeePhone || (context?.actor === 'client' ? context?.phone : '') || '',
+          clientName: context?.actor === 'client' ? (context?.clientName || '') : '',
+          category: inferredCategory,
+          location: normalizedInput.location || '',
           notes: attendeeEmail ? `E-mail: ${attendeeEmail}` : '',
           source: context?.actor === 'owner' ? 'copilot' : 'whatsapp'
         });
         return {
           success: true,
           provider: 'agenda_nativa',
-          event: { id: saved.id, title: saved.title, date: dateFormatted, time: chosenTime, status: saved.status },
+          event: { id: saved.id, title: saved.title, date: dateFormatted, time: chosenTime, startAt: saved.startAt, status: saved.status, category: saved.category },
           message: `Compromisso "${saved.title}" criado na Agenda Nativa da Lia para ${dateFormatted} às ${chosenTime}.`
         };
       }
       if (action === 'listar_eventos') {
         const qNorm = String(query || '').trim().toLowerCase();
+        const startOfTodayMs = Date.parse(toZonedIsoTimestamp(getIsoDateInZone(new Date(), settings.timezone), '00:00', settings.timezone));
         const items = activeEvents.filter(ev => {
-          const evDate = getIsoDateInZone(new Date(ev.startAt), settings.timezone);
-          if (evDate !== isoDate) return false;
+          if (hasExplicitDate) {
+            const evDate = getIsoDateInZone(new Date(ev.startAt), settings.timezone);
+            if (evDate !== isoDate) return false;
+          } else if (Number.isFinite(startOfTodayMs) && Date.parse(ev.startAt || '') < startOfTodayMs) {
+            return false;
+          }
           if (!qNorm) return true;
-          return String(ev.title || '').toLowerCase().includes(qNorm) || String(ev.clientName || '').toLowerCase().includes(qNorm);
+          return String(ev.title || '').toLowerCase().includes(qNorm)
+            || String(ev.clientName || '').toLowerCase().includes(qNorm)
+            || String(ev.notes || '').toLowerCase().includes(qNorm);
         });
-        return { success: true, provider: 'agenda_nativa', date: dateFormatted, query: String(query || '').trim(), events: items };
+        return {
+          success: true,
+          provider: 'agenda_nativa',
+          date: hasExplicitDate ? dateFormatted : 'próximos',
+          query: String(query || '').trim(),
+          events: items,
+          message: items.length
+            ? `Encontrei ${items.length} compromisso(s) na Agenda Nativa da Lia.`
+            : `Não há compromissos agendados na Agenda Nativa da Lia${hasExplicitDate ? ` para ${dateFormatted}` : ''}.`
+        };
+      }
+      if (action === 'cancelar_evento') {
+        const cleanId = String(eventId || '').trim();
+        const searchHint = String(query || summary || '').trim().toLowerCase();
+        let target = null;
+        if (cleanId) {
+          target = activeEvents.find(ev => ev.id === cleanId) || null;
+        } else if (searchHint || hasExplicitDate) {
+          const matches = activeEvents.filter(ev => {
+            if (hasExplicitDate && getIsoDateInZone(new Date(ev.startAt), settings.timezone) !== isoDate) return false;
+            if (!searchHint) return true;
+            return String(ev.title || '').toLowerCase().includes(searchHint)
+              || String(ev.clientName || '').toLowerCase().includes(searchHint);
+          });
+          if (matches.length === 1) target = matches[0];
+          else if (matches.length > 1) {
+            return {
+              success: false,
+              provider: 'agenda_nativa',
+              error: 'ambiguous_cancel_target',
+              matches: matches.slice(0, 5).map(ev => ({ id: ev.id, title: ev.title, startAt: ev.startAt })),
+              message: `Encontrei ${matches.length} compromissos correspondentes na Agenda Nativa. Informe o título exato ou ID do compromisso que deseja cancelar.`
+            };
+          }
+        }
+        if (!target) {
+          return {
+            success: false,
+            provider: 'agenda_nativa',
+            error: 'event_not_found',
+            message: 'Não encontrei um compromisso ativo na Agenda Nativa com esses dados para cancelar.'
+          };
+        }
+        const updated = await store.update(target.id, { status: 'cancelled' });
+        return {
+          success: true,
+          provider: 'agenda_nativa',
+          event: { id: updated.id, title: updated.title, startAt: updated.startAt, status: updated.status },
+          message: `Compromisso "${updated.title}" cancelado na Agenda Nativa da Lia.`
+        };
       }
       if (action === 'sugerir_horarios') {
         const totalDays = Math.max(1, Math.min(14, Number(days) || 3));
@@ -468,7 +715,9 @@ export const toolGerenciarAgendaGoogle = {
       (settings.clientId && settings.clientSecret && settings.refreshToken) ||
       (settings.serviceAccountEmail && settings.serviceAccountPrivateKey)
     );
-    if (!hasCredentials || !settings.calendarId) return nativeFallback();
+    // Se Google Calendar estiver desativado no painel ou sem credenciais/ID,
+    // opera automaticamente com a Agenda Nativa da Lia.
+    if (!settings.enabled || !hasCredentials || !settings.calendarId) return nativeFallback();
 
     try {
       if (action === 'sugerir_horarios') {
@@ -554,7 +803,7 @@ export const toolGerenciarAgendaGoogle = {
         if (!Number.isFinite(Date.parse(start)) || Date.parse(start) <= Date.now()) {
           return { success: false, error: 'event_datetime_not_future', message: 'A data e o horário do evento precisam estar no futuro. Nenhum evento foi criado.' };
         }
-        const end = new Date(new Date(start).getTime() + settings.defaultEventDurationMinutes * 60000).toISOString();
+        const end = new Date(new Date(start).getTime() + eventDuration * 60000).toISOString();
         const event = await googleRequest('/events', {
           method: 'POST',
           body: JSON.stringify({
@@ -571,7 +820,7 @@ export const toolGerenciarAgendaGoogle = {
         return {
           success: true,
           provider: 'google_calendar',
-          event: { id: event.id, htmlLink: event.htmlLink || '', title: event.summary || String(summary).trim(), date: dateFormatted, time: chosenTime, status: event.status || 'confirmed' },
+          event: { id: event.id, htmlLink: event.htmlLink || '', title: event.summary || String(summary).trim(), date: dateFormatted, time: chosenTime, startAt: start, status: event.status || 'confirmed' },
           message: `Compromisso criado no Google Agenda para ${dateFormatted} às ${chosenTime}.`
         };
       }

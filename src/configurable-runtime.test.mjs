@@ -64,10 +64,10 @@ test('agenda usa agenda nativa como fallback quando Google Calendar não está c
   if (oldEnv.token === undefined) delete process.env.GOOGLE_CALENDAR_ACCESS_TOKEN; else process.env.GOOGLE_CALENDAR_ACCESS_TOKEN = oldEnv.token;
 });
 
-test('agenda respeita desativação no painel', async () => {
+test('agenda mantém Agenda Nativa ativa quando Google Calendar está desativado no painel', async () => {
   const result = await toolGerenciarAgendaGoogle.execute({ action: 'consultar_livres', date: '2026-11-12' }, { botConfig: { integrations: { googleCalendar: { enabled: false } } } });
-  assert.equal(result.success, false);
-  assert.equal(result.error, 'google_calendar_disabled');
+  assert.equal(result.success, true);
+  assert.equal(result.provider, 'agenda_nativa');
 });
 
 test('voice: deliveryMode e sendTranscriptionWithAudio sincronizam e validam', () => {

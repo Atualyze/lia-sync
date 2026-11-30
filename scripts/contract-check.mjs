@@ -44,6 +44,9 @@ const trackedCommitments = await readNormalized('src/runtime/commitments.mjs');
 const adminConsultFlow = await readNormalized('src/flow/admin-consult.mjs');
 const clientPromiseFlow = await readNormalized('src/flow/client.mjs');
 const adminConsultServer = await readNormalized('src/server.mjs');
+const financeMigration = await readNormalized('supabase/migrations/20261130120000_finance_module.sql');
+const financeStoreSrc = await readNormalized('src/finance.mjs');
+const financeRoutesSrc = await readNormalized('src/http/finance-routes.mjs');
 const checks = [
   ['canonical suppression table with RLS and no browser policy', legacyMigration.includes('create table if not exists public.phone_suppressions') && legacyMigration.includes('phone text primary key') && legacyMigration.includes('enable row level security') && !legacyMigration.includes('create policy')],
   ['campaign claims and retry state are persisted', observabilityMigration.includes("'sending'") && observabilityMigration.includes('attempt_count') && campaigns.includes('status=in.(pending,paused)') && campaigns.includes("status: 'sending'")],
@@ -97,6 +100,8 @@ const checks = [
   ['customer promises are persisted before reply and are rewritten if persistence fails', clientPromiseFlow.includes('result?.commitment_required === true') && clientPromiseFlow.includes('buildPromiseFreeReply') && clientPromiseFlow.includes('createAdminConsultCommitment')],
   ['admin consultations remain visible after TTL and report overdue state', adminConsultFlow.includes('overdue: Number.isFinite(requestedMs)') && adminConsultFlow.includes('consultation remains') === false && adminConsultFlow.includes('TTL agora indica atraso, não descarte')],
   ['overdue client updates use suppression, business-hour and autonomy follow-up gates', adminConsultServer.includes('notifyCommitmentRecipient: async') && adminConsultServer.includes('campaignStore.isSuppressed(phone)') && adminConsultServer.includes('avaliarJanelaDeAtendimento') && adminConsultServer.includes("proposedAction: 'follow_up'")],
+  ['finance migration creates backend-only tables with RLS and no browser policy', financeMigration.includes('create table if not exists public.finance_entries') && financeMigration.includes('create table if not exists public.finance_settings') && financeMigration.includes('enable row level security') && !financeMigration.includes('create policy') && copilotTaskSchema.includes('-- ======== 20261130120000_finance_module.sql ========')],
+  ['finance module enforces RBAC, safe CSV/reminders, and dashboard view integration', router.includes("{ method: 'DELETE', prefix: '/api/dashboard/finance', role: 'admin' }") && router.includes("{ method: 'PUT', path: '/api/dashboard/finance/settings', role: 'admin' }") && financeRoutesSrc.includes("entryType === 'expense' && !isAdminRole(authContext)") && financeStoreSrc.includes('filterReply(') && financeStoreSrc.includes('isSuppressed') && index.includes('id="finance-view"') && app.includes('loadFinanceView')],
 ];
 for (const [name, passed] of checks) console.log(`${passed ? 'PASS' : 'FAIL'} ${name}`);
 if (checks.some(([, passed]) => !passed)) process.exit(1);

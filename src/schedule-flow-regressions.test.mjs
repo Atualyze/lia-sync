@@ -54,7 +54,11 @@ test('falha da agenda também gera resposta e não deixa o cliente sem retorno',
   const store = await makeStore('calendar-error');
   const reminderStore = new ReminderStore(path.join(os.tmpdir(), `schedule-reminders-error-${Date.now()}.json`));
   await reminderStore.load();
-  const config = { ...baseConfig, integrations: { googleCalendar: { enabled: false } } };
+  const config = {
+    ...baseConfig,
+    tools: { ...(baseConfig.tools || {}), enabled: { gerenciar_agenda_google: false } },
+    integrations: { googleCalendar: { enabled: false } }
+  };
   const flow = createFlow({
     store,
     reminderStore,

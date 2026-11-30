@@ -1,6 +1,7 @@
 import {
   getToolCatalog,
   getToolExecutionPolicy,
+  normalizeToolArguments,
   resolveToolName,
   validateToolCallArguments
 } from '../tools/index.mjs';
@@ -49,16 +50,17 @@ export function buildCopilotToolPlan(toolCalls = [], {
     // conversacional posterior, depois da revisão semântica da intenção.
     // Ainda validamos todos os demais campos; o executor nunca recebe o
     // placeholder e só é chamado após o fluxo preencher message.
-    const validationArgs = name === 'enviar_mensagem_contato' && !String(args.message || '').trim()
-      ? { ...args, message: '__PENDING_MESSAGE__' }
-      : args;
+    const normalizedArgs = normalizeToolArguments(name, args);
+    const validationArgs = name === 'enviar_mensagem_contato' && !String(normalizedArgs.message || '').trim()
+      ? { ...normalizedArgs, message: '__PENDING_MESSAGE__' }
+      : normalizedArgs;
     const invalid = validateToolCallArguments(name, validationArgs);
     if (invalid) {
       rejected.push({ index: index + 1, name, reason: 'invalid_arguments', detail: invalid });
       continue;
     }
 
-    const dedupeKey = name + ':' + JSON.stringify(args);
+    const dedupeKey = name + ':' + JSON.stringify(normalizedArgs);
     if (seen.has(dedupeKey)) {
       duplicates.push({ index: index + 1, name });
       continue;
@@ -67,7 +69,7 @@ export function buildCopilotToolPlan(toolCalls = [], {
     steps.push({
       step: steps.length + 1,
       name,
-      args,
+      args: normalizedArgs,
       policy: getToolExecutionPolicy(name)
     });
   }

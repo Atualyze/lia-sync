@@ -6,7 +6,7 @@ import { toolConsultarBaseConhecimento } from './consultar_base_conhecimento.mjs
 import { toolAtualizarDadosCRM } from './atualizar_dados_crm.mjs';
 import { toolEnviarMensagemContato } from './enviar_mensagem_contato.mjs';
 import { toolConsultarSaudeInfra } from './consultar_saude_infra.mjs';
-import { toolGerenciarAgendaGoogle } from './gerenciar_agenda_google.mjs';
+import { toolGerenciarAgendaGoogle, normalizeAgendaToolArgs } from './gerenciar_agenda_google.mjs';
 import { toolGerarDocumentoPdf } from './gerar_documento_pdf.mjs';
 import { toolConsultarWeb } from './consultar_web.mjs';
 import { toolConsultarPlanilhaGoogle } from './consultar_planilha_google.mjs';
@@ -120,12 +120,9 @@ export function isToolConfigured(toolName, botConfig = {}) {
     return hasGoogleWorkspaceCredentials('GOOGLE_GMAIL');
   }
   if (canonical === 'gerenciar_agenda_google') {
-    const calendar = botConfig?.integrations?.googleCalendar || {};
-    const calendarId = botConfig?.tools?.settings?.gerenciar_agenda_google?.calendarId || calendar.calendarId;
-    return Boolean(calendar.enabled !== false && calendarId && (
-      hasGoogleWorkspaceCredentials('GOOGLE_CALENDAR')
-      || calendar.showMockSlotsWhenUnavailable === true
-    ));
+    // A Agenda Nativa da Lia atua como fallback automático mesmo sem Google Calendar
+    // configurado ou quando a integração Google está desativada no painel.
+    return botConfig?.tools?.enabled?.gerenciar_agenda_google !== false;
   }
   return true;
 }
@@ -281,11 +278,26 @@ export function validateToolArguments(tool, args) {
   return null;
 }
 
+export function normalizeToolArguments(toolName, args = {}) {
+  const canonicalName = resolveToolName(toolName);
+  const tool = ALL_TOOLS.find(item => item.name === canonicalName);
+  if (!tool || !args || typeof args !== 'object' || Array.isArray(args)) return args;
+  let normalized = canonicalName === 'gerenciar_agenda_google'
+    ? normalizeAgendaToolArgs(args)
+    : { ...args };
+  normalized = stripForeignToolArguments(tool, normalized);
+  if (canonicalName === 'gerenciar_cobranca_pagamento' && typeof normalized?.valor === 'string') {
+    const cleaned = normalized.valor.trim().replace(/\s/g, '').replace(',', '.');
+    if (/^\d+(?:\.\d+)?$/.test(cleaned)) normalized.valor = Number(cleaned);
+  }
+  return normalized;
+}
+
 export function validateToolCallArguments(toolName, args = {}) {
   const canonicalName = resolveToolName(toolName);
   const tool = ALL_TOOLS.find(item => item.name === canonicalName);
   if (!tool) return 'Ferramenta não encontrada no catálogo.';
-  const safeArgs = stripForeignToolArguments(tool, args);
+  const safeArgs = normalizeToolArguments(canonicalName, args);
   if (canonicalName === 'enviar_mensagem_contato' && !String(safeArgs?.message || '').trim()) {
     return validateToolArguments(tool, { ...safeArgs, message: '__PENDING_MESSAGE__' });
   }
@@ -353,14 +365,9 @@ export async function executeToolCall(toolName, args = {}, context = {}) {
   if (!tool) {
     return finish({ success: false, code: 'tool_not_found', error: 'Ferramenta "' + toolName + '" não encontrada.' });
   }
-  // Model calls can leak a parameter declared by a different tool (for example
-  // `when` from scheduling into a Pix call). Remove only those known foreign
-  // parameters; genuinely unknown arguments remain validation errors.
-  const safeArgs = stripForeignToolArguments(tool, args);
-  if (canonicalName === 'gerenciar_cobranca_pagamento' && typeof safeArgs?.valor === 'string') {
-    const normalized = safeArgs.valor.trim().replace(/\s/g, '').replace(',', '.');
-    if (/^\d+(?:\.\d+)?$/.test(normalized)) safeArgs.valor = Number(normalized);
-  }
+  // Normaliza sinônimos conhecidos (ex.: ações da agenda) e remove parâmetros
+  // vazados de outras ferramentas antes da validação estrita do schema.
+  const safeArgs = normalizeToolArguments(canonicalName, args);
   const invalid = validateToolArguments(tool, safeArgs);
   if (invalid) return finish({ success: false, error: invalid, code: 'invalid_tool_arguments' });
   try {

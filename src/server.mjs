@@ -22,6 +22,7 @@ import { SupabaseSessionStore, SupabaseAdminConfigStore, createSupabaseRuntime }
 import { setMetricsPersistenceSink } from './metrics.mjs';
 import { ReminderStore } from './reminders.mjs';
 import { AgendaStore } from './agenda.mjs';
+import { FinanceStore } from './finance.mjs';
 import { isOwnerKey, OWNER_SELF_KEY } from './core/identity.mjs';
 import { createOutboundDispatchPreview } from './outbound-dispatch.mjs';
 import { createChatwootProxy } from './http/proxy.mjs';
@@ -29,7 +30,7 @@ import { createRouter } from './http/router.mjs';
 import { checkReadiness } from './http/readiness.mjs';
 import { deliveryTarget, json } from './http/utils.mjs';
 import { broadcastBridgeEvent } from './http/bridge.mjs';
-import { emitNotification } from './notifications.mjs';
+import { emitNotification, notificationHub } from './notifications.mjs';
 import { CampaignStore } from './campaigns.mjs';
 import { OperationsStore } from './operations.mjs';
 import { AIBudgetGate } from './ai/budget.mjs';
@@ -52,7 +53,7 @@ import { createAlertThrottle } from './ops/alert-throttle.mjs';
 import { createRuntimeAlertNotifier, notifyBeforeShutdown } from './ops/runtime-alerts.mjs';
 import { createTelegramCopilot } from './channels/telegram.mjs';
 import { avaliarJanelaDeAtendimento } from './business-hours.mjs';
-import { SupabaseInfinitePayOrderStore } from './tools/gerenciar_cobranca_pagamento.mjs';
+import { SupabaseInfinitePayOrderStore, infinitePayOrders } from './tools/gerenciar_cobranca_pagamento.mjs';
 
 // Fachada pública: os helpers HTTP vivem em src/http/* e continuam exportados aqui.
 export { withoutHopByHopHeaders, authorized, readBody, formatPhoneNumber, formatActivityTime, deliveryTarget } from './http/utils.mjs';
@@ -361,6 +362,13 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
   await reminderStore.load();
   const agendaStore = new AgendaStore(path.join(path.dirname(config.dataFile), 'agenda.json'), { client: supabaseRuntime.client });
   await agendaStore.load();
+  const financeStore = new FinanceStore(path.join(path.dirname(config.dataFile), 'finance.json'), {
+    client: supabaseRuntime.client,
+    paymentOrderStore: store.paymentOrderStore || infinitePayOrders,
+    timezone: config.businessTimeZone
+  });
+  await financeStore.load();
+  store.financeStore = financeStore;
   // Projeção de runtime dos setores do Chatwoot: nunca entra em rascunho/revisão do painel.
   const sectorProjection = new SectorProjection(path.join(path.dirname(config.dataFile), 'sectors-projection.json'), { client: supabaseRuntime.client });
   await sectorProjection.load();
@@ -762,6 +770,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
     baileysProvider,
     copilotTaskStore,
     agendaStore,
+    financeStore,
     reminderStore,
     onAIConfigUpdated,
     deliverReactivationReply,
@@ -777,7 +786,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
       await sendText(humanPhone, message).catch((err) => console.error('[notifyCopilot:wa]', err?.message || err));
     }
   });
-  app.store = store; app.flow = f; app.adminConfig = adminConfig; app.reminderStore = reminderStore; app.agendaStore = agendaStore; app.getHumanPhone = getHumanPhone; app.getActiveInstancePhone = getActiveInstancePhone; app.deliverReactivationReply = deliverReactivationReply; app.prospecting = prospecting; app.stageAutomatedOutbound = stageAutomatedOutbound; app.copilotTaskStore = copilotTaskStore; app.copilotTaskWorker = copilotTaskWorker; app.liaRuntime = liaRuntime; app.liaLearning = liaLearning; app.liaAutonomy = liaAutonomy; app.apiSettingsStore = apiSettingsStore; app.customProviderStore = customProviderStore; app.baileysProvider = baileysProvider; app.telegramCopilot = telegramCopilot; app.runPendingAIRetries = runPendingAIRetries; app.drainPending = drainPending; app.schedule = schedule; return app;
+  app.store = store; app.flow = f; app.adminConfig = adminConfig; app.reminderStore = reminderStore; app.agendaStore = agendaStore; app.financeStore = financeStore; app.operationsStore = operationsStore; app.getHumanPhone = getHumanPhone; app.getActiveInstancePhone = getActiveInstancePhone; app.deliverReactivationReply = deliverReactivationReply; app.prospecting = prospecting; app.stageAutomatedOutbound = stageAutomatedOutbound; app.copilotTaskStore = copilotTaskStore; app.copilotTaskWorker = copilotTaskWorker; app.liaRuntime = liaRuntime; app.liaLearning = liaLearning; app.liaAutonomy = liaAutonomy; app.apiSettingsStore = apiSettingsStore; app.customProviderStore = customProviderStore; app.baileysProvider = baileysProvider; app.telegramCopilot = telegramCopilot; app.runPendingAIRetries = runPendingAIRetries; app.drainPending = drainPending; app.schedule = schedule; return app;
 }
 
 const isDirectRun = Boolean(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
@@ -884,6 +893,14 @@ if (isDirectRun) {
         return typeof store.enqueue === 'function' ? await store.enqueue(session.phone, run) : await run();
       }
       }).catch(e => console.error('[maintenance]', e.message));
+      await app.agendaStore?.checkUpcomingAlerts?.({ notificationHub, timezone: config.businessTimeZone }).catch(e => console.error('[agenda-alerts]', e.message));
+      await app.financeStore?.runDueDateReminders?.({
+        sendText,
+        operationsStore: app.operationsStore,
+        botConfig: app.adminConfig?.active,
+        notificationHub,
+        timezone: config.businessTimeZone
+      }).catch(e => console.error('[finance-reminders]', e.message));
       await app.liaRuntime?.wake({ reason: 'scheduler' }).catch(e => console.error('[lia-runtime]', e.message));
       return await app.prospecting?.tick({ stageOutboundDispatch: app.stageAutomatedOutbound });
     } finally {

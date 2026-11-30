@@ -30,7 +30,9 @@ test('sem credenciais Google, ferramentas Drive/Sheets/Agenda não são expostas
     const enabledClientTools = getEnabledTools({}, { actor: 'client' }).map(t => t.name);
     assert.equal(enabledClientTools.includes('gerenciar_drive_google'), false);
     assert.equal(enabledClientTools.includes('consultar_planilha_google'), false);
-    assert.equal(enabledClientTools.includes('gerenciar_agenda_google'), false);
+    assert.equal(enabledClientTools.includes('gerenciar_agenda_google'), true);
+    const disabledAgendaTools = getEnabledTools({ tools: { enabled: { gerenciar_agenda_google: false } } }, { actor: 'client' }).map(t => t.name);
+    assert.equal(disabledAgendaTools.includes('gerenciar_agenda_google'), false);
 
     const prompt = buildSystemPrompt({
       session: { phone: '5588999991111', history: [] },

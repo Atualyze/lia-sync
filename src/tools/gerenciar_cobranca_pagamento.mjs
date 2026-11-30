@@ -377,12 +377,12 @@ function shortPaymentUrlFor({ baseUrl, shortCode }) {
 
 export const toolGerenciarCobrancaPagamento = {
   name: 'gerenciar_cobranca_pagamento',
-  description: 'Cria e verifica cobranças de pagamento configuráveis por Pix copia e cola, QR Code ou checkout InfinitePay. Use uma ação explícita: criar_pix, criar_checkout ou verificar_pagamento.',
+  description: 'Cria, registra, consulta e verifica cobranças de pagamento por Pix copia e cola, QR Code, checkout InfinitePay ou módulo Financeiro. Use uma ação explícita: criar_pix, criar_checkout, verificar_pagamento, consultar_cobrancas ou registrar_cobranca.',
   parameters: {
     type: 'OBJECT',
     properties: {
-      acao: { type: 'STRING', enum: ['criar_pix', 'criar_checkout', 'criar_link', 'verificar_pagamento'], description: 'Ação explícita da cobrança.' },
-      valor: { type: 'NUMBER', description: 'Valor em reais, com no máximo duas casas. Obrigatório para criar cobrança.' },
+      acao: { type: 'STRING', enum: ['criar_pix', 'criar_checkout', 'criar_link', 'verificar_pagamento', 'consultar_cobrancas', 'registrar_cobranca'], description: 'Ação explícita da cobrança.' },
+      valor: { type: 'NUMBER', description: 'Valor em reais, com no máximo duas casas. Obrigatório para criar ou registrar cobrança.' },
       valorLivre: { type: 'BOOLEAN', description: 'Permite Pix sem valor fixo somente quando solicitado explicitamente.' },
       descricao: { type: 'STRING', description: 'Descrição curta da cobrança.' },
       quantidade: { type: 'NUMBER', description: 'Quantidade de itens do checkout, padrão 1.' },
@@ -391,7 +391,13 @@ export const toolGerenciarCobrancaPagamento = {
       formato: { type: 'STRING', enum: ['chave_pix', 'copia_e_cola'], description: 'Formato escolhido pelo cliente para Pix.' },
       orderNsu: { type: 'STRING', description: 'Pedido a consultar.' },
       transactionNsu: { type: 'STRING', description: 'Identificador da transação.' },
-      slug: { type: 'STRING', description: 'Slug da fatura.' }
+      slug: { type: 'STRING', description: 'Slug da fatura.' },
+      vencimento: { type: 'STRING', description: 'Data de vencimento no formato YYYY-MM-DD (para registrar_cobranca).' },
+      categoria: { type: 'STRING', description: 'Categoria financeira (ex.: venda, mensalidade, servico, setup).' },
+      status: { type: 'STRING', enum: ['all', 'open', 'pending', 'overdue', 'paid', 'cancelled'], description: 'Filtro de status para consultar_cobrancas.' },
+      mes: { type: 'STRING', description: 'Mês no formato YYYY-MM para consultar_cobrancas (apenas responsável).' },
+      telefone: { type: 'STRING', description: 'Telefone do cliente (apenas responsável).' },
+      cliente: { type: 'STRING', description: 'Nome do cliente (apenas responsável).' }
     },
     required: []
   },
@@ -400,6 +406,113 @@ export const toolGerenciarCobrancaPagamento = {
     const requestedAction = String(args.acao || 'criar_pix').trim().toLowerCase();
     const action = requestedAction === 'criar_link' ? 'criar_checkout' : requestedAction;
     const orderStore = context?.infinitePayOrders || context?.store?.paymentOrderStore || infinitePayOrders;
+    const activeFinance = context?.financeStore || context?.store?.financeStore || null;
+    const mirrorFinance = context?.skipFinanceMirror ? null : activeFinance;
+
+    if (action === 'consultar_cobrancas') {
+      if (!activeFinance?.list) {
+        return { success: false, action, error: 'finance_unavailable', message: 'O módulo financeiro não está disponível no momento.' };
+      }
+      const requesterPhone = String(context?.targetPhone || context?.phone || context?.session?.phone || '').replace(/@.*$/, '').replace(/\D/g, '');
+      const statusFilter = String(args.status || 'all').trim().toLowerCase();
+      if (context?.actor === 'client') {
+        if (requesterPhone.length < 8) {
+          return { success: false, action, error: 'client_phone_unavailable', message: 'Não encontrei cobranças vinculadas ao seu número neste atendimento.' };
+        }
+        const entries = activeFinance.list({
+          entryType: 'receivable',
+          phone: requesterPhone,
+          status: statusFilter
+        }).slice(0, 10);
+        return {
+          success: true,
+          action,
+          scope: 'client',
+          total: entries.length,
+          cobrancas: entries.map(e => ({
+            id: e.id,
+            titulo: e.title,
+            valor: Number(e.amountCents || 0) / 100,
+            status: e.effectiveStatus || e.status,
+            vencimento: e.dueDate,
+            pagoEm: e.paidAt || null,
+            linkPagamento: e.checkoutUrl || e.paymentUrl || '',
+            orderNsu: e.orderNsu || ''
+          }))
+        };
+      }
+
+      const targetPhone = String(args.telefone || '').replace(/@.*$/, '').replace(/\D/g, '');
+      const monthFilter = /^\d{4}-\d{2}$/.test(String(args.mes || '').trim()) ? String(args.mes).trim() : '';
+      const entries = activeFinance.list({
+        entryType: 'receivable',
+        phone: targetPhone.length >= 8 ? targetPhone : '',
+        status: statusFilter,
+        month: monthFilter
+      }).slice(0, 20);
+      const summary = activeFinance.computeSummary({ month: monthFilter });
+      return {
+        success: true,
+        action,
+        scope: 'owner',
+        mes: summary.month,
+        total: entries.length,
+        resumo: {
+          recebido: summary.receivedCents / 100,
+          aReceber: summary.pendingCents / 100,
+          emAtraso: summary.overdueCents / 100,
+          despesas: summary.expensesTotalCents / 100,
+          saldoLiquido: summary.netBalanceCents / 100
+        },
+        cobrancas: entries.map(e => ({
+          id: e.id,
+          titulo: e.title,
+          cliente: e.clientName || (e.phone ? `+${e.phone}` : 'Sem cliente'),
+          valor: Number(e.amountCents || 0) / 100,
+          status: e.effectiveStatus || e.status,
+          vencimento: e.dueDate,
+          orderNsu: e.orderNsu || '',
+          linkPagamento: e.checkoutUrl || e.paymentUrl || ''
+        }))
+      };
+    }
+
+    if (action === 'registrar_cobranca') {
+      if (context?.actor === 'client') {
+        return { success: false, action, error: 'owner_only', message: 'Apenas o responsável pode registrar cobranças diretamente no financeiro.' };
+      }
+      if (!activeFinance?.create) {
+        return { success: false, action, error: 'finance_unavailable', message: 'O módulo financeiro não está disponível no momento.' };
+      }
+      const amountCents = parseAmountCents(args.valor, { allowFree: false });
+      if (amountCents === null) {
+        return { success: false, action, error: 'invalid_amount', message: 'Informe um valor maior ou igual a R$ 0,01 para registrar a cobrança.' };
+      }
+      const description = String(args.descricao || 'Cobrança').trim().slice(0, 140);
+      const targetPhone = String(args.telefone || '').replace(/@.*$/, '').replace(/\D/g, '');
+      const created = await activeFinance.create({
+        entryType: 'receivable',
+        title: description,
+        category: args.categoria || 'venda',
+        amountCents,
+        dueDate: args.vencimento || undefined,
+        phone: targetPhone.length >= 8 ? targetPhone : '',
+        clientName: String(args.cliente || '').trim(),
+        paymentMethod: 'manual',
+        source: 'lia_chat'
+      });
+      return {
+        success: true,
+        action,
+        id: created.id,
+        titulo: created.title,
+        valor: created.amountCents / 100,
+        vencimento: created.dueDate,
+        cliente: created.clientName || '',
+        status: created.effectiveStatus || created.status
+      };
+    }
+
     if (action === 'verificar_pagamento') {
       const requesterPhone = String(context?.targetPhone || context?.phone || context?.session?.phone || '').replace(/\D/g, '');
       let stored;
@@ -432,7 +545,12 @@ export const toolGerenciarCobrancaPagamento = {
       const expected = Number(stored?.amountCents || 0);
       const paidAmount = Number(check.paidAmount || check.amount || 0);
       if (check.paid && expected > 0 && paidAmount !== expected) return { success: true, action, paid: false, error: 'amount_mismatch', orderNsu: nsu, expectedAmount: expected, paidAmount };
-      if (check.paid) await orderStore.markPaid(nsu, { paidAmountCents: paidAmount || expected, captureMethod: check.captureMethod, installments: check.installments });
+      if (check.paid) {
+        const updatedOrder = await orderStore.markPaid(nsu, { paidAmountCents: paidAmount || expected, captureMethod: check.captureMethod, installments: check.installments });
+        if (mirrorFinance?.syncPaymentOrder) {
+          await mirrorFinance.syncPaymentOrder(updatedOrder || { ...(stored || {}), orderNsu: nsu, status: 'paid', paidAmountCents: paidAmount || expected, captureMethod: check.captureMethod, paidAt: new Date().toISOString() }).catch(() => {});
+        }
+      }
       return { success: true, action, orderNsu: nsu, ...check, paid: Boolean(check.paid && (!expected || paidAmount === expected)) };
     }
 
@@ -463,7 +581,11 @@ export const toolGerenciarCobrancaPagamento = {
       if (args.enviarWhatsApp !== false && validTarget && context?.whatsapp?.sendImage) {
         try { await context.whatsapp.sendImage(rawTarget, { dataUrl, mimetype: 'image/png', caption: `💳 *QR Code Pix* - R$ ${(amountCents / 100).toFixed(2).replace('.', ',')}${description ? ` (${description.slice(0, 40)})` : ''}` }); qrCodeSent = true; } catch {}
       }
-      await orderStore.recordOrder({ orderNsu: txid, phone: String(context?.targetPhone || context?.phone || '').replace(/\D/g, ''), clientName: context?.clientName || '', amountCents, description, paymentMethod: args.formato === 'chave_pix' ? 'pix_key' : 'pix_copy_paste', paymentUrl: storedPaymentUrl, shortCode, actor: context?.actor || 'client' });
+      const pixOrderPayload = { orderNsu: txid, phone: String(context?.targetPhone || context?.phone || '').replace(/\D/g, ''), clientName: context?.clientName || '', amountCents, description, paymentMethod: args.formato === 'chave_pix' ? 'pix_key' : 'pix_copy_paste', paymentUrl: storedPaymentUrl, shortCode, actor: context?.actor || 'client' };
+      await orderStore.recordOrder(pixOrderPayload);
+      if (mirrorFinance?.syncPaymentOrder && amountCents > 0) {
+        await mirrorFinance.syncPaymentOrder({ ...pixOrderPayload, paymentUrl, pixPayload: payload }).catch(() => {});
+      }
       return { success: true, action, paymentMethod: args.formato === 'chave_pix' ? 'pix_key' : 'pix_copy_paste', ...(args.formato === 'chave_pix' ? { chavePix: pixKey } : { pixCopiaECola: payload, paymentUrl }), valor: amountCents / 100, amountCents, txid, favorecido: merchantName, qrCodeSent, ...(args.formato === 'chave_pix' ? {} : { qrCodeDataUrl: dataUrl }) };
     }
 
@@ -481,7 +603,11 @@ export const toolGerenciarCobrancaPagamento = {
       shortCode = createPaymentShortCode();
       paymentUrl = shortPaymentUrlFor({ baseUrl: settings.paymentBaseUrl, shortCode });
     }
-    await orderStore.recordOrder({ orderNsu: created.orderNsu, handle: created.handle || settings.handle, slug: created.slug || '', checkoutUrl: created.checkoutUrl, paymentUrl: storedPaymentUrl, ...(shortCode ? { shortCode } : {}), phone: targetPhone.length >= 8 ? targetPhone : '', clientName: context?.clientName || '', amountCents: amountCents * qty, description, actor: context?.actor || 'owner', paymentMethod: 'checkout', conversationId: context?.session?._conversationId || null });
+    const checkoutOrderPayload = { orderNsu: created.orderNsu, handle: created.handle || settings.handle, slug: created.slug || '', checkoutUrl: created.checkoutUrl, paymentUrl: storedPaymentUrl, ...(shortCode ? { shortCode } : {}), phone: targetPhone.length >= 8 ? targetPhone : '', clientName: context?.clientName || '', amountCents: amountCents * qty, description, actor: context?.actor || 'owner', paymentMethod: 'checkout', conversationId: context?.session?._conversationId || null };
+    await orderStore.recordOrder(checkoutOrderPayload);
+    if (mirrorFinance?.syncPaymentOrder) {
+      await mirrorFinance.syncPaymentOrder({ ...checkoutOrderPayload, paymentUrl }).catch(() => {});
+    }
     return { success: true, action, checkoutUrl: created.checkoutUrl, paymentUrl, orderNsu: created.orderNsu, valor: (amountCents * qty) / 100, amountCents: amountCents * qty, descricao: description, handle: created.handle || settings.handle, webhookConfigured: Boolean(baseUrl) };
   }
 };

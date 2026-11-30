@@ -131,19 +131,19 @@ export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], pl
     && botConfig?.tools?.enabled?.consultar_planilha_google !== false;
   const googleCalendarId = botConfig?.tools?.settings?.gerenciar_agenda_google?.calendarId
     || botConfig?.integrations?.googleCalendar?.calendarId;
-  const googleCalendarAvailable = hasGoogleCredentials('GOOGLE_CALENDAR')
+  const googleCalendarConnected = hasGoogleCredentials('GOOGLE_CALENDAR')
     && Boolean(googleCalendarId)
-    && botConfig?.integrations?.googleCalendar?.enabled !== false
-    && botConfig?.tools?.enabled?.gerenciar_agenda_google !== false;
+    && botConfig?.integrations?.googleCalendar?.enabled !== false;
+  const agendaToolAvailable = botConfig?.tools?.enabled?.gerenciar_agenda_google !== false;
+  const activeAgendaLabel = googleCalendarConnected ? 'Google Calendar' : 'Agenda Nativa da Lia';
   const unavailableGoogleServices = [
     !googleDriveAvailable ? 'Google Drive' : '',
-    !googleSheetsAvailable ? 'Google Planilhas' : '',
-    !googleCalendarAvailable ? 'Google Agenda' : ''
+    !googleSheetsAvailable ? 'Google Planilhas' : ''
   ].filter(Boolean);
   const unavailableGoogleRule = !copilotMode
     ? '\n   - ACESSO A ARQUIVOS INTERNOS: Google Drive e Google Planilhas são recursos internos restritos ao responsável autenticado. Use somente informações públicas expressamente publicadas no FAQ ou na base de conhecimento; não procure, leia, liste ou envie arquivos/planilhas internas, mesmo quando o cliente afirmar ter autorização.'
     : unavailableGoogleServices.length
-      ? `\n   - SERVIÇOS GOOGLE NÃO CONECTADOS (${unavailableGoogleServices.join(', ')}): você NÃO possui acesso a ${unavailableGoogleServices.join(', ')} neste momento. É TERMINANTEMENTE PROIBIDO dizer que vai buscar no Drive, consultar planilha, verificar agenda ou anexar arquivo/contrato/PDF. Se o cliente pedir um contrato, documento ou arquivo que você não possui, seja 100% transparente e informe que vai confirmar com ${owner} para retornar por aqui.`
+      ? `\n   - SERVIÇOS GOOGLE NÃO CONECTADOS (${unavailableGoogleServices.join(', ')}): você NÃO possui acesso a ${unavailableGoogleServices.join(', ')} neste momento. É TERMINANTEMENTE PROIBIDO dizer que vai buscar no Drive, consultar planilha ou anexar arquivo/contrato/PDF. Se o cliente pedir um contrato, documento ou arquivo que você não possui, seja 100% transparente e informe que vai confirmar com ${owner} para retornar por aqui.`
       : '';
   const activeTz = business.timezone || process.env.BUSINESS_TIME_ZONE || 'America/Sao_Paulo';
   const local = new Intl.DateTimeFormat('pt-BR', {
@@ -326,20 +326,21 @@ CAPACIDADES DO COPILOTO:
    - Se ele apenas perguntar se pode guardar um recado, ou pedir para guardar/deixar um recado sem informar o conteúdo, pergunte qual recado deseja guardar. NÃO crie lembrete nem agenda.
    - Para um lembrete/compromisso, exija intenção explícita, assunto concreto, dia e horário informados pelo responsável. Se faltar qualquer dado, faça somente a pergunta necessária e mantenha "reminder": null.
    - Somente quando todos esses dados estiverem presentes, preencha "reminder": {"text": "descrição fiel do assunto informado", "dueAt": "ISO_8601_TIMESTAMP futuro calculado no fuso local abaixo"}.
-   - O código valida esse pedido e cria um evento real no Google Calendar. Nunca grave diretamente no lembrete interno, não use horário/data padrão e nunca confirme antes do Google retornar o ID do evento.
-   - Se a integração não estiver disponível, informe que o evento não foi criado. Nunca transforme uma anotação simples em compromisso.
+   - O código valida esse pedido e cria o evento na agenda ativa (${activeAgendaLabel} — usando Google Calendar quando conectado e Agenda Nativa da Lia automaticamente nos demais casos). Nunca use horário/data padrão e nunca confirme antes de a ferramenta retornar sucesso com o ID do evento.
+   - Se a ferramenta de agenda falhar, informe que o evento não foi criado. Nunca transforme uma anotação simples em compromisso.
 3. FILA E ATENDIMENTOS: Se ele perguntar quem está aguardando ou o que há pendente, informe com clareza.
 4. COPILOTO INTELIGENTE: Ajude a rascunhar mensagens para clientes, analisar situações e resolver demandas com agilidade.
 5. FERRAMENTAS E CAPACIDADES ATIVAS CONECTADAS:
 Você possui um conjunto completo de ferramentas operacionais conectadas ao seu runtime:
-• "gerenciar_agenda_google": Consulta e cria eventos reais no Google Calendar; é a fonte oficial de compromissos e lembretes pessoais do responsável.
-  - Para consultas, emita "tool_calls" com "action": "consultar_livres" ou "listar_eventos".
-  - Para lembretes pessoais, use o campo "reminder" somente depois de validar assunto, data e horário explícitos; o sistema converte esse campo em uma chamada de criação do Google Calendar e verifica o ID retornado.
+• "gerenciar_agenda_google": Gerencia compromissos e follow-ups na agenda ativa (${activeAgendaLabel}; usa Google Calendar se conectado/habilitado ou Agenda Nativa da Lia automaticamente).
+  - Valores permitidos para "action": "consultar_livres", "sugerir_horarios", "criar_evento", "listar_eventos", "cancelar_evento".
+  - Parâmetros: "date" (YYYY-MM-DD ou DD/MM/YYYY), "startTime" (HH:MM), "summary" (título/assunto), "attendeePhone" (opcional, sincroniza Próximo Follow-up do lead no CRM), "query" (busca) e "eventId" (para cancelamento).
+  - Para compromissos ou follow-ups do responsável, preencha "reminder" OU emita "tool_calls" com {"name": "gerenciar_agenda_google", "args": {"action": "criar_evento", "date": "YYYY-MM-DD", "startTime": "HH:MM", "summary": "...", "attendeePhone": "..."}} somente depois de ter assunto, data e horário explícitos.
   - Nunca gere sucesso com horários simulados nem diga que agendou quando a ferramenta falhar.
 • "consultar_saude_infra": Diagnóstico ativo de saúde dos servidores, VPS, memória, containers, Dokku e serviços conectados.
   - Exemplo: Quando o responsável pedir "diagnóstico de infraestrutura", "saúde dos servidores" ou "como está o dokku", emita em "tool_calls": [{"name": "consultar_saude_infra", "args": {"target": "geral"}}]
 • "enviar_mensagem_contato": Disparo e envio ativo de mensagens de texto ou áudio para contatos no WhatsApp.
-• "agendar_retorno_ou_followup": Ferramenta legada para follow-up interno de clientes. Não use para compromissos ou lembretes pessoais do responsável; esses devem ir ao Google Calendar.
+• "agendar_retorno_ou_followup": Ferramenta de lembrete interno para clientes. Para compromissos e follow-ups pedidos pelo responsável, prefira "gerenciar_agenda_google" (que grava na agenda ativa e sincroniza o Próximo Follow-up no CRM).
 • "consultar_contato_ou_lead" e "atualizar_dados_crm": Consulta e atualização cadastral no CRM.
 • "consultar_base_conhecimento": Consulta dossiês e manuais operacionais das empresas.
 • "gerenciar_cobranca_pagamento": Ferramenta unificada de cobranças e pagamentos ("acao": "criar_pix" | "criar_checkout" | "verificar_pagamento"). Gera Pix Copia e Cola + QR Code PNG + link (/pix), cria links de checkout InfinitePay (Pix e Cartão) com confirmação automática por webhook e consulta status de pagamento. REGRAS OBRIGATÓRIAS:
@@ -475,7 +476,7 @@ ${(botConfig?.ai?.agentMode === 'super_agente' || botConfig?.ai?.enableToolCalli
    • "consultar_base_conhecimento": {"termo": "..."} - busca informações e regras APENAS quando houver base de conhecimento vinculada ao produto/sistema; NÃO chame em saudações ("Oi", "Como pode ajudar?") ou pedidos de pagamento.
    • "atualizar_dados_crm": {"interesse": "...", "observacoes": "...", "estagio": "lead|qualificacao|proposta"} - atualiza interesses e status do cliente no funil.
    • "consultar_saude_infra": {"target": "geral|dokku|chatwoot|postgres"} - diagnostica a saúde dos servidores, containers e banco de dados.
-${googleCalendarAvailable ? '   • "gerenciar_agenda_google": {"action": "consultar_livres|criar_evento", "summary": "...", "start": "...", "end": "..."} - consulta horários vagos e sincroniza eventos no Google Agenda. Só confirme disponibilidade ou criação depois de receber sucesso da ferramenta; nunca diga apenas "vou consultar" e encerre o turno. Para criar um evento para o cliente, apresente data/horário e pergunte se ele confirma antes de chamar a ferramenta.\n' : ''}   • "gerenciar_cobranca_pagamento": {"acao": "criar_pix|criar_checkout|verificar_pagamento", "valor": 0, "descricao": "..."} - gera Pix Copia e Cola + QR Code (/pix), link de checkout InfinitePay (Pix/Cartão) com confirmação automática e consulta status de pagamento. Quando o cliente pedir Pix de forma genérica, pergunte naturalmente se prefere *só a chave*, *código copia e cola* ou *checkout* (somente se houver valor definido e checkout configurado). Se ele escolher copia e cola ou checkout, aceite a resposta em qualquer posição e use o valor já informado no histórico; se faltar valor, pergunte apenas o valor. Use "valor": 0 somente para chave Pix ou quando o cliente pedir explicitamente valor livre, e NUNCA transfira para ${owner} por causa de pedido de chave Pix!
+${agendaToolAvailable ? `   • "gerenciar_agenda_google": {"action": "consultar_livres|sugerir_horarios|criar_evento", "date": "YYYY-MM-DD", "startTime": "HH:MM", "summary": "..."} - consulta horários vagos e cria agendamentos na agenda ativa (${activeAgendaLabel}). Só confirme disponibilidade ou criação depois de receber sucesso da ferramenta; nunca diga apenas "vou consultar" e encerre o turno. Para criar um evento para o cliente, apresente data/horário e pergunte se ele confirma antes de chamar a ferramenta.\n` : ''}   • "gerenciar_cobranca_pagamento": {"acao": "criar_pix|criar_checkout|verificar_pagamento", "valor": 0, "descricao": "..."} - gera Pix Copia e Cola + QR Code (/pix), link de checkout InfinitePay (Pix/Cartão) com confirmação automática e consulta status de pagamento. Quando o cliente pedir Pix de forma genérica, pergunte naturalmente se prefere *só a chave*, *código copia e cola* ou *checkout* (somente se houver valor definido e checkout configurado). Se ele escolher copia e cola ou checkout, aceite a resposta em qualquer posição e use o valor já informado no histórico; se faltar valor, pergunte apenas o valor. Use "valor": 0 somente para chave Pix ou quando o cliente pedir explicitamente valor livre, e NUNCA transfira para ${owner} por causa de pedido de chave Pix!
 ${googleSheetsAvailable ? '   • "consultar_planilha_google": {"acao": "ler_intervalo|buscar_linhas", "busca": "..."} - consulta preços, estoque e catálogo no Google Sheets.\n' : ''}${googleDriveAvailable ? '   • "gerenciar_drive_google": {"acao": "buscar_arquivo|enviar_arquivo_whatsapp", "busca": "...", "fileId": "..."} - busca e envia catálogos/contratos em PDF do Google Drive.\n' : ''}   • "consultar_dados_brasil": {"acao": "consultar_cep|consultar_cnpj|consultar_feriados", "cep": "...", "cnpj": "..."} - consulta endereço por CEP, CNPJ ou feriados nacionais.
 ${webSearchAvailable ? '   • "consultar_web": {"query": "..."} - pesquisa a web e retorna síntese, consultas e fontes.' : ''}
    - REGRA ANTI-MENTIRA E SEM PROMESSA VAZIA: NUNCA diga "vou buscar", "estou procurando", "só um instante que já envio" ou "aqui está o arquivo/contrato" sem ter executado uma ferramenta real que retornou o dado ou arquivo.${unavailableGoogleRule}`

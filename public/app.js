@@ -4044,6 +4044,7 @@ const VIEW_TITLES = {
   funnel: 'CRM · Funil de Leads',
   contacts: 'Contatos',
   agenda: 'Agenda Unificada',
+  finance: 'Financeiro Comercial',
   sectors: 'Setores & Triagem',
   automations: 'Automações & Réguas',
   prospecting: 'Prospecção Ativa'
@@ -4130,6 +4131,9 @@ function showView(view, opts = {}) {
   }
   if (view === 'agenda') {
     loadAgendaView().catch(() => {});
+  }
+  if (view === 'finance') {
+    loadFinanceView().catch(() => {});
   }
   if (view === 'contacts') {
     api('/api/dashboard/sectors-custom').then(d => syncSectorDropdowns(d?.sectors || [])).catch(() => {});
@@ -10921,44 +10925,100 @@ $('#sec-save-btn')?.addEventListener('click', async () => {
 });
 
 // ============================================================================
-// AGENDA UNIFICADA (REUNIÕES, RETORNOS WHATSAPP, ROTINAS LIA & GOOGLE)
+// AGENDA INTELIGENTE (CALENDÁRIO MÊS / SEMANA / DIA / LISTA + SLOTS + CRM)
 // ============================================================================
-let agendaState = { items: [], typeFilter: 'all', googleConnected: false, summary: {} };
+const AGENDA_CAT_META = {
+  reuniao: { label: 'Reunião', color: '#3b82f6' },
+  followup: { label: 'Follow-up', color: '#4e8c6e' },
+  demonstracao: { label: 'Demonstração', color: '#8b5cf6' },
+  suporte: { label: 'Suporte', color: '#f59e0b' },
+  pessoal: { label: 'Pessoal', color: '#64748b' },
+  bloqueio: { label: 'Bloqueio', color: '#ef4444' }
+};
 
-async function loadAgendaView() {
-  const data = await api('/api/dashboard/agenda');
-  agendaState.items = Array.isArray(data?.items) ? data.items : [];
-  agendaState.googleConnected = Boolean(data?.googleConnected);
-  agendaState.summary = data?.summary || {};
-  const gBadge = $('#agenda-google-badge');
-  if (gBadge) {
-    gBadge.textContent = agendaState.googleConnected ? 'Google Calendar: Conectado' : 'Agenda Local (CRM)';
-    gBadge.className = agendaState.googleConnected ? 'pill mini mint' : 'pill mini';
-  }
-  const activeTotal = (agendaState.summary.meetings || 0) + (agendaState.summary.reminders || 0) + (agendaState.summary.commitments || 0);
-  const badge = $('#agenda-count');
-  if (badge) badge.textContent = String(activeTotal);
-  renderAgenda();
+const AGENDA_STATUS_LABELS = {
+  scheduled: 'Agendado',
+  confirmed: 'Confirmado',
+  pending: 'Pendente',
+  completed: 'Concluído',
+  sent: 'Enviado',
+  fulfilled: 'Concluído',
+  cancelled: 'Cancelado',
+  no_show: 'Não compareceu',
+  overdue: 'Atrasado',
+  in_progress: 'Em andamento'
+};
+
+const AGENDA_TYPE_LABELS = {
+  meeting: 'Reunião',
+  reminder: 'Retorno WhatsApp',
+  commitment: 'Rotina Lia',
+  google: 'Google Calendar'
+};
+
+function agendaLocalDateKey(dateObj) {
+  const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function renderAgenda() {
-  const kpiEl = $('#agenda-kpi-grid');
-  const listEl = $('#agenda-list');
-  if (!listEl) return;
-  const sum = agendaState.summary || {};
-  if (kpiEl) {
-    kpiEl.innerHTML = [
-      { label: 'Reuniões Ativas', val: sum.meetings || 0 },
-      { label: 'Retornos Pendentes', val: sum.reminders || 0 },
-      { label: 'Rotinas Lia', val: sum.commitments || 0 },
-      { label: 'Eventos Google', val: sum.google || 0 }
-    ].map(k => `<div class="panel agenda-kpi-tile"><span>${esc(k.label)}</span><strong>${esc(k.val)}</strong></div>`).join('');
-  }
+function agendaParseLocalKey(key) {
+  const m = String(key || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return new Date();
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0);
+}
+
+function agendaToDatetimeLocal(dateOrIso) {
+  const d = dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function agendaFormatCountdown(mins) {
+  const m = Math.max(0, Number(mins) || 0);
+  if (m < 1) return 'agora';
+  if (m < 60) return `em ${m} min`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  if (h < 24) return rem ? `em ${h}h ${rem}m` : `em ${h}h`;
+  const days = Math.floor(h / 24);
+  return days === 1 ? 'amanhã' : `em ${days} dias`;
+}
+
+function agendaSafeUrl(raw = '') {
+  const s = String(raw || '').trim();
+  if (/^https?:\/\//i.test(s)) return s;
+  return '';
+}
+
+const agendaState = {
+  items: [],
+  suggestedSlots: [],
+  businessHours: { start: '09:00', end: '18:00', weekdays: [1, 2, 3, 4, 5] },
+  viewMode: (typeof window !== 'undefined' && window.innerWidth < 860) ? 'list' : 'week',
+  anchorDate: new Date(),
+  selectedDateKey: agendaLocalDateKey(new Date()),
+  typeFilter: 'all',
+  categoryFilter: 'all',
+  statusFilter: 'active',
+  googleConnected: false,
+  summary: {},
+  editingId: null,
+  lastConflictPayload: null
+};
+
+function getFilteredAgendaItems() {
   const q = ($('#agenda-search')?.value || '').trim().toLowerCase();
-  const statusFilter = $('#agenda-status-filter')?.value || 'active';
-  const typeFilter = agendaState.typeFilter || 'all';
-  const filtered = (agendaState.items || []).filter(item => {
+  const statusFilter = $('#agenda-status-filter')?.value || agendaState.statusFilter || 'active';
+  const typeFilter = $('#agenda-type-filter')?.value || agendaState.typeFilter || 'all';
+  const categoryFilter = $('#agenda-category-filter')?.value || agendaState.categoryFilter || 'all';
+
+  return (agendaState.items || []).filter(item => {
     if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+    const cat = item.category || 'reuniao';
+    if (categoryFilter !== 'all' && cat !== categoryFilter) return false;
     const st = String(item.status || 'scheduled').toLowerCase();
     const isDone = ['completed', 'sent', 'fulfilled'].includes(st);
     const isCancel = ['cancelled', 'missed', 'no_show'].includes(st);
@@ -10966,17 +11026,412 @@ function renderAgenda() {
     if (statusFilter === 'completed' && !isDone) return false;
     if (statusFilter === 'cancelled' && !isCancel) return false;
     if (q) {
-      const hay = `${item.title || ''} ${item.clientName || ''} ${item.phone || ''} ${item.notes || ''}`.toLowerCase();
+      const hay = `${item.title || ''} ${item.clientName || ''} ${item.phone || ''} ${item.location || ''} ${item.assignee || ''} ${item.notes || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
-  if (!filtered.length) {
-    listEl.innerHTML = '<div class="panel detail-placeholder">Nenhum agendamento encontrado para os filtros atuais.</div>';
+}
+
+async function loadAgendaView() {
+  const data = await api('/api/dashboard/agenda');
+  agendaState.items = Array.isArray(data?.items) ? data.items : [];
+  agendaState.googleConnected = Boolean(data?.googleConnected);
+  agendaState.summary = data?.summary || {};
+  agendaState.suggestedSlots = Array.isArray(data?.suggestedSlots) ? data.suggestedSlots : [];
+  if (data?.businessHours) agendaState.businessHours = data.businessHours;
+
+  const gBadge = $('#agenda-google-badge');
+  if (gBadge) {
+    gBadge.className = agendaState.googleConnected ? 'agenda-provider-meta is-connected' : 'agenda-provider-meta';
+    gBadge.innerHTML = `<span class="agenda-provider-dot"></span><span>${agendaState.googleConnected ? 'Google Calendar conectado' : 'Agenda Nativa ativa'}</span>`;
+  }
+  const activeTotal = (agendaState.summary.meetings || 0) + (agendaState.summary.reminders || 0) + (agendaState.summary.commitments || 0);
+  const badge = $('#agenda-count');
+  if (badge) badge.textContent = String(activeTotal);
+
+  renderAgenda();
+}
+
+async function reloadSmartSlots() {
+  const dur = Number($('#agenda-slot-duration')?.value || 30);
+  const container = $('#agenda-smart-slots');
+  if (container) container.innerHTML = '<div class="agenda-empty-inline">Calculando janelas livres…</div>';
+  try {
+    const res = await api(`/api/dashboard/agenda/slots?duration=${encodeURIComponent(dur)}&days=7&limit=6`);
+    agendaState.suggestedSlots = Array.isArray(res?.slots) ? res.slots : [];
+    renderAgendaSidebar(getFilteredAgendaItems());
+  } catch {
+    renderAgendaSidebar(getFilteredAgendaItems());
+  }
+}
+
+function updateAgendaPeriodLabel() {
+  const el = $('#agenda-period-label');
+  if (!el) return;
+  const anchor = agendaState.anchorDate instanceof Date ? agendaState.anchorDate : new Date();
+  if (agendaState.viewMode === 'month') {
+    const txt = anchor.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    el.textContent = txt.charAt(0).toUpperCase() + txt.slice(1);
     return;
   }
-  const typeLabels = { meeting: 'Reunião', reminder: 'Retorno WhatsApp', commitment: 'Rotina Lia', google: 'Google Calendar' };
-  const statusLabels = { scheduled: 'Agendado', confirmed: 'Confirmado', pending: 'Pendente', completed: 'Concluído', sent: 'Enviado', fulfilled: 'Concluído', cancelled: 'Cancelado', no_show: 'Não compareceu', overdue: 'Atrasado', in_progress: 'Em andamento' };
+  if (agendaState.viewMode === 'week') {
+    const start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - anchor.getDay());
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    const sFmt = start.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
+    const eFmt = end.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }).replace('.', '');
+    el.textContent = `${sFmt} – ${eFmt}`;
+    return;
+  }
+  if (agendaState.viewMode === 'day') {
+    const focus = agendaParseLocalKey(agendaState.selectedDateKey);
+    const txt = focus.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+    el.textContent = txt.charAt(0).toUpperCase() + txt.slice(1);
+    return;
+  }
+  el.textContent = 'Todos os compromissos';
+}
+
+function renderAgendaKpis() {
+  const kpiEl = $('#agenda-kpi-grid');
+  if (!kpiEl) return;
+  const sum = agendaState.summary || {};
+  const next = sum.nextEvent || null;
+  const nextLabel = next
+    ? `${next.title.length > 26 ? `${next.title.slice(0, 25)}…` : next.title}`
+    : 'Agenda livre';
+  const nextSub = next
+    ? `${new Date(next.startAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${agendaFormatCountdown(next.minutesUntil)}`
+    : 'Nenhum próximo compromisso';
+
+  kpiEl.innerHTML = `
+    <div class="agenda-kpi-row">
+      <div class="agenda-kpi-item">
+        <span class="agenda-kpi-label">Hoje</span>
+        <strong class="agenda-kpi-value">${esc(sum.today ?? 0)}</strong>
+        <span class="agenda-kpi-sub">${esc(sum.meetings ?? 0)} reuniões ativas</span>
+      </div>
+      <div class="agenda-kpi-item">
+        <span class="agenda-kpi-label">Próximos 7 dias</span>
+        <strong class="agenda-kpi-value">${esc(sum.week ?? 0)}</strong>
+        <span class="agenda-kpi-sub">${esc(sum.reminders ?? 0)} retornos · ${esc(sum.commitments ?? 0)} rotinas</span>
+      </div>
+      <div class="agenda-kpi-item">
+        <span class="agenda-kpi-label">Concluídos</span>
+        <strong class="agenda-kpi-value is-accent">${esc(sum.completed ?? 0)}</strong>
+        <span class="agenda-kpi-sub">${esc(sum.completionRate ?? 0)}% taxa de execução</span>
+      </div>
+      <div class="agenda-kpi-item">
+        <span class="agenda-kpi-label">Conflitos</span>
+        <strong class="agenda-kpi-value ${(sum.conflicts || 0) > 0 ? 'is-warn' : ''}">${esc(sum.conflicts ?? 0)}</strong>
+        <span class="agenda-kpi-sub">${(sum.conflicts || 0) > 0 ? 'Sobreposição detectada' : 'Nenhum horário sobreposto'}</span>
+      </div>
+      <button type="button" class="agenda-kpi-item agenda-kpi-next" id="agenda-kpi-next-btn" ${next ? `data-next-id="${esc(next.id)}"` : 'disabled'}>
+        <span class="agenda-kpi-label">Próximo Compromisso</span>
+        <strong class="agenda-kpi-next-title">${esc(nextLabel)}</strong>
+        <span class="agenda-kpi-sub">${esc(nextSub)}</span>
+      </button>
+    </div>
+  `;
+
+  $('#agenda-kpi-next-btn')?.addEventListener('click', () => {
+    if (!next?.id) return;
+    const item = agendaState.items.find(i => i.id === next.id);
+    if (!item) return;
+    agendaState.selectedDateKey = agendaLocalDateKey(item.startAt);
+    agendaState.anchorDate = agendaParseLocalKey(agendaState.selectedDateKey);
+    if (item.type === 'meeting') openAgendaModal({ editItem: item });
+    else {
+      agendaState.viewMode = 'day';
+      syncAgendaViewSwitcher();
+      renderAgenda();
+    }
+  });
+}
+
+function renderAgendaMonth(filtered) {
+  const anchor = agendaState.anchorDate instanceof Date ? agendaState.anchorDate : new Date();
+  const year = anchor.getFullYear();
+  const month = anchor.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const startGrid = new Date(year, month, 1 - firstDay.getDay());
+  const todayKey = agendaLocalDateKey(new Date());
+
+  const byDay = new Map();
+  for (const item of filtered) {
+    const k = agendaLocalDateKey(item.startAt);
+    if (!k) continue;
+    if (!byDay.has(k)) byDay.set(k, []);
+    byDay.get(k).push(item);
+  }
+
+  const weekdays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const cells = [];
+  for (let i = 0; i < 42; i += 1) {
+    const cellDate = new Date(startGrid.getFullYear(), startGrid.getMonth(), startGrid.getDate() + i);
+    const key = agendaLocalDateKey(cellDate);
+    const isOtherMonth = cellDate.getMonth() !== month;
+    const isToday = key === todayKey;
+    const isSelected = key === agendaState.selectedDateKey;
+    const dayItems = byDay.get(key) || [];
+    const visible = dayItems.slice(0, 3);
+    const overflow = dayItems.length - visible.length;
+
+    const eventsHtml = visible.map(item => {
+      const cat = AGENDA_CAT_META[item.category] || AGENDA_CAT_META.reuniao;
+      const d = new Date(item.startAt);
+      const tStr = Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const st = String(item.status || 'scheduled').toLowerCase();
+      const doneCls = ['completed', 'sent', 'fulfilled'].includes(st) ? ' is-done' : '';
+      const confCls = item.hasConflict ? ' is-conflict' : '';
+      return `<button type="button" class="ag-month-ev${doneCls}${confCls}" data-ag-open="${esc(item.id)}" title="${esc(`${tStr} ${item.title}${item.clientName ? ` · ${item.clientName}` : ''}`)}">
+        <span class="ag-cat-dot" style="background:${esc(cat.color)};"></span>
+        <span class="ag-ev-time">${esc(tStr)}</span>
+        <span class="ag-ev-title">${esc(item.title)}</span>
+      </button>`;
+    }).join('');
+
+    cells.push(`
+      <div class="ag-month-cell${isOtherMonth ? ' is-outside' : ''}${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}" data-day-key="${esc(key)}">
+        <div class="ag-month-cell-head">
+          <span class="ag-month-day-num">${esc(cellDate.getDate())}</span>
+          <button type="button" class="ag-cell-add" data-ag-quick-day="${esc(key)}" title="Novo agendamento neste dia" aria-label="Agendar em ${esc(key)}">+</button>
+        </div>
+        <div class="ag-month-events">
+          ${eventsHtml}
+          ${overflow > 0 ? `<button type="button" class="ag-month-more" data-ag-jump-day="${esc(key)}">+${overflow} mais</button>` : ''}
+        </div>
+      </div>
+    `);
+  }
+
+  return `
+    <div class="ag-month-grid-wrap">
+      <div class="ag-month-weekdays">${weekdays.map(w => `<div>${w}</div>`).join('')}</div>
+      <div class="ag-month-grid">${cells.join('')}</div>
+    </div>
+  `;
+}
+
+function renderAgendaWeek(filtered) {
+  const anchor = agendaState.anchorDate instanceof Date ? agendaState.anchorDate : new Date();
+  const weekStart = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - anchor.getDay());
+  const todayKey = agendaLocalDateKey(new Date());
+  const START_HOUR = 7;
+  const END_HOUR = 21;
+  const HOUR_HEIGHT = 54;
+  const totalHeight = (END_HOUR - START_HOUR) * HOUR_HEIGHT;
+
+  const days = [];
+  for (let i = 0; i < 7; i += 1) {
+    const d = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i);
+    days.push({
+      date: d,
+      key: agendaLocalDateKey(d),
+      weekday: d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''),
+      dayNum: d.getDate()
+    });
+  }
+
+  const byDay = new Map();
+  for (const item of filtered) {
+    const k = agendaLocalDateKey(item.startAt);
+    if (!k) continue;
+    if (!byDay.has(k)) byDay.set(k, []);
+    byDay.get(k).push(item);
+  }
+
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const showNowLine = nowMinutes >= START_HOUR * 60 && nowMinutes <= END_HOUR * 60;
+  const nowTopPx = ((nowMinutes - START_HOUR * 60) / 60) * HOUR_HEIGHT;
+
+  const hourLabels = [];
+  for (let h = START_HOUR; h < END_HOUR; h += 1) {
+    hourLabels.push(`<div class="ag-week-hour-label" style="height:${HOUR_HEIGHT}px;">${String(h).padStart(2, '0')}:00</div>`);
+  }
+
+  const headHtml = days.map(d => {
+    const isToday = d.key === todayKey;
+    const isSelected = d.key === agendaState.selectedDateKey;
+    const count = (byDay.get(d.key) || []).length;
+    return `
+      <button type="button" class="ag-week-day-head${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}" data-day-key="${esc(d.key)}">
+        <span class="ag-week-wd">${esc(d.weekday)}</span>
+        <strong class="ag-week-dn">${esc(d.dayNum)}</strong>
+        ${count > 0 ? `<span class="ag-week-dc">${count}</span>` : ''}
+      </button>
+    `;
+  }).join('');
+
+  const colsHtml = days.map(d => {
+    const isToday = d.key === todayKey;
+    const dayItems = byDay.get(d.key) || [];
+    const slotCells = [];
+    for (let h = START_HOUR; h < END_HOUR; h += 1) {
+      slotCells.push(`<div class="ag-week-slot" style="height:${HOUR_HEIGHT}px;" data-ag-slot-day="${esc(d.key)}" data-ag-slot-hour="${h}" title="Clique para agendar às ${String(h).padStart(2, '0')}:00"></div>`);
+    }
+
+    const placed = dayItems.map(item => {
+      const startDate = new Date(item.startAt);
+      if (Number.isNaN(startDate.getTime())) return null;
+      const startMin = startDate.getHours() * 60 + startDate.getMinutes();
+      const clampedStart = Math.max(START_HOUR * 60, Math.min((END_HOUR - 0.5) * 60, startMin));
+      const dur = Math.max(20, Math.min(240, Number(item.durationMinutes) || 30));
+      return { item, startDate, startMin: clampedStart, endMin: clampedStart + dur, dur, lane: 0, totalLanes: 1 };
+    }).filter(Boolean).sort((a, b) => a.startMin - b.startMin || b.dur - a.dur);
+
+    const active = [];
+    for (const ev of placed) {
+      for (let i = active.length - 1; i >= 0; i -= 1) {
+        if (active[i].endMin <= ev.startMin) active.splice(i, 1);
+      }
+      const usedLanes = new Set(active.map(a => a.lane));
+      let lane = 0;
+      while (usedLanes.has(lane)) lane += 1;
+      ev.lane = lane;
+      active.push(ev);
+      const maxLane = Math.max(...active.map(a => a.lane)) + 1;
+      for (const a of active) a.totalLanes = Math.max(a.totalLanes, maxLane);
+    }
+
+    const blocks = placed.map(({ item, startDate, startMin, dur, lane, totalLanes }) => {
+      const top = ((startMin - START_HOUR * 60) / 60) * HOUR_HEIGHT;
+      const height = Math.max(26, Math.min(totalHeight - top, (dur / 60) * HOUR_HEIGHT - 2));
+      const widthPct = 100 / Math.max(1, totalLanes);
+      const leftPct = lane * widthPct;
+      const cat = AGENDA_CAT_META[item.category] || AGENDA_CAT_META.reuniao;
+      const tStr = startDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const st = String(item.status || 'scheduled').toLowerCase();
+      const doneCls = ['completed', 'sent', 'fulfilled'].includes(st) ? ' is-done' : '';
+      const confCls = item.hasConflict ? ' is-conflict' : '';
+      return `
+        <button type="button" class="ag-week-ev${doneCls}${confCls}" style="top:${top}px;height:${height}px;left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);" data-ag-open="${esc(item.id)}" title="${esc(`${tStr} · ${item.title}${item.clientName ? ` · ${item.clientName}` : ''}`)}">
+          <div class="ag-week-ev-top">
+            <span class="ag-cat-dot" style="background:${esc(cat.color)};"></span>
+            <span class="ag-week-ev-time">${esc(tStr)}</span>
+            ${item.hasConflict ? '<span class="ag-conflict-mark">Conflito</span>' : ''}
+          </div>
+          <div class="ag-week-ev-title">${esc(item.title)}</div>
+          ${height >= 44 && item.clientName ? `<div class="ag-week-ev-sub">${esc(item.clientName)}</div>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    return `
+      <div class="ag-week-col${isToday ? ' is-today' : ''}" style="height:${totalHeight}px;">
+        ${slotCells.join('')}
+        ${isToday && showNowLine ? `<div class="ag-now-line" style="top:${nowTopPx}px;"></div>` : ''}
+        <div class="ag-week-ev-layer">${blocks}</div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="ag-week-wrap">
+      <div class="ag-week-scroll">
+        <div class="ag-week-header">
+          <div class="ag-week-gutter-head">Hora</div>
+          <div class="ag-week-days-head">${headHtml}</div>
+        </div>
+        <div class="ag-week-body">
+          <div class="ag-week-gutter">${hourLabels.join('')}</div>
+          <div class="ag-week-cols">${colsHtml}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAgendaEventCard(item) {
+  const d = new Date(item.startAt || '');
+  const timeStr = Number.isNaN(d.getTime()) ? '--:--' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const endD = item.endAt ? new Date(item.endAt) : null;
+  const endStr = endD && !Number.isNaN(endD.getTime()) && endD.getTime() > d.getTime()
+    ? endD.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    : '';
+  const st = String(item.status || 'scheduled').toLowerCase();
+  const isFinal = ['completed', 'sent', 'fulfilled', 'cancelled', 'no_show'].includes(st);
+  const cat = AGENDA_CAT_META[item.category] || AGENDA_CAT_META.reuniao;
+  const locUrl = agendaSafeUrl(item.location);
+  const canRemindWa = item.type === 'meeting' && !isFinal && item.phone && !String(item.phone).startsWith('sim:');
+
+  const metaParts = [];
+  metaParts.push(`<span class="ag-meta-cat"><span class="ag-cat-dot" style="background:${esc(cat.color)};"></span>${esc(cat.label)}</span>`);
+  if (item.type !== 'meeting') metaParts.push(`<span>${esc(AGENDA_TYPE_LABELS[item.type] || item.type)}</span>`);
+  metaParts.push(`<span class="ag-status-text is-${esc(st)}">${esc(AGENDA_STATUS_LABELS[st] || st)}</span>`);
+  if (item.clientName) metaParts.push(`<span>${esc(item.clientName)}</span>`);
+  if (item.phone) metaParts.push(`<span class="ag-mono">${esc(item.phone)}</span>`);
+  if (item.assignee) metaParts.push(`<span>Resp.: ${esc(item.assignee)}</span>`);
+  if (item.location) {
+    metaParts.push(locUrl
+      ? `<a href="${esc(locUrl)}" target="_blank" rel="noopener" class="ag-link-inline">Abrir link</a>`
+      : `<span>${esc(item.location)}</span>`);
+  }
+  if (item.seriesId) metaParts.push('<span>Recorrente</span>');
+  if (item.remindedViaWhatsAppAt) metaParts.push('<span class="ag-reminded-text">WhatsApp enviado</span>');
+
+  return `
+    <div class="ag-event-row${item.hasConflict ? ' is-conflict' : ''}${isFinal ? ' is-final' : ''}" data-agenda-id="${esc(item.id)}" data-agenda-type="${esc(item.type)}">
+      <div class="ag-event-time">
+        <strong>${esc(timeStr)}</strong>
+        <span>${endStr ? esc(endStr) : (item.durationMinutes ? `${esc(item.durationMinutes)}m` : '')}</span>
+      </div>
+      <div class="ag-event-main">
+        <div class="ag-event-title-row">
+          <button type="button" class="ag-event-title-btn" data-ag-open="${esc(item.id)}">${esc(item.title)}</button>
+          ${item.hasConflict ? '<span class="ag-conflict-inline">Conflito de horário</span>' : ''}
+        </div>
+        <div class="ag-event-meta">${metaParts.join('<span class="ag-sep">·</span>')}</div>
+        ${item.notes ? `<div class="ag-event-notes">${esc(item.notes)}</div>` : ''}
+      </div>
+      <div class="ag-event-actions">
+        ${item.type === 'meeting' ? `<button type="button" class="btn-handoff" data-ag-open="${esc(item.id)}">Editar</button>` : ''}
+        ${item.type === 'meeting' && st === 'scheduled' ? '<button type="button" class="btn-handoff" data-ag-act="confirm">Confirmar</button>' : ''}
+        ${!isFinal && item.type !== 'google' ? '<button type="button" class="btn-handoff" data-ag-act="complete">Concluir</button>' : ''}
+        ${canRemindWa ? '<button type="button" class="btn-handoff" data-ag-act="remind-wa">Avisar WA</button>' : ''}
+        ${item.googleHtmlLink ? `<a href="${esc(item.googleHtmlLink)}" target="_blank" rel="noopener" class="btn-handoff">Google</a>` : ''}
+        ${!isFinal ? '<button type="button" class="btn-handoff danger" data-ag-act="cancel">Cancelar</button>' : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderAgendaDay(filtered) {
+  const dayKey = agendaState.selectedDateKey || agendaLocalDateKey(new Date());
+  const dayItems = filtered.filter(i => agendaLocalDateKey(i.startAt) === dayKey);
+  const focusDate = agendaParseLocalKey(dayKey);
+  const dayLabel = focusDate.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' });
+  const daySlots = (agendaState.suggestedSlots || []).filter(s => s.isoDate === dayKey);
+
+  return `
+    <div class="ag-day-view">
+      <div class="ag-day-head">
+        <div>
+          <strong>${esc(dayLabel.charAt(0).toUpperCase() + dayLabel.slice(1))}</strong>
+          <span>${dayItems.length} compromisso(s) filtrado(s)</span>
+        </div>
+        <button type="button" class="btn-handoff primary" data-ag-quick-day="${esc(dayKey)}">+ Novo neste dia</button>
+      </div>
+      ${dayItems.length
+        ? `<div class="ag-list-stack">${dayItems.map(renderAgendaEventCard).join('')}</div>`
+        : '<div class="ag-empty-panel">Nenhum compromisso encontrado para este dia. Clique em "+ Novo neste dia" ou escolha um horário livre sugerido ao lado.</div>'}
+      ${daySlots.length ? `
+        <div class="ag-day-free-strip">
+          <span class="ag-day-free-label">Janelas livres neste dia:</span>
+          <div class="ag-day-free-chips">
+            ${daySlots.map(s => `<button type="button" class="ag-slot-chip" data-ag-use-slot="${esc(s.startAt)}" data-ag-slot-dur="${esc(s.durationMinutes)}">${esc(s.startTime)}–${esc(s.endTime)}</button>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderAgendaList(filtered) {
+  if (!filtered.length) {
+    return '<div class="ag-empty-panel">Nenhum agendamento encontrado para os filtros atuais.</div>';
+  }
   const groups = new Map();
   for (const item of filtered) {
     const d = new Date(item.startAt || Date.now());
@@ -10984,44 +11439,229 @@ function renderAgenda() {
     if (!groups.has(dayKey)) groups.set(dayKey, []);
     groups.get(dayKey).push(item);
   }
-  listEl.innerHTML = Array.from(groups.entries()).map(([day, items]) => {
-    const cards = items.map(item => {
-      const d = new Date(item.startAt || '');
-      const timeStr = Number.isNaN(d.getTime()) ? '--:--' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return Array.from(groups.entries()).map(([day, items]) => `
+    <div class="ag-list-group">
+      <div class="ag-list-group-head">
+        <span>${esc(day.charAt(0).toUpperCase() + day.slice(1))}</span>
+        <span class="ag-mono">${items.length}</span>
+      </div>
+      <div class="ag-list-stack">${items.map(renderAgendaEventCard).join('')}</div>
+    </div>
+  `).join('');
+}
+
+function renderAgendaSidebar(filtered) {
+  // 1. Horários Livres Sugeridos
+  const slotsEl = $('#agenda-smart-slots');
+  if (slotsEl) {
+    const slots = agendaState.suggestedSlots || [];
+    if (!slots.length) {
+      slotsEl.innerHTML = '<div class="agenda-empty-inline">Nenhuma janela livre encontrada no expediente atual.</div>';
+    } else {
+      slotsEl.innerHTML = slots.map(s => `
+        <button type="button" class="ag-slot-row" data-ag-use-slot="${esc(s.startAt)}" data-ag-slot-dur="${esc(s.durationMinutes)}">
+          <div class="ag-slot-row-left">
+            <strong>${esc(s.date)}</strong>
+            <span>${esc(s.weekdayName)}</span>
+          </div>
+          <div class="ag-slot-row-right">
+            <span class="ag-mono">${esc(s.startTime)} – ${esc(s.endTime)}</span>
+            <span class="ag-slot-cta">Agendar</span>
+          </div>
+        </button>
+      `).join('');
+    }
+  }
+
+  // 2. Foco do Dia Selecionado
+  const dayKey = agendaState.selectedDateKey || agendaLocalDateKey(new Date());
+  const focusDate = agendaParseLocalKey(dayKey);
+  const titleEl = $('#agenda-day-focus-title');
+  const subEl = $('#agenda-day-focus-sub');
+  const focusEl = $('#agenda-day-focus');
+  const dayItems = (agendaState.items || [])
+    .filter(i => agendaLocalDateKey(i.startAt) === dayKey && !['cancelled', 'no_show'].includes(String(i.status || '').toLowerCase()))
+    .sort((a, b) => Date.parse(a.startAt || 0) - Date.parse(b.startAt || 0));
+
+  if (titleEl) {
+    const label = focusDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
+    titleEl.textContent = dayKey === agendaLocalDateKey(new Date()) ? `Hoje · ${label}` : label;
+  }
+  if (subEl) {
+    const wd = focusDate.toLocaleDateString('pt-BR', { weekday: 'long' });
+    subEl.textContent = `${wd.charAt(0).toUpperCase() + wd.slice(1)} · ${dayItems.length} ativo(s)`;
+  }
+  if (focusEl) {
+    if (!dayItems.length) {
+      focusEl.innerHTML = '<div class="agenda-empty-inline">Dia livre. Nenhum compromisso ativo.</div>';
+    } else {
+      focusEl.innerHTML = dayItems.map(item => {
+        const d = new Date(item.startAt);
+        const tStr = Number.isNaN(d.getTime()) ? '--:--' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        const cat = AGENDA_CAT_META[item.category] || AGENDA_CAT_META.reuniao;
+        return `
+          <button type="button" class="ag-focus-item${item.hasConflict ? ' is-conflict' : ''}" data-ag-open="${esc(item.id)}">
+            <span class="ag-cat-dot" style="background:${esc(cat.color)};"></span>
+            <span class="ag-mono ag-focus-time">${esc(tStr)}</span>
+            <span class="ag-focus-title">${esc(item.title)}</span>
+          </button>
+        `;
+      }).join('');
+    }
+  }
+
+  // 3. Resumo por Categoria (filtro rápido)
+  const catEl = $('#agenda-category-summary');
+  if (catEl) {
+    const activeCat = $('#agenda-category-filter')?.value || agendaState.categoryFilter || 'all';
+    const counts = { all: 0 };
+    for (const key of Object.keys(AGENDA_CAT_META)) counts[key] = 0;
+    for (const item of (agendaState.items || [])) {
       const st = String(item.status || 'scheduled').toLowerCase();
-      const isFinal = ['completed', 'sent', 'fulfilled', 'cancelled'].includes(st);
-      return `<div class="panel agenda-card" data-agenda-id="${esc(item.id)}" data-agenda-type="${esc(item.type)}">
-        <div class="agenda-card-time">${esc(timeStr)}<span>${item.durationMinutes ? `${esc(item.durationMinutes)}m` : ''}</span></div>
-        <div class="agenda-card-body">
-          <div class="agenda-card-top">
-            <strong>${esc(item.title)}</strong>
-            <span class="agenda-type-pill ${esc(item.type)}">${esc(typeLabels[item.type] || item.type)}</span>
-            <span class="pill mini ${st === 'confirmed' || st === 'completed' || st === 'sent' ? 'mint' : (st === 'cancelled' ? 'red' : '')}">${esc(statusLabels[st] || st)}</span>
-          </div>
-          <div class="agenda-card-meta">
-            ${item.clientName ? `<span>${esc(item.clientName)}</span>` : ''}
-            ${item.phone ? `<span style="font-family:var(--font-mono);">${esc(item.phone)}</span>` : ''}
-            ${item.notes ? `<span class="ops-muted">${esc(item.notes)}</span>` : ''}
-          </div>
-        </div>
-        <div class="agenda-card-actions">
-          ${item.type === 'meeting' && st === 'scheduled' ? `<button type="button" class="btn-handoff" data-ag-act="confirm">Confirmar</button>` : ''}
-          ${!isFinal && item.type !== 'google' ? `<button type="button" class="btn-handoff" data-ag-act="complete">Concluir</button>` : ''}
-          ${!isFinal ? `<button type="button" class="btn-handoff" data-ag-act="cancel" style="color:var(--danger,#f87171);">Cancelar</button>` : ''}
-          ${item.googleHtmlLink ? `<a href="${esc(item.googleHtmlLink)}" target="_blank" rel="noopener" class="btn-handoff">Google</a>` : ''}
-        </div>
-      </div>`;
-    }).join('');
-    return `<div class="agenda-day-group"><div class="agenda-day-title">${esc(day)}</div>${cards}</div>`;
-  }).join('');
-  listEl.querySelectorAll('[data-ag-act]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const card = btn.closest('.agenda-card');
-      const id = card?.getAttribute('data-agenda-id');
-      const type = card?.getAttribute('data-agenda-type');
+      if (['cancelled', 'no_show'].includes(st)) continue;
+      counts.all += 1;
+      const c = item.category || 'reuniao';
+      if (counts[c] !== undefined) counts[c] += 1;
+    }
+    const rows = [
+      { id: 'all', label: 'Todas as categorias', color: 'var(--text-muted)', count: counts.all },
+      ...Object.entries(AGENDA_CAT_META).map(([id, meta]) => ({ id, label: meta.label, color: meta.color, count: counts[id] || 0 }))
+    ];
+    catEl.innerHTML = rows.map(r => `
+      <button type="button" class="ag-cat-row${activeCat === r.id ? ' active' : ''}" data-ag-cat-pick="${esc(r.id)}">
+        <span class="ag-cat-row-left">
+          <span class="ag-cat-dot" style="background:${esc(r.color)};"></span>
+          <span>${esc(r.label)}</span>
+        </span>
+        <span class="ag-mono">${r.count}</span>
+      </button>
+    `).join('');
+  }
+
+  bindAgendaDynamicEvents();
+}
+
+function syncAgendaViewSwitcher() {
+  document.querySelectorAll('#agenda-view-switcher [data-agenda-view]').forEach(btn => {
+    const mode = btn.getAttribute('data-agenda-view');
+    const isActive = mode === agendaState.viewMode;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+  });
+}
+
+function bindAgendaDynamicEvents() {
+  const root = $('#agenda-view');
+  if (!root) return;
+
+  root.querySelectorAll('[data-ag-open]').forEach(el => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = el.getAttribute('data-ag-open');
+      const item = agendaState.items.find(i => i.id === id);
+      if (!item) return;
+      if (item.type === 'meeting') {
+        openAgendaModal({ editItem: item });
+      } else {
+        agendaState.selectedDateKey = agendaLocalDateKey(item.startAt);
+        agendaState.anchorDate = agendaParseLocalKey(agendaState.selectedDateKey);
+        agendaState.viewMode = 'day';
+        syncAgendaViewSwitcher();
+        renderAgenda();
+      }
+    });
+  });
+
+  root.querySelectorAll('[data-ag-quick-day]').forEach(el => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const dayKey = el.getAttribute('data-ag-quick-day');
+      agendaState.selectedDateKey = dayKey;
+      openAgendaModal({ prefillStart: `${dayKey}T09:00` });
+    });
+  });
+
+  root.querySelectorAll('[data-ag-jump-day]').forEach(el => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const dayKey = el.getAttribute('data-ag-jump-day');
+      agendaState.selectedDateKey = dayKey;
+      agendaState.anchorDate = agendaParseLocalKey(dayKey);
+      agendaState.viewMode = 'day';
+      syncAgendaViewSwitcher();
+      renderAgenda();
+    });
+  });
+
+  root.querySelectorAll('[data-day-key]').forEach(el => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('click', () => {
+      const dayKey = el.getAttribute('data-day-key');
+      if (!dayKey) return;
+      agendaState.selectedDateKey = dayKey;
+      agendaState.anchorDate = agendaParseLocalKey(dayKey);
+      renderAgenda();
+    });
+  });
+
+  root.querySelectorAll('[data-ag-slot-day]').forEach(el => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('click', () => {
+      const dayKey = el.getAttribute('data-ag-slot-day');
+      const hour = String(Number(el.getAttribute('data-ag-slot-hour')) || 9).padStart(2, '0');
+      agendaState.selectedDateKey = dayKey;
+      openAgendaModal({ prefillStart: `${dayKey}T${hour}:00` });
+    });
+  });
+
+  root.querySelectorAll('[data-ag-use-slot]').forEach(el => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('click', () => {
+      const iso = el.getAttribute('data-ag-use-slot');
+      const dur = Number(el.getAttribute('data-ag-slot-dur') || 30);
+      openAgendaModal({ prefillStart: agendaToDatetimeLocal(iso), prefillDuration: dur });
+    });
+  });
+
+  root.querySelectorAll('[data-ag-cat-pick]').forEach(el => {
+    if (el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('click', () => {
+      const cat = el.getAttribute('data-ag-cat-pick') || 'all';
+      agendaState.categoryFilter = cat;
+      const sel = $('#agenda-category-filter');
+      if (sel) sel.value = cat;
+      renderAgenda();
+    });
+  });
+
+  root.querySelectorAll('[data-ag-act]').forEach(btn => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const row = btn.closest('[data-agenda-id]');
+      const id = row?.getAttribute('data-agenda-id');
+      const type = row?.getAttribute('data-agenda-type');
       const act = btn.getAttribute('data-ag-act');
       if (!id) return;
       try {
+        if (act === 'remind-wa') {
+          btn.disabled = true;
+          await api(`/api/dashboard/agenda/${encodeURIComponent(id)}/remind`, { method: 'POST', body: JSON.stringify({}) });
+          await loadAgendaView();
+          showToast({ title: 'Lembrete enviado', message: 'Confirmação enviada no WhatsApp do contato.', type: 'success' });
+          return;
+        }
         if (type === 'google' && act === 'cancel') {
           await api(`/api/dashboard/agenda/${encodeURIComponent(id)}`, { method: 'DELETE' });
         } else {
@@ -11029,48 +11669,156 @@ function renderAgenda() {
           await api(`/api/dashboard/agenda/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ type, status }) });
         }
         await loadAgendaView();
-        showToast({ title: 'Agenda atualizada', message: 'Alteração salva.', type: 'success' });
+        showToast({ title: 'Agenda atualizada', message: 'Alteração salva com sucesso.', type: 'success' });
       } catch (err) {
+        btn.disabled = false;
         showToast({ title: 'Erro na Agenda', message: err.message, type: 'error' });
       }
     });
   });
 }
 
-function openAgendaModal(prefillPhone = '') {
-  const nowLocal = new Date(Date.now() + 3600000);
-  const pad = n => String(n).padStart(2, '0');
-  const localIso = `${nowLocal.getFullYear()}-${pad(nowLocal.getMonth() + 1)}-${pad(nowLocal.getDate())}T${pad(nowLocal.getHours())}:00`;
-  if ($('#agenda-form-type')) $('#agenda-form-type').value = 'meeting';
-  if ($('#agenda-form-title')) $('#agenda-form-title').value = '';
-  if ($('#agenda-form-start')) $('#agenda-form-start').value = localIso;
-  if ($('#agenda-form-duration')) $('#agenda-form-duration').value = '30';
-  if ($('#agenda-form-phone')) $('#agenda-form-phone').value = prefillPhone || '';
-  if ($('#agenda-form-client')) $('#agenda-form-client').value = '';
-  if ($('#agenda-form-notes')) $('#agenda-form-notes').value = '';
-  if ($('#agenda-sync-google-wrap')) $('#agenda-sync-google-wrap').style.display = 'flex';
+function renderAgenda() {
+  syncAgendaViewSwitcher();
+  updateAgendaPeriodLabel();
+  renderAgendaKpis();
+
+  const filtered = getFilteredAgendaItems();
+  const canvas = $('#agenda-canvas');
+  if (canvas) {
+    if (agendaState.viewMode === 'month') canvas.innerHTML = renderAgendaMonth(filtered);
+    else if (agendaState.viewMode === 'week') canvas.innerHTML = renderAgendaWeek(filtered);
+    else if (agendaState.viewMode === 'day') canvas.innerHTML = renderAgendaDay(filtered);
+    else canvas.innerHTML = renderAgendaList(filtered);
+  }
+  renderAgendaSidebar(filtered);
+}
+
+function populateAgendaLeadPicker(selectedPhone = '') {
+  const picker = $('#agenda-form-lead-picker');
+  if (!picker) return;
+  const sessions = Object.values(state?.sessions || {}).filter(s => {
+    if (!s || !s.phone) return false;
+    const p = String(s.phone).toLowerCase();
+    if (p.startsWith('sim:') || s.origin === 'simulation' || s.isInternal) return false;
+    return true;
+  }).sort((a, b) => String(a.clientName || a.contactName || a.phone).localeCompare(String(b.clientName || b.contactName || b.phone), 'pt-BR'));
+
+  const cleanSel = String(selectedPhone || '').replace(/\D/g, '');
+  picker.innerHTML = '<option value="">Selecionar contato existente no CRM...</option>' + sessions.slice(0, 150).map(s => {
+    const pDigits = String(s.phone || '').replace(/\D/g, '');
+    const name = s.clientName || s.contactName || 'Sem nome';
+    const selected = cleanSel && pDigits === cleanSel ? ' selected' : '';
+    return `<option value="${esc(pDigits)}" data-name="${esc(name)}"${selected}>${esc(name)} · ${esc(pDigits)}</option>`;
+  }).join('');
+}
+
+function hideAgendaConflictBanner() {
+  agendaState.lastConflictPayload = null;
+  $('#agenda-conflict-banner')?.classList.add('hidden');
+}
+
+function showAgendaConflictBanner(payload) {
+  agendaState.lastConflictPayload = payload;
+  const banner = $('#agenda-conflict-banner');
+  const msgEl = $('#agenda-conflict-msg');
+  const slotsEl = $('#agenda-conflict-slots');
+  if (!banner) return;
+  if (msgEl) msgEl.textContent = payload?.message || 'Já existe outro compromisso nesse intervalo.';
+  if (slotsEl) {
+    const slots = Array.isArray(payload?.suggestedSlots) ? payload.suggestedSlots : [];
+    slotsEl.innerHTML = slots.length
+      ? slots.map(s => `<button type="button" class="ag-slot-chip" data-conflict-pick="${esc(s.startAt)}">${esc(s.date)} às ${esc(s.startTime)}</button>`).join('')
+      : '<span class="agenda-empty-inline">Escolha outro horário ou salve com sobreposição.</span>';
+    slotsEl.querySelectorAll('[data-conflict-pick]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const startInput = $('#agenda-form-start');
+        if (startInput) startInput.value = agendaToDatetimeLocal(btn.getAttribute('data-conflict-pick'));
+        hideAgendaConflictBanner();
+      });
+    });
+  }
+  banner.classList.remove('hidden');
+}
+
+function syncAgendaDurationChips(val) {
+  const num = Number(val) || 30;
+  document.querySelectorAll('#agenda-dur-presets .agenda-dur-chip').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.getAttribute('data-dur')) === num);
+  });
+}
+
+function syncAgendaModalFieldVisibility() {
+  const isMeeting = ($('#agenda-form-type')?.value || 'meeting') === 'meeting';
+  const isEditing = Boolean($('#agenda-form-id')?.value);
+  const recVal = $('#agenda-form-recurrence')?.value || 'none';
+  if ($('#agenda-category-wrap')) $('#agenda-category-wrap').style.display = isMeeting ? '' : 'none';
+  if ($('#agenda-recurrence-row')) $('#agenda-recurrence-row').style.display = isMeeting ? '' : 'none';
+  if ($('#agenda-location-row')) $('#agenda-location-row').style.display = isMeeting ? '' : 'none';
+  if ($('#agenda-sync-google-wrap')) $('#agenda-sync-google-wrap').style.display = isMeeting && !isEditing ? 'flex' : 'none';
+  if ($('#agenda-recurrence-count-wrap')) {
+    $('#agenda-recurrence-count-wrap').style.display = (isMeeting && !isEditing && recVal !== 'none') ? '' : 'none';
+  }
+  const recSelect = $('#agenda-form-recurrence');
+  if (recSelect) recSelect.disabled = isEditing;
+}
+
+function openAgendaModal(arg = '') {
+  const opts = typeof arg === 'string' ? { prefillPhone: arg } : (arg || {});
+  const editItem = opts.editItem || null;
+  hideAgendaConflictBanner();
+
+  const defaultDate = new Date(Date.now() + 3600000);
+  defaultDate.setMinutes(0, 0, 0);
+  const startValue = editItem?.startAt
+    ? agendaToDatetimeLocal(editItem.startAt)
+    : (opts.prefillStart || agendaToDatetimeLocal(defaultDate));
+
+  agendaState.editingId = editItem?.id || null;
+  if ($('#agenda-form-id')) $('#agenda-form-id').value = editItem?.id || '';
+  if ($('#agenda-modal-title')) $('#agenda-modal-title').textContent = editItem ? 'Editar / Remarcar Compromisso' : 'Novo Agendamento';
+  if ($('#agenda-modal-subtitle')) {
+    $('#agenda-modal-subtitle').textContent = editItem
+      ? 'Atualize horário, categoria, local ou envie lembrete no WhatsApp'
+      : 'Agende compromissos com detecção de conflitos, recorrência e sincronização automática no CRM';
+  }
+  if ($('#agenda-form-type')) {
+    $('#agenda-form-type').value = editItem?.type || 'meeting';
+    $('#agenda-form-type').disabled = Boolean(editItem);
+  }
+  if ($('#agenda-form-category')) $('#agenda-form-category').value = editItem?.category || 'reuniao';
+  if ($('#agenda-form-title')) $('#agenda-form-title').value = editItem?.title || '';
+  if ($('#agenda-form-start')) $('#agenda-form-start').value = startValue;
+  const durVal = editItem?.durationMinutes || opts.prefillDuration || 30;
+  if ($('#agenda-form-duration')) $('#agenda-form-duration').value = String(durVal);
+  syncAgendaDurationChips(durVal);
+  if ($('#agenda-form-recurrence')) $('#agenda-form-recurrence').value = editItem?.recurrence || 'none';
+  if ($('#agenda-form-recurrence-count')) $('#agenda-form-recurrence-count').value = '4';
+  if ($('#agenda-form-reminder')) $('#agenda-form-reminder').value = String(editItem?.reminderMinutes ?? 15);
+  if ($('#agenda-form-location')) $('#agenda-form-location').value = editItem?.location || '';
+  if ($('#agenda-form-assignee')) $('#agenda-form-assignee').value = editItem?.assignee || '';
+  const phoneVal = editItem?.phone || opts.prefillPhone || '';
+  if ($('#agenda-form-phone')) $('#agenda-form-phone').value = phoneVal;
+  if ($('#agenda-form-client')) $('#agenda-form-client').value = editItem?.clientName || opts.prefillClient || '';
+  if ($('#agenda-form-notes')) $('#agenda-form-notes').value = editItem?.notes || '';
+  if ($('#agenda-form-save')) $('#agenda-form-save').textContent = editItem ? 'Salvar Alterações' : 'Salvar Agendamento';
+
+  const delBtn = $('#agenda-form-delete');
+  if (delBtn) delBtn.classList.toggle('hidden', !editItem);
+  const waBtn = $('#agenda-form-remind-wa');
+  if (waBtn) {
+    const canWa = Boolean(editItem && editItem.type === 'meeting' && editItem.phone && !String(editItem.phone).startsWith('sim:') && !['cancelled', 'completed'].includes(String(editItem.status || '').toLowerCase()));
+    waBtn.classList.toggle('hidden', !canWa);
+  }
+
+  populateAgendaLeadPicker(phoneVal);
+  syncAgendaModalFieldVisibility();
   $('#agenda-modal')?.classList.remove('hidden');
 }
 
-$('#agenda-new-btn')?.addEventListener('click', () => openAgendaModal());
-$('#agenda-refresh-btn')?.addEventListener('click', () => loadAgendaView().catch(() => {}));
-$('#agenda-modal-close')?.addEventListener('click', () => $('#agenda-modal')?.classList.add('hidden'));
-$('#agenda-form-type')?.addEventListener('change', (e) => {
-  const wrap = $('#agenda-sync-google-wrap');
-  if (wrap) wrap.style.display = e.target.value === 'meeting' ? 'flex' : 'none';
-});
-$('#agenda-search')?.addEventListener('input', () => renderAgenda());
-$('#agenda-status-filter')?.addEventListener('change', () => renderAgenda());
-document.querySelectorAll('#agenda-type-tabs [data-agenda-type]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('#agenda-type-tabs [data-agenda-type]').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    agendaState.typeFilter = btn.getAttribute('data-agenda-type') || 'all';
-    renderAgenda();
-  });
-});
-$('#agenda-form-save')?.addEventListener('click', async () => {
+async function submitAgendaForm({ allowConflict = false } = {}) {
   const btn = $('#agenda-form-save');
+  const editingId = ($('#agenda-form-id')?.value || '').trim();
   const type = $('#agenda-form-type')?.value || 'meeting';
   const title = ($('#agenda-form-title')?.value || '').trim();
   const startRaw = $('#agenda-form-start')?.value || '';
@@ -11079,32 +11827,191 @@ $('#agenda-form-save')?.addEventListener('click', async () => {
     return;
   }
   const startAt = new Date(startRaw).toISOString();
+  const payload = {
+    type,
+    title,
+    startAt,
+    durationMinutes: Number($('#agenda-form-duration')?.value || 30),
+    category: $('#agenda-form-category')?.value || 'reuniao',
+    location: ($('#agenda-form-location')?.value || '').trim(),
+    assignee: ($('#agenda-form-assignee')?.value || '').trim(),
+    reminderMinutes: Number($('#agenda-form-reminder')?.value ?? 15),
+    phone: ($('#agenda-form-phone')?.value || '').trim(),
+    clientName: ($('#agenda-form-client')?.value || '').trim(),
+    notes: ($('#agenda-form-notes')?.value || '').trim(),
+    allowConflict
+  };
+  if (!editingId && type === 'meeting') {
+    payload.recurrence = $('#agenda-form-recurrence')?.value || 'none';
+    payload.recurrenceCount = Number($('#agenda-form-recurrence-count')?.value || 1);
+    payload.syncGoogle = Boolean($('#agenda-form-sync-google')?.checked);
+  }
+
   const orig = btn?.textContent || 'Salvar Agendamento';
-  if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
   try {
-    const res = await api('/api/dashboard/agenda', {
-      method: 'POST',
-      body: JSON.stringify({
-        type,
-        title,
-        startAt,
-        durationMinutes: Number($('#agenda-form-duration')?.value || 30),
-        phone: ($('#agenda-form-phone')?.value || '').trim(),
-        clientName: ($('#agenda-form-client')?.value || '').trim(),
-        notes: ($('#agenda-form-notes')?.value || '').trim(),
-        syncGoogle: type === 'meeting' && Boolean($('#agenda-form-sync-google')?.checked)
-      })
-    });
+    const res = editingId
+      ? await api(`/api/dashboard/agenda/${encodeURIComponent(editingId)}`, { method: 'PATCH', body: JSON.stringify(payload) })
+      : await api('/api/dashboard/agenda', { method: 'POST', body: JSON.stringify(payload) });
+
+    hideAgendaConflictBanner();
     $('#agenda-modal')?.classList.add('hidden');
+    agendaState.selectedDateKey = agendaLocalDateKey(startAt);
+    agendaState.anchorDate = agendaParseLocalKey(agendaState.selectedDateKey);
     await loadAgendaView();
+    const extraCount = res?.createdCount > 1 ? ` (${res.createdCount} ocorrências)` : '';
     showToast({
-      title: 'Agendamento Salvo',
-      message: res?.googleSyncError ? `Salvo no CRM (Google: ${res.googleSyncError})` : title,
+      title: editingId ? 'Compromisso atualizado' : 'Agendamento salvo',
+      message: res?.googleSyncError ? `Salvo na Agenda Nativa (Google: ${res.googleSyncError})` : `${title}${extraCount}`,
       type: 'success'
     });
     if (state.view === 'inicio') renderInicio();
   } catch (err) {
-    showToast({ title: 'Erro ao salvar', message: err.message, type: 'error' });
+    if (err?.status === 409 && err?.payload?.error === 'schedule_conflict') {
+      showAgendaConflictBanner(err.payload);
+    } else {
+      showToast({ title: 'Erro ao salvar', message: err.message, type: 'error' });
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+  }
+}
+
+async function downloadAgendaIcs() {
+  const btn = $('#agenda-export-ics-btn');
+  const orig = btn?.textContent || 'Exportar .ics';
+  if (btn) { btn.disabled = true; btn.textContent = 'Exportando…'; }
+  try {
+    await syncSession();
+    const headers = {};
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    const resp = await fetch(`${API_BASE}/api/dashboard/agenda/export.ics`, { headers });
+    if (!resp.ok) throw new Error(`Falha ao exportar (${resp.status})`);
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'agenda-lia.ics';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast({ title: 'Agenda exportada', message: 'Arquivo agenda-lia.ics pronto para importar.', type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Erro na exportação', message: err.message, type: 'error' });
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+  }
+}
+
+$('#agenda-new-btn')?.addEventListener('click', () => openAgendaModal());
+$('#agenda-refresh-btn')?.addEventListener('click', () => loadAgendaView().catch(() => {}));
+$('#agenda-export-ics-btn')?.addEventListener('click', () => downloadAgendaIcs());
+$('#agenda-day-quick-add')?.addEventListener('click', () => {
+  const key = agendaState.selectedDateKey || agendaLocalDateKey(new Date());
+  openAgendaModal({ prefillStart: `${key}T09:00` });
+});
+$('#agenda-slot-duration')?.addEventListener('change', () => reloadSmartSlots());
+
+document.querySelectorAll('#agenda-view-switcher [data-agenda-view]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    agendaState.viewMode = btn.getAttribute('data-agenda-view') || 'week';
+    syncAgendaViewSwitcher();
+    renderAgenda();
+  });
+});
+
+$('#agenda-today-btn')?.addEventListener('click', () => {
+  const now = new Date();
+  agendaState.anchorDate = now;
+  agendaState.selectedDateKey = agendaLocalDateKey(now);
+  renderAgenda();
+});
+
+$('#agenda-prev-btn')?.addEventListener('click', () => {
+  const d = new Date(agendaState.anchorDate.getTime());
+  if (agendaState.viewMode === 'month') d.setMonth(d.getMonth() - 1);
+  else if (agendaState.viewMode === 'week') d.setDate(d.getDate() - 7);
+  else d.setDate(d.getDate() - 1);
+  agendaState.anchorDate = d;
+  agendaState.selectedDateKey = agendaLocalDateKey(d);
+  renderAgenda();
+});
+
+$('#agenda-next-btn')?.addEventListener('click', () => {
+  const d = new Date(agendaState.anchorDate.getTime());
+  if (agendaState.viewMode === 'month') d.setMonth(d.getMonth() + 1);
+  else if (agendaState.viewMode === 'week') d.setDate(d.getDate() + 7);
+  else d.setDate(d.getDate() + 1);
+  agendaState.anchorDate = d;
+  agendaState.selectedDateKey = agendaLocalDateKey(d);
+  renderAgenda();
+});
+
+$('#agenda-search')?.addEventListener('input', () => renderAgenda());
+$('#agenda-status-filter')?.addEventListener('change', (e) => {
+  agendaState.statusFilter = e.target.value;
+  renderAgenda();
+});
+$('#agenda-type-filter')?.addEventListener('change', (e) => {
+  agendaState.typeFilter = e.target.value;
+  renderAgenda();
+});
+$('#agenda-category-filter')?.addEventListener('change', (e) => {
+  agendaState.categoryFilter = e.target.value;
+  renderAgenda();
+});
+
+$('#agenda-modal-close')?.addEventListener('click', () => $('#agenda-modal')?.classList.add('hidden'));
+$('#agenda-form-cancel-btn')?.addEventListener('click', () => $('#agenda-modal')?.classList.add('hidden'));
+$('#agenda-form-type')?.addEventListener('change', () => syncAgendaModalFieldVisibility());
+$('#agenda-form-recurrence')?.addEventListener('change', () => syncAgendaModalFieldVisibility());
+$('#agenda-form-start')?.addEventListener('change', () => hideAgendaConflictBanner());
+$('#agenda-form-duration')?.addEventListener('input', (e) => {
+  syncAgendaDurationChips(e.target.value);
+  hideAgendaConflictBanner();
+});
+document.querySelectorAll('#agenda-dur-presets .agenda-dur-chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const dur = btn.getAttribute('data-dur') || '30';
+    if ($('#agenda-form-duration')) $('#agenda-form-duration').value = dur;
+    syncAgendaDurationChips(dur);
+    hideAgendaConflictBanner();
+  });
+});
+$('#agenda-form-lead-picker')?.addEventListener('change', (e) => {
+  const opt = e.target.selectedOptions?.[0];
+  if (!opt || !opt.value) return;
+  if ($('#agenda-form-phone')) $('#agenda-form-phone').value = opt.value;
+  const name = opt.getAttribute('data-name') || '';
+  if ($('#agenda-form-client') && name && name !== 'Sem nome') $('#agenda-form-client').value = name;
+});
+$('#agenda-form-save')?.addEventListener('click', () => submitAgendaForm({ allowConflict: false }));
+$('#agenda-conflict-force-btn')?.addEventListener('click', () => submitAgendaForm({ allowConflict: true }));
+$('#agenda-form-delete')?.addEventListener('click', async () => {
+  const id = ($('#agenda-form-id')?.value || '').trim();
+  if (!id) return;
+  try {
+    await api(`/api/dashboard/agenda/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    $('#agenda-modal')?.classList.add('hidden');
+    await loadAgendaView();
+    showToast({ title: 'Compromisso removido', message: 'Item excluído da agenda.', type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Erro ao excluir', message: err.message, type: 'error' });
+  }
+});
+$('#agenda-form-remind-wa')?.addEventListener('click', async () => {
+  const id = ($('#agenda-form-id')?.value || '').trim();
+  const btn = $('#agenda-form-remind-wa');
+  if (!id) return;
+  const orig = btn?.textContent || 'Avisar WhatsApp';
+  if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
+  try {
+    await api(`/api/dashboard/agenda/${encodeURIComponent(id)}/remind`, { method: 'POST', body: JSON.stringify({}) });
+    await loadAgendaView();
+    showToast({ title: 'Lembrete enviado', message: 'Mensagem de confirmação enviada no WhatsApp.', type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Falha ao enviar', message: err.message, type: 'error' });
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = orig; }
   }
@@ -12958,5 +13865,963 @@ function getNotificationEngine() {
   };
   return (getNotificationEngine._instance = apiObj);
 }
+
+// ============================================================================
+// MÓDULO FINANCEIRO COMERCIAL & ROI COM IA
+// ============================================================================
+const financeState = {
+  tab: 'overview',
+  month: new Date().toISOString().slice(0, 7),
+  search: '',
+  status: 'all',
+  paymentMethod: 'all',
+  entries: [],
+  summary: null,
+  settings: null,
+  categories: {
+    receivable: [
+      { id: 'venda', label: 'Venda / Projeto' },
+      { id: 'mensalidade', label: 'Mensalidade / Assinatura' },
+      { id: 'servico', label: 'Serviço / Consultoria' },
+      { id: 'setup', label: 'Implantação / Setup' },
+      { id: 'outros_recebiveis', label: 'Outros Recebimentos' }
+    ],
+    expense: [
+      { id: 'marketing', label: 'Tráfego & Marketing' },
+      { id: 'infraestrutura', label: 'Infraestrutura & Servidores' },
+      { id: 'ferramentas', label: 'Softwares & Ferramentas' },
+      { id: 'equipe', label: 'Equipe & Comissões' },
+      { id: 'impostos', label: 'Taxas & Impostos' },
+      { id: 'operacional', label: 'Despesa Operacional' }
+    ]
+  },
+  paymentMethods: [],
+  gateways: { pixConfigured: false, infinitePayConfigured: false, toolEnabled: false },
+  persistenceMode: 'local',
+  loading: false,
+  deleteConfirmId: ''
+};
+
+function fmtFinBrl(cents) {
+  const val = Number(cents || 0) / 100;
+  return `R$ ${val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function fmtFinDateBr(isoDate) {
+  const raw = String(isoDate || '').slice(0, 10);
+  const parts = raw.split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : raw || '—';
+}
+
+function fmtFinMonthLabel(monthKey) {
+  const m = String(monthKey || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return monthKey || 'Mês atual';
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1));
+  return dt.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+function shiftFinMonth(monthKey, delta) {
+  const m = String(monthKey || '').match(/^(\d{4})-(\d{2})$/);
+  const base = m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + delta, 1)) : new Date();
+  return base.toISOString().slice(0, 7);
+}
+
+function finStatusLabel(status) {
+  if (status === 'paid') return 'Pago';
+  if (status === 'overdue') return 'Em atraso';
+  if (status === 'cancelled') return 'Cancelado';
+  return 'Pendente';
+}
+
+function finMethodLabel(method) {
+  const found = (financeState.paymentMethods || []).find((m) => m.id === method);
+  if (found) return found.label;
+  const map = {
+    pix_copy_paste: 'Pix Copia e Cola',
+    pix_key: 'Chave Pix',
+    checkout: 'InfinitePay',
+    bank_transfer: 'TED / Banco',
+    credit_card: 'Cartão',
+    boleto: 'Boleto',
+    cash: 'Dinheiro',
+    manual: 'Manual'
+  };
+  return map[method] || method || 'Manual';
+}
+
+function finCategoryLabel(entryType, catId) {
+  const list = entryType === 'expense' ? financeState.categories.expense : financeState.categories.receivable;
+  return (list || []).find((c) => c.id === catId)?.label || catId || 'Geral';
+}
+
+function safeFinanceHttpUrl(url) {
+  const raw = String(url || '').trim();
+  return /^https?:\/\//i.test(raw) ? raw : '';
+}
+
+function isFinanceAdmin() {
+  return (ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.admin;
+}
+
+async function loadFinanceView() {
+  const root = $('#finance-view');
+  if (!root || financeState.loading) return;
+  financeState.loading = true;
+  const refreshBtn = $('#finance-refresh-btn');
+  refreshBtn?.classList.add('is-spinning');
+  try {
+    const params = new URLSearchParams();
+    if (financeState.month) params.set('month', financeState.month);
+    if (financeState.status && financeState.status !== 'all') params.set('status', financeState.status);
+    if (financeState.paymentMethod && financeState.paymentMethod !== 'all') params.set('paymentMethod', financeState.paymentMethod);
+    if (financeState.search.trim()) params.set('q', financeState.search.trim());
+    const data = await api(`/api/dashboard/finance?${params.toString()}`);
+    financeState.entries = Array.isArray(data?.entries) ? data.entries : [];
+    financeState.summary = data?.summary || null;
+    financeState.settings = data?.settings || null;
+    if (data?.categories) financeState.categories = data.categories;
+    if (Array.isArray(data?.paymentMethods)) financeState.paymentMethods = data.paymentMethods;
+    if (data?.gateways) financeState.gateways = data.gateways;
+    financeState.persistenceMode = data?.persistenceMode || 'local';
+    renderFinanceView();
+  } catch (err) {
+    showToast({ title: 'Financeiro', message: err?.message || 'Não foi possível carregar os dados financeiros.', type: 'error' });
+  } finally {
+    financeState.loading = false;
+    setTimeout(() => refreshBtn?.classList.remove('is-spinning'), 220);
+  }
+}
+
+function renderFinancePersistenceBadge() {
+  const el = $('#finance-persistence-badge');
+  if (!el) return;
+  const mode = financeState.persistenceMode;
+  el.classList.remove('is-supabase', 'is-projection', 'is-local');
+  if (mode === 'supabase_tables') {
+    el.classList.add('is-supabase');
+    el.innerHTML = '<span class="finance-db-dot"></span><span>Supabase ativo</span>';
+  } else if (mode === 'runtime_projection') {
+    el.classList.add('is-projection');
+    el.innerHTML = '<span class="finance-db-dot"></span><span>Supabase (projeção)</span>';
+  } else {
+    el.classList.add('is-local');
+    el.innerHTML = '<span class="finance-db-dot"></span><span>Armazenamento local</span>';
+  }
+}
+
+function renderFinanceKpis() {
+  const grid = $('#finance-kpi-grid');
+  const s = financeState.summary;
+  if (!grid || !s) return;
+
+  const badge = $('#finance-overdue-count');
+  if (badge) {
+    const overdueCount = Number(s.totalOverdueAllCount || 0);
+    badge.textContent = String(overdueCount);
+    badge.classList.toggle('hidden', overdueCount <= 0);
+  }
+
+  const netClass = s.netBalanceCents > 0 ? 'is-positive' : (s.netBalanceCents < 0 ? 'is-danger' : '');
+  const overdueClass = s.overdueCents > 0 ? 'is-danger' : '';
+  const roiLabel = s.aiRoiMultiple !== null && s.aiRoiMultiple !== undefined
+    ? `ROI IA: ${Number(s.aiRoiMultiple).toLocaleString('pt-BR')}x`
+    : (s.marginPct ? `Margem: ${s.marginPct}%` : 'Sem custo de IA no mês');
+
+  grid.innerHTML = `
+    <div class="finance-kpi-item">
+      <span class="finance-kpi-label">Recebido no Mês</span>
+      <strong class="finance-kpi-val is-positive">${esc(fmtFinBrl(s.receivedCents))}</strong>
+      <span class="finance-kpi-sub">${esc(String(s.receivedCount || 0))} pagamento(s) confirmado(s)</span>
+    </div>
+    <div class="finance-kpi-item">
+      <span class="finance-kpi-label">A Receber</span>
+      <strong class="finance-kpi-val">${esc(fmtFinBrl(s.pendingCents))}</strong>
+      <span class="finance-kpi-sub">${esc(String(s.pendingCount || 0))} cobrança(s) em aberto</span>
+    </div>
+    <div class="finance-kpi-item">
+      <span class="finance-kpi-label">Em Atraso</span>
+      <strong class="finance-kpi-val ${overdueClass}">${esc(fmtFinBrl(s.overdueCents))}</strong>
+      <span class="finance-kpi-sub">${esc(String(s.overdueCount || 0))} no mês · ${esc(String(s.totalOverdueAllCount || 0))} total</span>
+    </div>
+    <div class="finance-kpi-item">
+      <span class="finance-kpi-label">Despesas + Custo IA</span>
+      <strong class="finance-kpi-val">${esc(fmtFinBrl(s.totalOutflowCents))}</strong>
+      <span class="finance-kpi-sub">Operacional ${esc(fmtFinBrl(s.expensesTotalCents))} · IA ${esc(fmtFinBrl(s.aiCostBrlCents))}</span>
+    </div>
+    <div class="finance-kpi-item">
+      <span class="finance-kpi-label">Lucro Líquido</span>
+      <strong class="finance-kpi-val ${netClass}">${esc(fmtFinBrl(s.netBalanceCents))}</strong>
+      <span class="finance-kpi-sub">${esc(roiLabel)}</span>
+    </div>
+  `;
+}
+
+function renderFinanceSidebar() {
+  const s = financeState.summary;
+  const upEl = $('#finance-upcoming-list');
+  const roiEl = $('#finance-ai-roi-panel');
+  const rateSub = $('#finance-ai-rate-sub');
+  if (!s) return;
+
+  if (rateSub) {
+    rateSub.textContent = `Cotação USD → BRL: R$ ${Number(s.usdToBrlRate || 5.8).toFixed(2).replace('.', ',')}`;
+  }
+
+  if (upEl) {
+    const items = Array.isArray(s.upcoming) ? s.upcoming : [];
+    if (!items.length) {
+      upEl.innerHTML = '<div class="finance-empty-state">Nenhuma cobrança vencendo nos próximos 14 dias.</div>';
+    } else {
+      upEl.innerHTML = items.map((item) => {
+        const isOver = item.effectiveStatus === 'overdue';
+        const diffLabel = item.daysDiff < 0
+          ? `${Math.abs(item.daysDiff)}d em atraso`
+          : (item.daysDiff === 0 ? 'Vence hoje' : `Vence em ${item.daysDiff}d`);
+        return `
+          <div class="finance-up-item ${isOver ? 'is-overdue' : ''}">
+            <div class="finance-up-info">
+              <div class="finance-up-title">${esc(item.title)}</div>
+              <div class="finance-up-meta ${isOver ? 'is-overdue' : ''}">${esc(diffLabel)} · ${esc(fmtFinBrl(item.amountCents))}</div>
+            </div>
+            <div class="finance-row-actions">
+              <button type="button" class="finance-row-btn is-pay" data-fin-action="pay" data-fin-id="${esc(item.id)}" title="Dar baixa como pago">Baixar</button>
+              ${item.phone ? `<button type="button" class="finance-row-btn is-wa" data-fin-action="remind" data-fin-id="${esc(item.id)}" title="Enviar lembrete via WhatsApp">WA</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  if (roiEl) {
+    const multText = s.aiRoiMultiple !== null && s.aiRoiMultiple !== undefined
+      ? `${Number(s.aiRoiMultiple).toLocaleString('pt-BR')}x`
+      : '—';
+    const models = Array.isArray(s.aiModelsBreakdown) ? s.aiModelsBreakdown : [];
+    const modelsHtml = models.length
+      ? models.map((m) => `
+          <div class="finance-roi-row">
+            <span>${esc(m.model)} (${esc(String(m.calls))})</span>
+            <strong>${esc(fmtFinBrl(m.costBrlCents))}</strong>
+          </div>
+        `).join('')
+      : '<div class="finance-roi-row"><span>Nenhuma chamada tarifada registrada no mês.</span></div>';
+
+    roiEl.innerHTML = `
+      <div class="finance-roi-headline">
+        <div>
+          <span style="font-size:11.5px;color:var(--text-muted);display:block;">Retorno sobre Custo de IA</span>
+          <strong class="finance-roi-mult">${esc(multText)}</strong>
+        </div>
+        <div style="text-align:right;">
+          <span style="font-size:11px;color:var(--text-muted);display:block;">Custo IA (mês)</span>
+          <strong style="font-family:var(--font-mono);font-size:13px;">$${Number(s.aiCostUsd || 0).toFixed(4)} (${esc(fmtFinBrl(s.aiCostBrlCents))})</strong>
+        </div>
+      </div>
+      <div class="finance-roi-row">
+        <span>Receita confirmada</span>
+        <strong>${esc(fmtFinBrl(s.receivedCents))}</strong>
+      </div>
+      <div class="finance-roi-row">
+        <span>Saldo projetado (c/ a receber)</span>
+        <strong>${esc(fmtFinBrl(s.projectedBalanceCents))}</strong>
+      </div>
+      ${modelsHtml}
+    `;
+  }
+}
+
+function renderFinanceOverviewTab() {
+  const s = financeState.summary;
+  if (!s) return '<div class="finance-card"><div class="finance-empty-state">Carregando indicadores financeiros…</div></div>';
+  const series = Array.isArray(s.monthlySeries) ? s.monthlySeries : [];
+  const maxVal = Math.max(100, ...series.map((b) => Math.max(b.receivedCents, b.pendingCents, b.expenseCents)));
+
+  const barsHtml = series.map((b) => {
+    const recH = Math.max(3, Math.round((b.receivedCents / maxVal) * 124));
+    const pendH = Math.max(3, Math.round((b.pendingCents / maxVal) * 124));
+    const expH = Math.max(3, Math.round((b.expenseCents / maxVal) * 124));
+    return `
+      <div class="finance-bar-col" title="${esc(b.label)} · Recebido ${esc(fmtFinBrl(b.receivedCents))} · A receber ${esc(fmtFinBrl(b.pendingCents))} · Despesas ${esc(fmtFinBrl(b.expenseCents))}">
+        <div class="finance-bar-group">
+          <div class="finance-bar is-rec" style="height:${recH}px;"></div>
+          <div class="finance-bar is-pend" style="height:${pendH}px;"></div>
+          <div class="finance-bar is-exp" style="height:${expH}px;"></div>
+        </div>
+        <span class="finance-bar-label">${esc(b.label)}</span>
+        <span class="finance-bar-val">${esc(fmtFinBrl(b.receivedCents))}</span>
+      </div>
+    `;
+  }).join('');
+
+  const buildCatRows = (map, entryType) => {
+    const pairs = Object.entries(map || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    if (!pairs.length) return '<div class="finance-empty-state">Sem movimentações registradas neste mês.</div>';
+    const total = pairs.reduce((acc, [, v]) => acc + v, 0) || 1;
+    return pairs.map(([catId, cents]) => {
+      const pct = Math.max(4, Math.round((cents / total) * 100));
+      return `
+        <div class="finance-cat-row">
+          <div class="finance-cat-meta">
+            <span>${esc(finCategoryLabel(entryType, catId))}</span>
+            <strong>${esc(fmtFinBrl(cents))} (${pct}%)</strong>
+          </div>
+          <div class="finance-cat-track">
+            <div class="finance-cat-fill ${entryType === 'expense' ? 'is-expense' : ''}" style="width:${pct}%"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  };
+
+  const recentEntries = (financeState.entries || []).slice(0, 8);
+  return `
+    <div class="finance-card">
+      <div class="finance-card-head">
+        <div>
+          <strong>Fluxo de Caixa (Últimos 6 Meses)</strong>
+          <span>Comparativo mensal entre receita confirmada, valores em aberto e despesas</span>
+        </div>
+        <div class="finance-chart-legend">
+          <span><i class="finance-legend-dot" style="background:#10b981;"></i>Recebido</span>
+          <span><i class="finance-legend-dot" style="background:rgba(59,130,246,0.65);"></i>A receber</span>
+          <span><i class="finance-legend-dot" style="background:rgba(239,68,68,0.8);"></i>Despesas</span>
+        </div>
+      </div>
+      <div class="finance-bars-grid">${barsHtml}</div>
+    </div>
+
+    <div class="finance-split-grid">
+      <div class="finance-card">
+        <div class="finance-card-head">
+          <div>
+            <strong>Receitas por Categoria</strong>
+            <span>Distribuição dos recebimentos confirmados no mês</span>
+          </div>
+        </div>
+        <div class="finance-cat-list">${buildCatRows(s.categoryTotals?.receivable, 'receivable')}</div>
+      </div>
+
+      <div class="finance-card">
+        <div class="finance-card-head">
+          <div>
+            <strong>Despesas por Categoria</strong>
+            <span>Custos operacionais lançados no período</span>
+          </div>
+        </div>
+        <div class="finance-cat-list">${buildCatRows(s.categoryTotals?.expense, 'expense')}</div>
+      </div>
+    </div>
+
+    <div class="finance-card">
+      <div class="finance-card-head">
+        <div>
+          <strong>Últimos Lançamentos do Período</strong>
+          <span>Visão rápida com ações diretas de baixa, verificação e envio</span>
+        </div>
+      </div>
+      ${renderFinanceTableMarkup(recentEntries, 'all')}
+    </div>
+  `;
+}
+
+function renderFinanceTableMarkup(entries, mode = 'receivable') {
+  if (!entries.length) {
+    const msg = mode === 'expense'
+      ? 'Nenhuma despesa encontrada para os filtros selecionados.'
+      : 'Nenhuma cobrança encontrada para este período ou filtro.';
+    return `<div class="finance-empty-state">${esc(msg)}</div>`;
+  }
+  const admin = isFinanceAdmin();
+  const rows = entries.map((e) => {
+    const st = e.effectiveStatus || e.status || 'pending';
+    const isExp = e.entryType === 'expense';
+    const safeLink = safeFinanceHttpUrl(e.checkoutUrl || e.paymentUrl);
+    const canVerify = !isExp && st !== 'paid' && Boolean(e.orderNsu) && e.paymentMethod === 'checkout';
+    const canCopyPix = !isExp && Boolean(e.pixPayload || safeLink);
+    const canRemind = !isExp && st !== 'paid' && st !== 'cancelled' && Boolean(e.phone);
+    const canPay = st !== 'paid' && st !== 'cancelled' && (!isExp || admin);
+    const canEdit = !isExp || admin;
+
+    return `
+      <tr>
+        <td>
+          <div class="finance-entry-title">${esc(e.title)}</div>
+          <div class="finance-entry-sub">
+            ${esc(finCategoryLabel(e.entryType, e.category))}
+            ${e.clientName ? ` · ${esc(e.clientName)}` : (e.phone ? ` · +${esc(e.phone)}` : '')}
+            ${e.orderNsu ? ` · NSU ${esc(e.orderNsu)}` : ''}
+          </div>
+        </td>
+        <td>
+          <span class="finance-status-text is-${esc(st)}">
+            <span class="finance-status-dot"></span>
+            <span>${esc(finStatusLabel(st))}</span>
+          </span>
+        </td>
+        <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">${esc(fmtFinDateBr(e.dueDate))}</td>
+        <td style="white-space:nowrap;">${esc(finMethodLabel(e.paymentMethod))}</td>
+        <td class="finance-money-cell ${isExp ? 'is-expense' : (st === 'paid' ? 'is-paid' : '')}">
+          ${isExp ? '− ' : ''}${esc(fmtFinBrl(e.amountCents))}
+        </td>
+        <td>
+          <div class="finance-row-actions">
+            ${canPay ? `<button type="button" class="finance-row-btn is-pay" data-fin-action="pay" data-fin-id="${esc(e.id)}">Baixar</button>` : ''}
+            ${canVerify ? `<button type="button" class="finance-row-btn" data-fin-action="verify" data-fin-id="${esc(e.id)}">Verificar</button>` : ''}
+            ${canCopyPix ? `<button type="button" class="finance-row-btn" data-fin-action="copy" data-fin-id="${esc(e.id)}">${e.pixPayload ? 'Copiar Pix' : 'Copiar Link'}</button>` : ''}
+            ${canRemind ? `<button type="button" class="finance-row-btn is-wa" data-fin-action="remind" data-fin-id="${esc(e.id)}">Cobrar WA</button>` : ''}
+            ${canEdit ? `<button type="button" class="finance-row-btn" data-fin-action="edit" data-fin-id="${esc(e.id)}">Editar</button>` : ''}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  return `
+    <div class="finance-table-wrap">
+      <table class="finance-table">
+        <thead>
+          <tr>
+            <th>Descrição / Cliente</th>
+            <th>Status</th>
+            <th>Vencimento</th>
+            <th>Método</th>
+            <th>Valor</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderFinanceSettingsTab() {
+  const cfg = financeState.settings || {};
+  const gw = financeState.gateways || {};
+  return `
+    <div class="finance-settings-grid">
+      <div class="finance-card finance-settings-card">
+        <div class="finance-card-head">
+          <div>
+            <strong>Integração CRM &amp; Conversão</strong>
+            <span>Automação de cobranças ao fechar vendas e cotação do dólar para ROI de IA</span>
+          </div>
+        </div>
+        <label class="toggle-field">
+          <input type="checkbox" id="fin-cfg-auto-won" ${cfg.autoChargeOnWon !== false ? 'checked' : ''} />
+          <span>Gerar cobrança automaticamente quando lead for marcado como Ganho no CRM</span>
+        </label>
+        <div class="crm-modal-grid">
+          <label class="modal-field">
+            <span>Prazo padrão de vencimento (dias)</span>
+            <input type="number" id="fin-cfg-due-days" min="0" max="90" value="${esc(String(cfg.defaultDueDays ?? 3))}" class="kanban-stage-select" />
+          </label>
+          <label class="modal-field">
+            <span>Cotação USD → BRL (Custo IA)</span>
+            <input type="text" id="fin-cfg-usd-rate" value="${esc(String(cfg.usdToBrlRate ?? 5.8).replace('.', ','))}" class="kanban-stage-select" />
+          </label>
+        </div>
+        <label class="modal-field">
+          <span>Método padrão ao gerar cobrança automática</span>
+          <select id="fin-cfg-default-method" class="kanban-stage-select">
+            <option value="manual" ${cfg.defaultPaymentMethod === 'manual' ? 'selected' : ''}>Manual / Registro interno</option>
+            <option value="pix_copy_paste" ${cfg.defaultPaymentMethod === 'pix_copy_paste' ? 'selected' : ''}>Pix Copia e Cola</option>
+            <option value="checkout" ${cfg.defaultPaymentMethod === 'checkout' ? 'selected' : ''}>Checkout InfinitePay</option>
+          </select>
+        </label>
+        <div style="font-size:12px;color:var(--text-muted);line-height:1.5;">
+          Status dos gateways configurados em <strong>Ferramentas → gerenciar_cobranca_pagamento</strong>:
+          Pix ${gw.pixConfigured ? 'configurado' : 'não configurado'} · InfinitePay ${gw.infinitePayConfigured ? 'configurado' : 'não configurado'}.
+        </div>
+      </div>
+
+      <div class="finance-card finance-settings-card">
+        <div class="finance-card-head">
+          <div>
+            <strong>Lembretes Automáticos via WhatsApp</strong>
+            <span>Respeita expediente comercial, lista de supressão e filtro de segurança da Lia</span>
+          </div>
+        </div>
+        <label class="toggle-field">
+          <input type="checkbox" id="fin-cfg-wa-enabled" ${cfg.whatsappReminderEnabled ? 'checked' : ''} />
+          <span>Ativar envio automático de lembretes de vencimento pelo WhatsApp</span>
+        </label>
+        <div class="crm-modal-grid">
+          <label class="modal-field">
+            <span>Avisar antes do vencimento (dias)</span>
+            <input type="number" id="fin-cfg-days-before" min="0" max="30" value="${esc(String(cfg.reminderDaysBefore ?? 2))}" class="kanban-stage-select" />
+          </label>
+          <label class="modal-field">
+            <span>Avisar após atraso (dias)</span>
+            <input type="number" id="fin-cfg-days-overdue" min="0" max="60" value="${esc(String(cfg.reminderDaysOverdue ?? 3))}" class="kanban-stage-select" />
+          </label>
+        </div>
+        <label class="toggle-field">
+          <input type="checkbox" id="fin-cfg-on-due" ${cfg.reminderOnDueDate !== false ? 'checked' : ''} />
+          <span>Enviar aviso também no dia do vencimento</span>
+        </label>
+        <label class="modal-field">
+          <span>Modelo personalizado (opcional: {nome}, {titulo}, {valor}, {vencimento}, {link})</span>
+          <textarea id="fin-cfg-template" class="kanban-stage-select" style="min-height:74px;" placeholder="Deixe vazio para usar o modelo padrão seguro da Lia...">${esc(cfg.reminderTemplate || '')}</textarea>
+        </label>
+      </div>
+    </div>
+
+    <div class="finance-card">
+      <div class="finance-settings-actions">
+        <button type="button" class="btn-handoff" id="fin-cfg-run-reminders">Executar verificação de lembretes agora</button>
+        <button type="button" class="btn-handoff primary" id="fin-cfg-save-btn">Salvar Configurações Financeiras</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderFinanceView() {
+  renderFinancePersistenceBadge();
+  renderFinanceKpis();
+  renderFinanceSidebar();
+
+  const periodEl = $('#finance-period-label');
+  if (periodEl) periodEl.textContent = fmtFinMonthLabel(financeState.month);
+
+  document.querySelectorAll('#finance-tab-switcher [data-finance-tab]').forEach((btn) => {
+    const active = btn.getAttribute('data-finance-tab') === financeState.tab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  const filtersBar = $('#finance-filters-bar');
+  if (filtersBar) filtersBar.classList.toggle('hidden', financeState.tab === 'settings');
+
+  const workspace = $('#finance-workspace');
+  const sidebar = $('#finance-sidebar');
+  if (workspace && sidebar) {
+    const hideSide = financeState.tab === 'settings';
+    sidebar.classList.toggle('hidden', hideSide);
+    workspace.classList.toggle('is-full-width', hideSide);
+  }
+
+  const canvas = $('#finance-canvas');
+  if (!canvas) return;
+
+  if (financeState.tab === 'overview') {
+    canvas.innerHTML = renderFinanceOverviewTab();
+  } else if (financeState.tab === 'receivables') {
+    const list = (financeState.entries || []).filter((e) => e.entryType === 'receivable');
+    canvas.innerHTML = `
+      <div class="finance-card">
+        <div class="finance-card-head">
+          <div>
+            <strong>Contas a Receber &amp; Cobranças (${list.length})</strong>
+            <span>Pedidos Pix, InfinitePay, vendas ganhas no CRM e lançamentos manuais</span>
+          </div>
+        </div>
+        ${renderFinanceTableMarkup(list, 'receivable')}
+      </div>
+    `;
+  } else if (financeState.tab === 'expenses') {
+    const list = (financeState.entries || []).filter((e) => e.entryType === 'expense');
+    canvas.innerHTML = `
+      <div class="finance-card">
+        <div class="finance-card-head">
+          <div>
+            <strong>Despesas Operacionais (${list.length})</strong>
+            <span>Tráfego, infraestrutura, ferramentas, equipe e taxas da operação</span>
+          </div>
+        </div>
+        ${renderFinanceTableMarkup(list, 'expense')}
+      </div>
+    `;
+  } else if (financeState.tab === 'settings') {
+    canvas.innerHTML = renderFinanceSettingsTab();
+    $('#fin-cfg-save-btn')?.addEventListener('click', saveFinanceSettings);
+    $('#fin-cfg-run-reminders')?.addEventListener('click', runFinanceRemindersNow);
+  }
+}
+
+function populateFinanceCategorySelect(entryType, selectedCat = '') {
+  const sel = $('#finance-form-category');
+  if (!sel) return;
+  const list = entryType === 'expense' ? financeState.categories.expense : financeState.categories.receivable;
+  sel.innerHTML = (list || []).map((c) => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('');
+  if (selectedCat && (list || []).some((c) => c.id === selectedCat)) {
+    sel.value = selectedCat;
+  }
+}
+
+function populateFinanceLeadPicker() {
+  const sel = $('#finance-form-lead-picker');
+  if (!sel) return;
+  const sessions = Array.isArray(state.sessions) ? state.sessions : [];
+  const realLeads = sessions
+    .filter((s) => s?.phone && !String(s.phone).startsWith('sim:') && s.origin !== 'simulation')
+    .slice(0, 150);
+  sel.innerHTML = '<option value="">Selecionar contato do CRM...</option>' + realLeads.map((s) => {
+    const label = `${s.clientName || s.name || s.phone} (${s.phone})${Number(s.dealValue || 0) > 0 ? ` · R$ ${Number(s.dealValue).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : ''}`;
+    return `<option value="${esc(s.phone)}">${esc(label)}</option>`;
+  }).join('');
+}
+
+function setFinanceModalType(entryType, selectedCategory = '') {
+  const safeType = entryType === 'expense' && isFinanceAdmin() ? 'expense' : 'receivable';
+  const hidden = $('#finance-form-entry-type');
+  if (hidden) hidden.value = safeType;
+  document.querySelectorAll('#finance-form-type-toggle [data-fin-type]').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-fin-type') === safeType);
+  });
+  const recFields = $('#finance-receivable-fields');
+  if (recFields) recFields.classList.toggle('hidden', safeType === 'expense');
+  populateFinanceCategorySelect(safeType, selectedCategory);
+}
+
+function openFinanceModal(entry = null, defaultType = 'receivable') {
+  const modal = $('#finance-modal');
+  if (!modal) return;
+  financeState.deleteConfirmId = '';
+  populateFinanceLeadPicker();
+
+  const isEdit = Boolean(entry?.id);
+  const type = isEdit ? entry.entryType : (defaultType === 'expense' && isFinanceAdmin() ? 'expense' : 'receivable');
+  $('#finance-form-id').value = isEdit ? entry.id : '';
+  $('#finance-modal-title').textContent = isEdit
+    ? (type === 'expense' ? 'Editar Despesa' : 'Editar Cobrança')
+    : (type === 'expense' ? 'Nova Despesa Operacional' : 'Nova Cobrança');
+
+  const toggleWrap = $('#finance-form-type-toggle');
+  if (toggleWrap) toggleWrap.classList.toggle('hidden', isEdit || !isFinanceAdmin());
+
+  const gwRow = $('#finance-gateway-row');
+  if (gwRow) gwRow.classList.toggle('hidden', isEdit);
+
+  setFinanceModalType(type, entry?.category || '');
+
+  $('#finance-form-title').value = entry?.title || '';
+  $('#finance-form-amount').value = entry?.amountCents
+    ? (Number(entry.amountCents) / 100).toFixed(2).replace('.', ',')
+    : '';
+  const defaultDue = new Date(Date.now() + Number(financeState.settings?.defaultDueDays ?? 3) * 86400000).toISOString().slice(0, 10);
+  $('#finance-form-due').value = entry?.dueDate || (type === 'expense' ? new Date().toISOString().slice(0, 10) : defaultDue);
+  $('#finance-form-status').value = entry?.status === 'paid' || entry?.status === 'cancelled' ? entry.status : 'pending';
+  $('#finance-form-client').value = entry?.clientName || '';
+  $('#finance-form-phone').value = entry?.phone || '';
+  $('#finance-form-lead-picker').value = '';
+  $('#finance-form-gateway').value = 'none';
+  $('#finance-form-method').value = entry?.paymentMethod || 'manual';
+  $('#finance-form-recurring').value = entry?.recurringMode || 'none';
+  $('#finance-form-notes').value = entry?.notes || '';
+
+  const delBtn = $('#finance-form-delete');
+  if (delBtn) {
+    delBtn.classList.toggle('hidden', !isEdit || !isFinanceAdmin());
+    delBtn.textContent = 'Excluir';
+  }
+
+  modal.classList.remove('hidden');
+  setTimeout(() => $('#finance-form-title')?.focus(), 40);
+}
+
+function closeFinanceModal() {
+  $('#finance-modal')?.classList.add('hidden');
+  financeState.deleteConfirmId = '';
+}
+
+async function saveFinanceModal() {
+  const id = String($('#finance-form-id')?.value || '').trim();
+  const entryType = String($('#finance-form-entry-type')?.value || 'receivable');
+  const title = String($('#finance-form-title')?.value || '').trim();
+  const amount = String($('#finance-form-amount')?.value || '').trim();
+  const dueDate = String($('#finance-form-due')?.value || '').trim();
+  const category = String($('#finance-form-category')?.value || '').trim();
+  const status = String($('#finance-form-status')?.value || 'pending').trim();
+  const clientName = String($('#finance-form-client')?.value || '').trim();
+  const phone = String($('#finance-form-phone')?.value || '').trim();
+  const generateGateway = String($('#finance-form-gateway')?.value || 'none').trim();
+  const paymentMethod = String($('#finance-form-method')?.value || 'manual').trim();
+  const recurringMode = String($('#finance-form-recurring')?.value || 'none').trim();
+  const notes = String($('#finance-form-notes')?.value || '').trim();
+
+  if (!title || !amount) {
+    showToast({ title: 'Campos obrigatórios', message: 'Informe título e valor do lançamento.', type: 'warning' });
+    return;
+  }
+
+  const saveBtn = $('#finance-form-save');
+  const orig = saveBtn?.textContent || 'Salvar Lançamento';
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Salvando…'; }
+
+  try {
+    if (id) {
+      await api(`/api/dashboard/finance/entries/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title, amount, dueDate, category, status, clientName, phone, paymentMethod, recurringMode, notes })
+      });
+      showToast({ title: 'Lançamento atualizado', message: title, type: 'success' });
+    } else {
+      const res = await api('/api/dashboard/finance/entries', {
+        method: 'POST',
+        body: JSON.stringify({
+          entryType,
+          title,
+          amount,
+          dueDate,
+          category,
+          status,
+          clientName,
+          phone,
+          paymentMethod,
+          generateGateway: generateGateway !== 'none' ? generateGateway : '',
+          recurringMode,
+          notes
+        })
+      });
+      if (res?.gatewayWarning) {
+        showToast({ title: 'Cobrança salva (aviso gateway)', message: res.gatewayWarning, type: 'warning' });
+      } else if (res?.gatewayResult?.paymentUrl || res?.gatewayResult?.pixCopiaECola) {
+        showToast({ title: 'Cobrança e pagamento gerados', message: 'Link/Pix salvo e pronto para envio.', type: 'success' });
+      } else {
+        showToast({ title: 'Lançamento criado', message: title, type: 'success' });
+      }
+    }
+    closeFinanceModal();
+    await loadFinanceView();
+  } catch (err) {
+    showToast({ title: 'Erro ao salvar', message: err?.message || 'Não foi possível salvar o lançamento.', type: 'error' });
+  } finally {
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = orig; }
+  }
+}
+
+async function deleteFinanceModalEntry() {
+  const id = String($('#finance-form-id')?.value || '').trim();
+  const delBtn = $('#finance-form-delete');
+  if (!id || !delBtn) return;
+  if (financeState.deleteConfirmId !== id) {
+    financeState.deleteConfirmId = id;
+    delBtn.textContent = 'Confirmar exclusão?';
+    return;
+  }
+  delBtn.disabled = true;
+  try {
+    await api(`/api/dashboard/finance/entries/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    showToast({ title: 'Lançamento excluído', message: 'Registro removido do financeiro.', type: 'success' });
+    closeFinanceModal();
+    await loadFinanceView();
+  } catch (err) {
+    showToast({ title: 'Erro ao excluir', message: err?.message || 'Não foi possível excluir.', type: 'error' });
+  } finally {
+    delBtn.disabled = false;
+    delBtn.textContent = 'Excluir';
+    financeState.deleteConfirmId = '';
+  }
+}
+
+async function saveFinanceSettings() {
+  const btn = $('#fin-cfg-save-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
+  try {
+    await api('/api/dashboard/finance/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        autoChargeOnWon: Boolean($('#fin-cfg-auto-won')?.checked),
+        defaultDueDays: Number($('#fin-cfg-due-days')?.value || 3),
+        usdToBrlRate: Number(String($('#fin-cfg-usd-rate')?.value || '5.8').replace(',', '.')),
+        defaultPaymentMethod: String($('#fin-cfg-default-method')?.value || 'manual'),
+        whatsappReminderEnabled: Boolean($('#fin-cfg-wa-enabled')?.checked),
+        reminderDaysBefore: Number($('#fin-cfg-days-before')?.value || 2),
+        reminderOnDueDate: Boolean($('#fin-cfg-on-due')?.checked),
+        reminderDaysOverdue: Number($('#fin-cfg-days-overdue')?.value || 3),
+        reminderTemplate: String($('#fin-cfg-template')?.value || '').trim()
+      })
+    });
+    showToast({ title: 'Configurações salvas', message: 'Regras financeiras atualizadas no banco.', type: 'success' });
+    await loadFinanceView();
+  } catch (err) {
+    showToast({ title: 'Erro ao salvar', message: err?.message || 'Verifique sua permissão de administrador.', type: 'error' });
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Salvar Configurações Financeiras'; }
+  }
+}
+
+async function runFinanceRemindersNow() {
+  const btn = $('#fin-cfg-run-reminders');
+  if (btn) { btn.disabled = true; btn.textContent = 'Verificando…'; }
+  try {
+    const res = await api('/api/dashboard/finance/reminders/run', { method: 'POST', body: '{}' });
+    const msg = res?.skipped === 'disabled'
+      ? 'Ative e salve os lembretes automáticos antes de executar.'
+      : (res?.skipped === 'outside_business_hours'
+        ? 'Fora do horário comercial configurado.'
+        : `${Number(res?.sent || 0)} lembrete(s) enviado(s).`);
+    showToast({ title: 'Verificação de lembretes', message: msg, type: 'info' });
+    await loadFinanceView();
+  } catch (err) {
+    showToast({ title: 'Erro', message: err?.message || 'Falha ao executar lembretes.', type: 'error' });
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Executar verificação de lembretes agora'; }
+  }
+}
+
+async function downloadFinanceCsv() {
+  const btn = $('#finance-export-csv-btn');
+  const orig = btn?.textContent || 'Exportar CSV';
+  if (btn) { btn.disabled = true; btn.textContent = 'Exportando…'; }
+  try {
+    await syncSession();
+    const headers = {};
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    const params = new URLSearchParams();
+    if (financeState.month) params.set('month', financeState.month);
+    if (financeState.status !== 'all') params.set('status', financeState.status);
+    if (financeState.paymentMethod !== 'all') params.set('paymentMethod', financeState.paymentMethod);
+    if (financeState.search.trim()) params.set('q', financeState.search.trim());
+    const resp = await fetch(`${API_BASE}/api/dashboard/finance/export.csv?${params.toString()}`, { headers });
+    if (!resp.ok) throw new Error(`Falha ao exportar (${resp.status})`);
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `financeiro-${financeState.month || 'lia'}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast({ title: 'CSV exportado', message: 'Planilha financeira baixada com sucesso.', type: 'success' });
+  } catch (err) {
+    showToast({ title: 'Erro na exportação', message: err?.message || 'Falha ao exportar CSV.', type: 'error' });
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+  }
+}
+
+async function handleFinanceRowAction(action, id) {
+  const entry = (financeState.entries || []).find((e) => e.id === id)
+    || (financeState.summary?.upcoming || []).find((e) => e.id === id);
+  if (!entry) return;
+
+  if (action === 'edit') {
+    openFinanceModal(entry, entry.entryType);
+    return;
+  }
+  if (action === 'copy') {
+    const text = entry.pixPayload || entry.checkoutUrl || entry.paymentUrl || '';
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast({ title: 'Copiado', message: entry.pixPayload ? 'Código Pix Copia e Cola copiado.' : 'Link de pagamento copiado.', type: 'success' });
+    } catch {
+      showToast({ title: 'Link disponível', message: text.slice(0, 120), type: 'info' });
+    }
+    return;
+  }
+  if (action === 'pay') {
+    try {
+      await api(`/api/dashboard/finance/entries/${encodeURIComponent(id)}/mark-paid`, { method: 'POST', body: '{}' });
+      showToast({ title: 'Baixa registrada', message: `${entry.title} marcado como pago.`, type: 'success' });
+      await loadFinanceView();
+    } catch (err) {
+      showToast({ title: 'Erro ao dar baixa', message: err?.message || 'Tente novamente.', type: 'error' });
+    }
+    return;
+  }
+  if (action === 'verify') {
+    try {
+      const res = await api(`/api/dashboard/finance/entries/${encodeURIComponent(id)}/check-payment`, { method: 'POST', body: '{}' });
+      showToast({
+        title: res?.paid ? 'Pagamento confirmado!' : 'Ainda pendente',
+        message: res?.paid ? 'Baixa conciliada automaticamente com a InfinitePay.' : 'O pagamento ainda não consta como aprovado na InfinitePay.',
+        type: res?.paid ? 'success' : 'info'
+      });
+      if (res?.paid) await loadFinanceView();
+    } catch (err) {
+      showToast({ title: 'Erro na consulta', message: err?.message || 'Falha ao consultar InfinitePay.', type: 'error' });
+    }
+    return;
+  }
+  if (action === 'remind') {
+    try {
+      await api(`/api/dashboard/finance/entries/${encodeURIComponent(id)}/remind-wa`, { method: 'POST', body: '{}' });
+      showToast({ title: 'Cobrança enviada', message: 'Lembrete entregue no WhatsApp do cliente.', type: 'success' });
+      await loadFinanceView();
+    } catch (err) {
+      showToast({ title: 'Envio bloqueado', message: err?.message || 'Não foi possível enviar o lembrete.', type: 'error' });
+    }
+  }
+}
+
+// Event bindings do módulo Financeiro
+$('#finance-refresh-btn')?.addEventListener('click', () => loadFinanceView().catch(() => {}));
+$('#finance-export-csv-btn')?.addEventListener('click', () => downloadFinanceCsv());
+$('#finance-new-receivable-btn')?.addEventListener('click', () => openFinanceModal(null, 'receivable'));
+$('#finance-new-expense-btn')?.addEventListener('click', () => openFinanceModal(null, 'expense'));
+$('#finance-month-prev')?.addEventListener('click', () => {
+  financeState.month = shiftFinMonth(financeState.month, -1);
+  loadFinanceView().catch(() => {});
+});
+$('#finance-month-next')?.addEventListener('click', () => {
+  financeState.month = shiftFinMonth(financeState.month, 1);
+  loadFinanceView().catch(() => {});
+});
+$('#finance-month-current')?.addEventListener('click', () => {
+  financeState.month = new Date().toISOString().slice(0, 7);
+  loadFinanceView().catch(() => {});
+});
+$('#finance-tab-switcher')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-finance-tab]');
+  if (!btn) return;
+  financeState.tab = btn.getAttribute('data-finance-tab') || 'overview';
+  renderFinanceView();
+});
+
+let financeSearchTimer = null;
+$('#finance-search')?.addEventListener('input', (e) => {
+  financeState.search = e.target.value || '';
+  clearTimeout(financeSearchTimer);
+  financeSearchTimer = setTimeout(() => loadFinanceView().catch(() => {}), 260);
+});
+$('#finance-status-filter')?.addEventListener('change', (e) => {
+  financeState.status = e.target.value || 'all';
+  loadFinanceView().catch(() => {});
+});
+$('#finance-method-filter')?.addEventListener('change', (e) => {
+  financeState.paymentMethod = e.target.value || 'all';
+  loadFinanceView().catch(() => {});
+});
+
+$('#finance-view')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-fin-action]');
+  if (!btn) return;
+  const action = btn.getAttribute('data-fin-action');
+  const id = btn.getAttribute('data-fin-id');
+  if (action && id) void handleFinanceRowAction(action, id);
+});
+
+$('#finance-form-type-toggle')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-fin-type]');
+  if (!btn) return;
+  setFinanceModalType(btn.getAttribute('data-fin-type') || 'receivable');
+});
+$('#finance-form-lead-picker')?.addEventListener('change', (e) => {
+  const phone = e.target.value;
+  if (!phone) return;
+  const s = (state.sessions || []).find((item) => item.phone === phone);
+  if (!s) return;
+  $('#finance-form-phone').value = s.phone || '';
+  if (!$('#finance-form-client').value) $('#finance-form-client').value = s.clientName || s.name || '';
+  if (!$('#finance-form-amount').value && Number(s.dealValue || 0) > 0) {
+    $('#finance-form-amount').value = Number(s.dealValue).toFixed(2).replace('.', ',');
+  }
+  if (!$('#finance-form-title').value) {
+    $('#finance-form-title').value = `Cobrança · ${s.clientName || s.name || s.phone}`;
+  }
+});
+$('#finance-modal-close')?.addEventListener('click', closeFinanceModal);
+$('#finance-form-cancel-btn')?.addEventListener('click', closeFinanceModal);
+$('#finance-form-save')?.addEventListener('click', () => void saveFinanceModal());
+$('#finance-form-delete')?.addEventListener('click', () => void deleteFinanceModalEntry());
+$('#finance-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('#finance-modal')) closeFinanceModal();
+});
+
 
 

@@ -60,6 +60,8 @@ export async function processInfinitePayWebhook({
   payload = {},
   orderStore = infinitePayOrders,
   store = null,
+  financeStore = null,
+  notificationHub = null,
   getHumanPhone = null,
   sendText = defaultSendText,
   checkPayment = checkInfinitePayPayment,
@@ -118,7 +120,31 @@ export async function processInfinitePayWebhook({
         receiptUrl
       });
 
+      const activeFinanceStore = financeStore || store?.financeStore || null;
+      if (activeFinanceStore?.syncPaymentOrder) {
+        await activeFinanceStore.syncPaymentOrder(
+          updated || {
+            ...order,
+            status: 'paid',
+            paidAmountCents,
+            captureMethod,
+            transactionNsu,
+            slug,
+            paidAt: new Date().toISOString()
+          }
+        ).catch(() => {});
+      }
+
       const valorFmt = formatBrlFromCents(updated?.paidAmountCents || paidAmountCents);
+      notificationHub?.emit?.({
+        type: 'system_alert',
+        severity: 'success',
+        title: 'Pagamento InfinitePay confirmado',
+        body: `${valorFmt}${order.clientName ? ` · ${order.clientName}` : ''}${order.description ? ` (${order.description})` : ''}`,
+        view: 'finance',
+        dedupeKey: `infinitepay-paid:${orderNsu}`,
+        dedupeWindowMs: 30000
+      });
       const methodLabel = captureMethod === 'credit_card' ? 'Cartão de Crédito' : 'Pix';
       const clientPhone = String(order.phone || '').replace(/\D/g, '');
 
@@ -175,6 +201,8 @@ export async function handleInfinitePayWebhookRoute({
   res,
   u,
   store,
+  financeStore = null,
+  notificationHub = null,
   getHumanPhone,
   orderStore = infinitePayOrders,
   sendText = defaultSendText,
@@ -200,6 +228,8 @@ export async function handleInfinitePayWebhookRoute({
     payload,
     orderStore,
     store,
+    financeStore,
+    notificationHub,
     getHumanPhone,
     sendText,
     checkPayment

@@ -4,6 +4,7 @@ import { json, NOT_HANDLED } from './utils.mjs';
 import { isChatwootApiPath, isVerifiedWebhookEndpoint, isLegacyStaticPath, isDashboardViewPath } from './proxy.mjs';
 import { handleDashboardRoutes, handleDashboardSettingsRoutes, handleDashboardRuntimeRoutes } from './dashboard.mjs';
 import { handleAgendaRoutes } from './agenda-routes.mjs';
+import { handleFinanceRoutes } from './finance-routes.mjs';
 import { handleRuntimeDashboardRoutes } from './runtime-routes.mjs';
 import { handleAdminRoutes } from './admin.mjs';
 import { handleBridgeRoutes } from './bridge-routes.mjs';
@@ -74,6 +75,11 @@ const DASHBOARD_ROLE_RULES = Object.freeze([
   { method: 'POST', path: '/api/dashboard/ping-ai', role: 'operator' },
   { method: 'POST', path: '/api/dashboard/web-search', role: 'operator' },
   { method: 'POST', path: '/api/dashboard/suppressions', role: 'operator' },
+  { prefix: '/api/dashboard/agenda', role: 'operator' },
+  { method: 'DELETE', prefix: '/api/dashboard/finance', role: 'admin' },
+  { method: 'PUT', path: '/api/dashboard/finance/settings', role: 'admin' },
+  { method: 'POST', path: '/api/dashboard/finance/reminders/run', role: 'admin' },
+  { prefix: '/api/dashboard/finance', role: 'operator' },
   { prefix: '/api/dashboard/campaigns', role: 'operator' }
 ]);
 
@@ -93,7 +99,7 @@ export function requiredRole(pathname, method) {
   return rule ? rule.role : 'admin';
 }
 
-export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, runtimeAI, faqFor, rateMessage, schedule, getHumanPhone, getCachedInstanceOwner, updateInstanceOwner, proxyToChatwoot, readinessCheck = checkReadiness, campaignStore, operationsStore, webhookEventStore, aiBudgetGate, sectorProjection, tenantStore = null, customSectorStore = null, prospecting = null, askAI = null, integrationsStore = null, liaRuntime = null, liaLearning = null, liaAutonomy = null, apiSettingsStore = null, customProviderStore = null, baileysProvider = null, copilotTaskStore = null, agendaStore = null, reminderStore = null, onAIConfigUpdated = null, deliverReactivationReply = null, getActiveInstancePhone = null, notifyCopilot = null, searchWebFn = null, notificationHub = defaultNotificationHub, apiV1 = createApiV1Handler({ integrationsStore }) }) {
+export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, runtimeAI, faqFor, rateMessage, schedule, getHumanPhone, getCachedInstanceOwner, updateInstanceOwner, proxyToChatwoot, readinessCheck = checkReadiness, campaignStore, operationsStore, webhookEventStore, aiBudgetGate, sectorProjection, tenantStore = null, customSectorStore = null, prospecting = null, askAI = null, integrationsStore = null, liaRuntime = null, liaLearning = null, liaAutonomy = null, apiSettingsStore = null, customProviderStore = null, baileysProvider = null, copilotTaskStore = null, agendaStore = null, financeStore = null, reminderStore = null, onAIConfigUpdated = null, deliverReactivationReply = null, getActiveInstancePhone = null, notifyCopilot = null, searchWebFn = null, notificationHub = defaultNotificationHub, apiV1 = createApiV1Handler({ integrationsStore }) }) {
   const publicPayRateLimit = createPublicRateLimiter({ limitPerMin: Number(process.env.PAY_PUBLIC_RATE_LIMIT_PER_MIN) || undefined });
   return async (req, res) => {
     const u = new URL(req.url, 'http://localhost');
@@ -173,6 +179,8 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
       res,
       u,
       store,
+      financeStore,
+      notificationHub,
       orderStore: store?.paymentOrderStore,
       getHumanPhone,
       webhookSecret: resolveInfinitePayWebhookSecret(paymentSettings)
@@ -251,11 +259,13 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
     if (notificationsResult !== NOT_HANDLED) return notificationsResult;
     const dashboardResult = await handleDashboardRoutes({ req, res, u, store, f, deliverReactivationReply, getActiveInstancePhone, notifyCopilot });
     if (dashboardResult !== NOT_HANDLED) return dashboardResult;
-    const agendaResult = await handleAgendaRoutes({ req, res, u, store, adminConfig, agendaStore, reminderStore, liaRuntime });
+    const agendaResult = await handleAgendaRoutes({ req, res, u, store, adminConfig, agendaStore, reminderStore, liaRuntime, notificationHub, operationsStore, deliverReactivationReply });
     if (agendaResult !== false) return agendaResult;
+    const financeResult = await handleFinanceRoutes({ req, res, u, store, adminConfig, financeStore, operationsStore, notificationHub, deliverReactivationReply, authContext: req.dashboardAuth || {} });
+    if (financeResult !== NOT_HANDLED) return financeResult;
     const bridgeResult = await handleBridgeRoutes({ req, res, u, store, f, webhookAuthorize, campaignStore, adminConfig, sectorProjection, webhookEventStore, deliverReactivationReply });
     if (bridgeResult !== NOT_HANDLED) return bridgeResult;
-    const settingsResult = await handleDashboardSettingsRoutes({ req, res, u, store, runtimeAI, adminConfig, tenantStore, customSectorStore, f, deliverReactivationReply, getActiveInstancePhone });
+    const settingsResult = await handleDashboardSettingsRoutes({ req, res, u, store, runtimeAI, adminConfig, tenantStore, customSectorStore, financeStore, notificationHub, f, deliverReactivationReply, getActiveInstancePhone });
     if (settingsResult !== NOT_HANDLED) return settingsResult;
     const adminResult = await handleAdminRoutes({ req, res, u, adminConfig, faqFor, integrationsStore, onAIConfigUpdated });
     if (adminResult !== NOT_HANDLED) return adminResult;

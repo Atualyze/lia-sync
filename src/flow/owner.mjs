@@ -6,7 +6,7 @@ import { buildSystemPrompt } from '../knowledge.mjs';
 import { OWNER_SELF_KEY } from '../core/identity.mjs';
 import { formatPhoneNumber } from '../sessions.mjs';
 import { executeToolCall as executeToolCallRaw, isToolEnabled } from '../tools/index.mjs';
-import { prepareOwnerReminderCalendarCall, claimsUnverifiedCalendarCreation } from './owner-reminder-calendar.mjs';
+import { prepareOwnerReminderCalendarCall, claimsUnverifiedCalendarCreation, syncLeadFollowUpFromAgendaEvent } from './owner-reminder-calendar.mjs';
 import { buildCopilotToolPlan, verifyCopilotToolResult } from './copilot-tool-plan.mjs';
 import {
   cleanForSpeech, stripBotMention, buildFriendlyAudioScript,
@@ -2323,8 +2323,9 @@ ${toolRes?.error || 'Erro desconhecido ao acionar o envio.'}`;
                 tc.name = 'gerenciar_cobranca_pagamento';
                 tc.args = { acao: 'criar_checkout', ...(tc.args || {}) };
               }
-              const isPixCreate = (tc.name === 'gerenciar_cobranca_pagamento'
-                || (tc.name === 'gerenciar_cobranca_pagamento' && String(tc.args?.acao || 'criar_checkout') !== 'verificar_pagamento'));
+              const requestedPaymentAction = String(tc.args?.acao || 'criar_pix').trim().toLowerCase();
+              const isPixCreate = tc.name === 'gerenciar_cobranca_pagamento'
+                && ['criar_pix', 'criar_checkout', 'criar_link'].includes(requestedPaymentAction);
               if (isPixCreate) {
                 const barePixCommand = /^(?:(?:quero|preciso|gera(?:r)?|cria(?:r)?|faz(?:er)?)\s+)?(?:um(?:a)?\s+)?(?:pix|cobran[cç]a(?:\s+pix)?)[.!\s]*$/i.test(cleanCommand);
                 if (barePixCommand) sSelf.pendingPixRequest = null;
@@ -2435,10 +2436,26 @@ ${toolRes?.error || 'Erro desconhecido ao acionar o envio.'}`;
         const calResult = toolOutputs.find(t => t.tool === 'gerenciar_agenda_google');
         if (calResult) {
           const res = calResult.result;
+          const crmSync = syncLeadFollowUpFromAgendaEvent({
+            store,
+            args: calResult.args,
+            result: res,
+            cleanCommand,
+            nowIso: new Date(now()).toISOString()
+          });
+          if (crmSync.synced && res && typeof res === 'object') {
+            res.crmFollowUpSynced = crmSync;
+          }
           const calStatus = res?.success ? '🟢 Operação confirmada' : '🔴 Operação não concluída';
-          const fallbackCalMsg = `📅 *Google Agenda / Compromissos:*\n\n${res?.message || 'Não foi possível concluir a operação.'}\n• *Status:* ${calStatus}${res?.success && res.availableSlots ? `\n• *Horários Livres:* ${res.availableSlots.join(', ')}` : ''}`;
+          const agendaHeader = res?.provider === 'agenda_nativa'
+            ? '📅 *Agenda Nativa da Lia:*'
+            : '📅 *Google Agenda / Compromissos:*';
+          const crmSyncNote = crmSync.synced
+            ? `\n• *CRM:* Próximo follow-up de *${crmSync.displayName}* atualizado automaticamente.`
+            : '';
+          const fallbackCalMsg = `${agendaHeader}\n\n${res?.message || 'Não foi possível concluir a operação.'}\n• *Status:* ${calStatus}${crmSyncNote}${res?.success && res.availableSlots ? `\n• *Horários Livres:* ${res.availableSlots.join(', ')}` : ''}`;
           const calSynth = await ai?.askAI?.({
-            system: `${sys}\n\n[RESULTADO_AGENDA_JSON]\nApresente o resultado real abaixo de forma natural, clara e direta para o responsável. Nunca invente horários ou confirmação: se success for false ou não houver event.id na criação, explique exatamente o ocorrido.\n${JSON.stringify(res)}\n[/RESULTADO_AGENDA_JSON]`,
+            system: `${sys}\n\n[RESULTADO_AGENDA_JSON]\nApresente o resultado real abaixo de forma natural, clara e direta para o responsável. Informe se o compromisso foi salvo na Agenda Nativa da Lia ou no Google Calendar, e mencione quando crmFollowUpSynced.synced for true que o Próximo Follow-up no CRM também foi atualizado. Nunca invente horários ou confirmação: se success for false ou não houver event.id na criação, explique exatamente o ocorrido.\n${JSON.stringify(res)}\n[/RESULTADO_AGENDA_JSON]`,
             history: recentHistory,
             userText: cleanCommand + formatMessageContextForAI(contextText),
             botConfig,
@@ -2534,6 +2551,64 @@ ${errMsg}`;
         const pixResult = toolOutputs.find(t => t.tool === 'gerenciar_cobranca_pagamento');
         if (pixResult?.result) {
           const r = pixResult.result;
+          if (r.action === 'consultar_cobrancas') {
+            if (!r.success) {
+              return recordSelfTurn(filterReply(`⚠️ ${r.message || 'Não consegui consultar o financeiro agora.'}`, { isCopilot: true }).text);
+            }
+            const fmtBrl = (v) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            const resumoLines = r.resumo ? [
+              `💰 *Resumo Financeiro (${r.mes || 'mês atual'})*`,
+              `• *Recebido:* ${fmtBrl(r.resumo.recebido)}`,
+              `• *A receber:* ${fmtBrl(r.resumo.aReceber)}`,
+              `• *Em atraso:* ${fmtBrl(r.resumo.emAtraso)}`,
+              `• *Despesas:* ${fmtBrl(r.resumo.despesas)}`,
+              `• *Saldo líquido:* ${fmtBrl(r.resumo.saldoLiquido)}`
+            ] : [];
+            const listLines = (r.cobrancas || []).slice(0, 6).map(c =>
+              `• *${c.titulo}* (${c.cliente || 'Cliente'}) — ${fmtBrl(c.valor)} · ${c.status} · venc. ${c.vencimento}`
+            );
+            const msg = [
+              ...resumoLines,
+              listLines.length ? `\n*Cobranças (${r.total}):*\n${listLines.join('\n')}` : '\nNenhuma cobrança encontrada com esse filtro.'
+            ].filter(Boolean).join('\n');
+            return recordSelfTurn(filterReply(msg, { isCopilot: true }).text);
+          }
+          if (r.action === 'registrar_cobranca') {
+            if (!r.success) {
+              return recordSelfTurn(filterReply(`⚠️ ${r.message || 'Não consegui registrar a cobrança.'}`, { isCopilot: true }).text);
+            }
+            const valorFmt = `R$ ${Number(r.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            const msg = [
+              `✅ *Cobrança registrada no Financeiro!*`,
+              `• *Título:* ${r.titulo}`,
+              `• *Valor:* ${valorFmt}`,
+              `• *Vencimento:* ${r.vencimento}`,
+              r.cliente ? `• *Cliente:* ${r.cliente}` : ''
+            ].filter(Boolean).join('\n');
+            return recordSelfTurn(filterReply(msg, { isCopilot: true }).text);
+          }
+          if (r.action === 'verificar_pagamento') {
+            if (!r.success) {
+              return recordSelfTurn(filterReply(`⚠️ ${r.message || 'Não encontrei o pedido para verificar.'}`, { isCopilot: true }).text);
+            }
+            const valorFmt = r.amount ? `R$ ${(Number(r.amount) / 100).toFixed(2).replace('.', ',')}` : '-';
+            const msg = r.paid
+              ? `✅ *Pagamento InfinitePay confirmado!*\n• *Pedido:* \`${r.orderNsu}\`\n• *Valor:* ${valorFmt}\n• *Forma:* ${r.captureMethod === 'credit_card' ? 'Cartão de Crédito' : 'Pix'}`
+              : `⏳ *Pagamento ainda pendente* para o pedido \`${r.orderNsu}\`. Assim que for aprovado, o webhook confirma automaticamente por aqui.`;
+            return recordSelfTurn(filterReply(msg, { isCopilot: true }).text);
+          }
+          if (r.action === 'criar_checkout' && r.success) {
+            const valorFmt = `R$ ${Number(r.valor).toFixed(2).replace('.', ',')}`;
+            const msg = [
+              `💳 *Link de Pagamento InfinitePay gerado!*`,
+              `• *Valor:* ${valorFmt}`,
+              r.descricao ? `• *Descrição:* ${r.descricao}` : '',
+              `• *Pedido:* \`${r.orderNsu}\``,
+              `• *Abrir página de pagamento:* ${r.paymentUrl || r.checkoutUrl}`,
+              r.webhookConfigured ? `_Confirmação automática via webhook ativada._` : ''
+            ].filter(Boolean).join('\n\n');
+            return recordSelfTurn(filterReply(msg, { isCopilot: true }).text);
+          }
           if (!r.success) {
             const askedFree = /\b(?:livre|sem\s+valor|qualquer\s+valor)\b/i.test(cleanCommand);
             if (r.error === 'invalid_amount' && askedFree && isToolEnabled('gerenciar_cobranca_pagamento', botConfig)) {
@@ -2557,7 +2632,7 @@ ${errMsg}`;
             }
             const askPixMsg = r.error === 'pix_key_not_configured'
               ? `${owner}, qual *Chave Pix* você quer que eu use para gerar essa cobrança? _(Se preferir, pode salvar uma chave padrão em *Ferramentas → gerenciar_cobranca_pagamento*)_`
-              : `⚠️ *Não consegui gerar a cobrança Pix.* ${String(r.message || r.error || 'Falha inesperada na ferramenta Pix.').replace(/[\r\n]+/g, ' ').slice(0, 220)} Os dados informados não serão tratados como ausentes; confira o erro e tente novamente.`;
+              : `⚠️ *Não consegui gerar a cobrança.* ${String(r.message || r.error || 'Falha inesperada na ferramenta de cobrança.').replace(/[\r\n]+/g, ' ').slice(0, 220)} Os dados informados não serão tratados como ausentes; confira o erro e tente novamente.`;
             if (r.error !== 'pix_key_not_configured') {
               sSelf.pendingPixRequest = null;
               store.markDirty();
