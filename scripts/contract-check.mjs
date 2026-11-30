@@ -47,6 +47,8 @@ const adminConsultServer = await readNormalized('src/server.mjs');
 const financeMigration = await readNormalized('supabase/migrations/20261130120000_finance_module.sql');
 const financeStoreSrc = await readNormalized('src/finance.mjs');
 const financeRoutesSrc = await readNormalized('src/http/finance-routes.mjs');
+const aiEngineMigration = await readNormalized('supabase/migrations/20261130150000_ai_engine_upgrades.sql');
+const aiEngineRoutesSrc = await readNormalized('src/http/ai-engine-routes.mjs');
 const checks = [
   ['canonical suppression table with RLS and no browser policy', legacyMigration.includes('create table if not exists public.phone_suppressions') && legacyMigration.includes('phone text primary key') && legacyMigration.includes('enable row level security') && !legacyMigration.includes('create policy')],
   ['campaign claims and retry state are persisted', observabilityMigration.includes("'sending'") && observabilityMigration.includes('attempt_count') && campaigns.includes('status=in.(pending,paused)') && campaigns.includes("status: 'sending'")],
@@ -102,6 +104,8 @@ const checks = [
   ['overdue client updates use suppression, business-hour and autonomy follow-up gates', adminConsultServer.includes('notifyCommitmentRecipient: async') && adminConsultServer.includes('campaignStore.isSuppressed(phone)') && adminConsultServer.includes('avaliarJanelaDeAtendimento') && adminConsultServer.includes("proposedAction: 'follow_up'")],
   ['finance migration creates backend-only tables with RLS and no browser policy', financeMigration.includes('create table if not exists public.finance_entries') && financeMigration.includes('create table if not exists public.finance_settings') && financeMigration.includes('enable row level security') && !financeMigration.includes('create policy') && copilotTaskSchema.includes('-- ======== 20261130120000_finance_module.sql ========')],
   ['finance module enforces RBAC, safe CSV/reminders, and dashboard view integration', router.includes("{ method: 'DELETE', prefix: '/api/dashboard/finance', role: 'admin' }") && router.includes("{ method: 'PUT', path: '/api/dashboard/finance/settings', role: 'admin' }") && financeRoutesSrc.includes("entryType === 'expense' && !isAdminRole(authContext)") && financeStoreSrc.includes('filterReply(') && financeStoreSrc.includes('isSuppressed') && index.includes('id="finance-view"') && app.includes('loadFinanceView')],
+  ['AI engine migration creates backend-only vector and quality tables with RLS and no browser policy', aiEngineMigration.includes('create table if not exists public.kb_embedding_chunks') && aiEngineMigration.includes('create table if not exists public.ai_quality_events') && aiEngineMigration.includes('enable row level security') && !aiEngineMigration.includes('create policy') && copilotTaskSchema.includes('-- ======== 20261130150000_ai_engine_upgrades.sql ========')],
+  ['AI engine routes enforce RBAC and expose quality telemetry, RAG reindex, and Finance model ROI', router.includes("{ method: 'POST', path: '/api/dashboard/ai/rag-reindex', role: 'admin' }") && router.includes("{ method: 'GET', path: '/api/dashboard/ai/quality', role: 'operator' }") && aiEngineRoutesSrc.includes('!isAdminRole(authContext)') && index.includes('data-ai-tab="quality"') && app.includes('renderFinanceModelRoiMarkup')],
 ];
 for (const [name, passed] of checks) console.log(`${passed ? 'PASS' : 'FAIL'} ${name}`);
 if (checks.some(([, passed]) => !passed)) process.exit(1);

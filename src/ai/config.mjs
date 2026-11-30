@@ -15,6 +15,9 @@ export function resolveAIConfig(botConfig = {}) {
   return {
     provider,
     model: rawModel,
+    liteModel: typeof ai.liteModel === 'string' ? ai.liteModel.trim() : '',
+    proModel: typeof ai.proModel === 'string' ? ai.proModel.trim() : '',
+    semanticSummaryEnabled: ai.semanticSummaryEnabled !== false,
     fallbackModels,
     openrouterFreeOnly: ai.openrouterFreeOnly !== false,
     maxOutputTokens: Math.max(2048, Number(ai.maxOutputTokens) || 2048),

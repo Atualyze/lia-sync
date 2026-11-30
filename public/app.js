@@ -7266,10 +7266,24 @@ async function loadApiIntegrationsPanel() {
   // ====================================================================
   // GESTOR DE MOTOR DE IA, ABAS, RESUMO & PROVEDORES (HOT-RELOAD)
   // ====================================================================
+  const aiEngineUiState = {
+    period: '7d',
+    search: '',
+    qualityData: null,
+    qualityLoading: false,
+    qualityError: '',
+    ragStatus: null,
+    ragLoading: false,
+    ragReindexing: false,
+    routingTiers: null,
+    routingTimer: null
+  };
+
   function switchAiHubTab(tabName = 'engine') {
-    const targetTab = (tabName === 'providers' && (ROLE_LEVEL[state.role] ?? 0) < ROLE_LEVEL.admin)
-      ? 'engine'
-      : tabName;
+    const level = ROLE_LEVEL[state.role] ?? 0;
+    let targetTab = tabName;
+    if (tabName === 'providers' && level < ROLE_LEVEL.admin) targetTab = 'engine';
+    if (tabName === 'quality' && level < ROLE_LEVEL.operator) targetTab = 'engine';
     aiHubState.activeTab = targetTab;
     document.querySelectorAll('#ai-hub-view [data-ai-tab]').forEach(btn => {
       const active = btn.dataset.aiTab === targetTab;
@@ -7279,8 +7293,252 @@ async function loadApiIntegrationsPanel() {
     document.querySelectorAll('#ai-hub-view [data-ai-pane]').forEach(pane => {
       pane.classList.toggle('hidden', pane.dataset.aiPane !== targetTab);
     });
+    if (targetTab === 'quality') {
+      void loadAiQualitySummary();
+    } else if (targetTab === 'advanced') {
+      void loadAiRagStatus();
+    } else if (targetTab === 'engine') {
+      void scheduleAiRoutingPreview(0);
+    }
   }
   window.switchAiHubTab = switchAiHubTab;
+
+  function renderAiRoutingPreview(tiers) {
+    const previewEl = $('#ai-hub-tiers-preview');
+    const boxEl = $('#ai-hub-tiers-box');
+    const autoEl = $('#admin-ai-autorouting');
+    const enabled = autoEl ? autoEl.checked : (state.adminConfig?.draft?.ai?.autoRouting !== false);
+    if (boxEl) boxEl.classList.toggle('is-dimmed', !enabled);
+    if (!previewEl) return;
+    if (!tiers) {
+      previewEl.textContent = enabled
+        ? 'Calculando modelos efetivos por faixa…'
+        : 'Roteamento dinâmico desativado: todas as conversas usarão o Modelo Principal Ativo.';
+      return;
+    }
+    const liteSrc = tiers.sources?.lite === 'manual' ? 'manual' : 'auto';
+    const proSrc = tiers.sources?.pro === 'manual' ? 'manual' : 'auto';
+    if (!enabled) {
+      previewEl.innerHTML = `Modo fixo ativo · Todas as faixas usam <code>${runtimeEscape(tiers.flash || '—')}</code>`;
+      return;
+    }
+    previewEl.innerHTML = [
+      `<span><strong>Lite</strong> (${liteSrc}): <code>${runtimeEscape(tiers.lite || '—')}</code></span>`,
+      `<span><strong>Flash</strong> (principal): <code>${runtimeEscape(tiers.flash || '—')}</code></span>`,
+      `<span><strong>Pro</strong> (${proSrc}): <code>${runtimeEscape(tiers.pro || '—')}</code></span>`
+    ].join(' <span class="ai-tier-sep" aria-hidden="true">·</span> ');
+  }
+
+  async function loadAiRoutingPreview() {
+    const provider = String($('#admin-ai-provider')?.value || state.adminConfig?.draft?.ai?.activeProvider || 'gemini').trim();
+    const model = String($('#admin-ai-model')?.value || state.adminConfig?.draft?.ai?.activeModel || '').trim();
+    const liteModel = String($('#admin-ai-lite-model')?.value || '').trim();
+    const proModel = String($('#admin-ai-pro-model')?.value || '').trim();
+    try {
+      const params = new URLSearchParams({ provider, model, liteModel, proModel });
+      const data = await api(`/api/dashboard/ai/routing-preview?${params.toString()}`);
+      aiEngineUiState.routingTiers = data?.tiers || null;
+      renderAiRoutingPreview(aiEngineUiState.routingTiers);
+    } catch {
+      renderAiRoutingPreview(null);
+    }
+  }
+
+  function scheduleAiRoutingPreview(delayMs = 180) {
+    clearTimeout(aiEngineUiState.routingTimer);
+    aiEngineUiState.routingTimer = setTimeout(() => {
+      void loadAiRoutingPreview();
+    }, delayMs);
+  }
+
+  function renderAiRagStatus() {
+    const textEl = $('#ai-hub-rag-status-text');
+    const btnEl = $('#ai-hub-rag-reindex-btn');
+    const st = aiEngineUiState.ragStatus;
+    if (btnEl) {
+      btnEl.disabled = aiEngineUiState.ragReindexing;
+      btnEl.textContent = aiEngineUiState.ragReindexing ? 'Reindexando…' : 'Reindexar Bases Agora';
+    }
+    if (!textEl) return;
+    if (aiEngineUiState.ragLoading && !st) {
+      textEl.textContent = 'Consultando índice vetorial…';
+      return;
+    }
+    if (!st) {
+      textEl.textContent = 'Índice vetorial pronto para consulta.';
+      return;
+    }
+    const modeLabel = st.storageMode === 'supabase'
+      ? 'Supabase nativo'
+      : (st.storageMode === 'projection' ? 'Supabase (projeção)' : 'Cache local');
+    const lastText = st.lastIndexedAt
+      ? `Última indexação: ${new Date(st.lastIndexedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`
+      : 'Ainda não indexado';
+    const pendingLabel = st.pendingSections > 0
+      ? `${st.pendingSections} seção(ões) pendente(s)`
+      : '100% atualizado';
+    textEl.textContent = `${modeLabel} · ${st.indexedChunks} vetores (${st.indexedKbs} base(s)) · ${pendingLabel} · ${lastText}`;
+  }
+
+  async function loadAiRagStatus() {
+    if ((ROLE_LEVEL[state.role] ?? 0) < ROLE_LEVEL.operator) return;
+    aiEngineUiState.ragLoading = true;
+    renderAiRagStatus();
+    try {
+      const data = await api('/api/dashboard/ai/rag-status');
+      aiEngineUiState.ragStatus = data?.status || null;
+    } catch {
+      aiEngineUiState.ragStatus = null;
+    } finally {
+      aiEngineUiState.ragLoading = false;
+      renderAiRagStatus();
+    }
+  }
+
+  async function reindexAiRagNow() {
+    if (aiEngineUiState.ragReindexing) return;
+    aiEngineUiState.ragReindexing = true;
+    renderAiRagStatus();
+    setRuntimeFeedback('#ai-hub-rag-feedback', 'Indexando seções em lote…');
+    try {
+      const data = await api('/api/dashboard/ai/rag-reindex', {
+        method: 'POST',
+        body: JSON.stringify({ force: false })
+      });
+      aiEngineUiState.ragStatus = data?.status || aiEngineUiState.ragStatus;
+      const r = data?.result || {};
+      setRuntimeFeedback(
+        '#ai-hub-rag-feedback',
+        `Índice atualizado (${r.storageMode || 'local'}): ${r.indexed || 0} novo(s), ${r.reused || 0} reaproveitado(s), ${r.removed || 0} removido(s).`
+      );
+    } catch (err) {
+      setRuntimeFeedback('#ai-hub-rag-feedback', err?.message || 'Não foi possível reindexar as bases.', true);
+    } finally {
+      aiEngineUiState.ragReindexing = false;
+      renderAiRagStatus();
+    }
+  }
+
+  function renderAiQualityView() {
+    const kpiStrip = $('#ai-quality-kpi-strip');
+    const tierStrip = $('#ai-quality-tier-strip');
+    const tbody = $('#ai-quality-tbody');
+    const subtitle = $('#ai-quality-subtitle');
+    if (!kpiStrip || !tbody) return;
+
+    if (aiEngineUiState.qualityLoading && !aiEngineUiState.qualityData) {
+      tbody.innerHTML = '<tr><td colspan="9" class="table-empty">Carregando telemetria de qualidade…</td></tr>';
+      return;
+    }
+    if (aiEngineUiState.qualityError) {
+      tbody.innerHTML = `<tr><td colspan="9" class="table-empty">${runtimeEscape(aiEngineUiState.qualityError)}</td></tr>`;
+      return;
+    }
+
+    const data = aiEngineUiState.qualityData;
+    const ov = data?.overview || {};
+    const totalCalls = Number(ov.totalCalls || 0);
+    const storageLabel = data?.storageMode === 'supabase'
+      ? 'Supabase nativo'
+      : (data?.storageMode === 'projection' ? 'Supabase (projeção)' : 'Fallback local');
+    if (subtitle) {
+      subtitle.textContent = `Telemetria anonimizada das respostas reais · Armazenamento: ${storageLabel} · ${totalCalls} chamada(s) no período.`;
+    }
+
+    kpiStrip.innerHTML = `
+      <div class="ai-quality-kpi-cell">
+        <span class="ai-quality-kpi-label">Taxa de Sucesso</span>
+        <strong class="ai-quality-kpi-val ${ov.successRate >= 95 ? 'is-ok' : (ov.successRate < 85 ? 'is-danger' : 'is-warn')}">${totalCalls ? `${Number(ov.successRate || 0).toFixed(1)}%` : '—'}</strong>
+        <span class="ai-quality-kpi-sub">${totalCalls} chamada(s) · ${ov.jsonRecoveredCount || 0} JSON recuperado(s)</span>
+      </div>
+      <div class="ai-quality-kpi-cell">
+        <span class="ai-quality-kpi-label">Prompt Cache Hit</span>
+        <strong class="ai-quality-kpi-val is-ok">${totalCalls ? `${Number(ov.cacheHitRate || 0).toFixed(1)}%` : '—'}</strong>
+        <span class="ai-quality-kpi-sub">${Number(ov.cachedPromptTokens || 0).toLocaleString('pt-BR')} tokens em cache (${Number(ov.cachedTokenShare || 0).toFixed(1)}%)</span>
+      </div>
+      <div class="ai-quality-kpi-cell">
+        <span class="ai-quality-kpi-label">Taxa de Fallback</span>
+        <strong class="ai-quality-kpi-val ${ov.fallbackRate >= 20 ? 'is-warn' : ''}">${totalCalls ? `${Number(ov.fallbackRate || 0).toFixed(1)}%` : '—'}</strong>
+        <span class="ai-quality-kpi-sub">Filtro: ${Number(ov.safetyInterventionRate || 0).toFixed(1)}% · Handoff: ${Number(ov.handoffRate || 0).toFixed(1)}%</span>
+      </div>
+      <div class="ai-quality-kpi-cell">
+        <span class="ai-quality-kpi-label">Latência P95</span>
+        <strong class="ai-quality-kpi-val">${totalCalls ? `${Number(ov.p95LatencyMs || 0).toLocaleString('pt-BR')} ms` : '—'}</strong>
+        <span class="ai-quality-kpi-sub">P50: ${totalCalls ? `${Number(ov.p50LatencyMs || 0).toLocaleString('pt-BR')} ms` : '—'} · Custo: $${Number(ov.estimatedCostUsd || 0).toFixed(4)}</span>
+      </div>
+    `;
+
+    if (tierStrip) {
+      const tiers = Array.isArray(data?.byTier) ? data.byTier : [];
+      const tierNames = { lite: 'Tier Lite (Rápido)', flash: 'Tier Flash (Principal)', pro: 'Tier Pro (Avançado)', eco: 'Eco', custom: 'Custom' };
+      tierStrip.innerHTML = tiers.length
+        ? tiers.map(t => `
+            <div class="ai-quality-tier-item">
+              <div class="ai-quality-tier-top">
+                <span>${runtimeEscape(tierNames[t.tier] || t.tier)}</span>
+                <strong>${Number(t.sharePct || 0).toFixed(1)}%</strong>
+              </div>
+              <div class="ai-quality-tier-bar"><div class="ai-quality-tier-fill is-tier-${runtimeEscape(t.tier)}" style="width:${Math.min(100, Math.max(0, Number(t.sharePct || 0)))}%"></div></div>
+              <span class="ai-quality-tier-sub">${t.calls} chamada(s) · P50 ${t.p50LatencyMs} ms · $${Number(t.estimatedCostUsd || 0).toFixed(4)}</span>
+            </div>
+          `).join('')
+        : '';
+    }
+
+    const q = String(aiEngineUiState.search || '').trim().toLowerCase();
+    const rows = (Array.isArray(data?.byModel) ? data.byModel : []).filter(row => {
+      if (!q) return true;
+      return `${row.provider} ${row.model}`.toLowerCase().includes(q);
+    });
+
+    if (!rows.length) {
+      tbody.innerHTML = totalCalls === 0
+        ? '<tr><td colspan="9" class="table-empty">Ainda não há respostas reais registradas neste período. Assim que a Lia atender contatos, a telemetria aparecerá aqui.</td></tr>'
+        : `<tr><td colspan="9" class="table-empty">Nenhum modelo corresponde ao filtro "${runtimeEscape(aiEngineUiState.search)}".</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows.map(row => {
+      const healthClass = row.healthStatus === 'alerta'
+        ? 'is-danger'
+        : (row.healthStatus === 'atencao' ? 'is-warn' : 'is-ok');
+      return `
+        <tr>
+          <td>
+            <div class="ai-quality-model-cell">
+              <strong>${runtimeEscape(row.model)}</strong>
+              <span>${runtimeEscape(getProviderDisplayLabel(row.provider))} · Handoff ${Number(row.handoffRate || 0).toFixed(1)}%</span>
+            </div>
+          </td>
+          <td class="num">${Number(row.calls || 0).toLocaleString('pt-BR')}</td>
+          <td class="num">${Number(row.successRate || 0).toFixed(1)}%</td>
+          <td class="num">${Number(row.cacheHitRate || 0).toFixed(1)}%</td>
+          <td class="num">${Number(row.fallbackRate || 0).toFixed(1)}%</td>
+          <td class="num">${Number(row.emptyReplyRate || 0).toFixed(1)}% / ${Number(row.safetyInterventionRate || 0).toFixed(1)}%</td>
+          <td class="num">${Number(row.p50LatencyMs || 0).toLocaleString('pt-BR')} / ${Number(row.p95LatencyMs || 0).toLocaleString('pt-BR')} ms</td>
+          <td class="num">$${Number(row.estimatedCostUsd || 0).toFixed(4)}</td>
+          <td><span class="ai-quality-health ${healthClass}">${runtimeEscape(row.healthLabel || 'Nominal')}</span></td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async function loadAiQualitySummary() {
+    if ((ROLE_LEVEL[state.role] ?? 0) < ROLE_LEVEL.operator) return;
+    aiEngineUiState.qualityLoading = true;
+    aiEngineUiState.qualityError = '';
+    renderAiQualityView();
+    try {
+      const period = encodeURIComponent(aiEngineUiState.period || '7d');
+      const data = await api(`/api/dashboard/ai/quality?period=${period}`);
+      aiEngineUiState.qualityData = data || null;
+    } catch (err) {
+      aiEngineUiState.qualityError = err?.message || 'Não foi possível carregar a telemetria de qualidade.';
+    } finally {
+      aiEngineUiState.qualityLoading = false;
+      renderAiQualityView();
+    }
+  }
 
   function renderAiHubSummary() {
     const draftAi = state.adminConfig?.draft?.ai || state.adminConfig?.active?.ai || {};
@@ -7358,10 +7616,12 @@ async function loadApiIntegrationsPanel() {
 
     const routingHint = $('#ai-hub-routing-hint');
     if (routingHint) {
-      routingHint.textContent = provider === 'gemini'
-        ? 'Ativo no Google Gemini: alterna automaticamente entre Flash-Lite, Flash e Pro conforme a complexidade da conversa.'
-        : `No provedor ${getProviderDisplayLabel(provider)}, o modelo configurado é usado diretamente; o roteamento dinâmico só atua no Google Gemini.`;
+      const autoRoutingOn = $('#admin-ai-autorouting')?.checked ?? (draftAi.autoRouting !== false);
+      routingHint.textContent = autoRoutingOn
+        ? `Roteamento dinâmico ativo para ${getProviderDisplayLabel(provider)}: alterna entre Lite, Flash e Pro conforme a complexidade, com fallback seguro para o modelo principal.`
+        : `Roteamento dinâmico desativado: o modelo principal (${model || 'configurado'}) responde todas as conversas sem trocar de faixa.`;
     }
+    scheduleAiRoutingPreview(150);
 
     const embedToggle = $('#admin-embedding-enabled');
     const embedFields = $('#ai-hub-embedding-fields');
@@ -7433,6 +7693,9 @@ async function loadApiIntegrationsPanel() {
 
   window.loadAiHubExtras = async () => {
     renderAiHubSummary();
+    void loadAiRoutingPreview();
+    if (aiHubState.activeTab === 'quality') void loadAiQualitySummary();
+    if (aiHubState.activeTab === 'advanced') void loadAiRagStatus();
     if ((ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.admin) {
       await Promise.allSettled([
         loadCustomProvidersInline(),
@@ -7446,6 +7709,16 @@ async function loadApiIntegrationsPanel() {
     const tabBtn = e.target.closest('[data-ai-tab]');
     if (tabBtn) {
       switchAiHubTab(tabBtn.dataset.aiTab);
+      return;
+    }
+
+    if (e.target.closest('#ai-hub-rag-reindex-btn')) {
+      void reindexAiRagNow();
+      return;
+    }
+
+    if (e.target.closest('#ai-quality-refresh')) {
+      void loadAiQualitySummary();
       return;
     }
 
@@ -7468,6 +7741,19 @@ async function loadApiIntegrationsPanel() {
 
   $('#admin-embedding-enabled')?.addEventListener('change', () => renderAiHubSummary());
   $('#admin-agent-mode')?.addEventListener('change', () => renderAiHubSummary());
+  $('#admin-ai-autorouting')?.addEventListener('change', () => renderAiHubSummary());
+  $('#admin-ai-provider')?.addEventListener('change', () => scheduleAiRoutingPreview(120));
+  $('#admin-ai-model')?.addEventListener('change', () => scheduleAiRoutingPreview(120));
+  $('#admin-ai-lite-model')?.addEventListener('input', () => scheduleAiRoutingPreview(260));
+  $('#admin-ai-pro-model')?.addEventListener('input', () => scheduleAiRoutingPreview(260));
+  $('#ai-quality-period')?.addEventListener('change', (e) => {
+    aiEngineUiState.period = e.target.value || '7d';
+    void loadAiQualitySummary();
+  });
+  $('#ai-quality-search')?.addEventListener('input', (e) => {
+    aiEngineUiState.search = e.target.value || '';
+    renderAiQualityView();
+  });
 
   const setCustomFormOpen = (open) => {
     const wrap = $('#ai-hub-custom-form-wrap');
@@ -13978,6 +14264,7 @@ async function loadFinanceView() {
     const data = await api(`/api/dashboard/finance?${params.toString()}`);
     financeState.entries = Array.isArray(data?.entries) ? data.entries : [];
     financeState.summary = data?.summary || null;
+    financeState.modelRoi = Array.isArray(data?.modelRoi) ? data.modelRoi : [];
     financeState.settings = data?.settings || null;
     if (data?.categories) financeState.categories = data.categories;
     if (Array.isArray(data?.paymentMethods)) financeState.paymentMethods = data.paymentMethods;
@@ -14216,11 +14503,63 @@ function renderFinanceOverviewTab() {
     <div class="finance-card">
       <div class="finance-card-head">
         <div>
+          <strong>ROI por Modelo de IA</strong>
+          <span>Cruza vendas reais pagas com o último modelo de IA que atendeu o lead e o custo acumulado no período</span>
+        </div>
+      </div>
+      ${renderFinanceModelRoiMarkup(financeState.modelRoi || [])}
+    </div>
+
+    <div class="finance-card">
+      <div class="finance-card-head">
+        <div>
           <strong>Últimos Lançamentos do Período</strong>
           <span>Visão rápida com ações diretas de baixa, verificação e envio</span>
         </div>
       </div>
       ${renderFinanceTableMarkup(recentEntries, 'all')}
+    </div>
+  `;
+}
+
+function renderFinanceModelRoiMarkup(rows = []) {
+  if (!Array.isArray(rows) || !rows.length) {
+    return '<div class="finance-empty-state">Sem cruzamento de ROI por modelo neste período. Assim que leads reais atendidos pela Lia tiverem cobranças pagas, o comparativo aparecerá aqui.</div>';
+  }
+  const body = rows.map((row) => {
+    const roiText = row.roiPercent !== null && row.roiPercent !== undefined
+      ? `${Number(row.roiPercent).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+      : '—';
+    const roiCls = row.roiPercent !== null && row.roiPercent > 0 ? 'is-positive' : (row.roiPercent !== null && row.roiPercent < 0 ? 'is-danger' : '');
+    return `
+      <tr>
+        <td>
+          <div class="finance-model-roi-name">
+            <strong>${esc(row.model || '—')}</strong>
+            <span>${esc(getProviderDisplayLabel(row.provider || ''))} · ${esc(String(row.calls || 0))} chamada(s)</span>
+          </div>
+        </td>
+        <td class="num">${esc(String(row.paidDealsCount || 0))}</td>
+        <td class="num">${esc(fmtFinBrl(row.revenueCents || 0))}</td>
+        <td class="num">${esc(fmtFinBrl(row.aiCostBrlCents || 0))}</td>
+        <td class="num ${roiCls}"><strong>${esc(roiText)}</strong></td>
+      </tr>
+    `;
+  }).join('');
+  return `
+    <div class="metrics-table-wrapper">
+      <table class="metrics-table finance-model-roi-table">
+        <thead>
+          <tr>
+            <th>Modelo / Provedor</th>
+            <th class="num">Vendas Assistidas</th>
+            <th class="num">Receita Confirmada</th>
+            <th class="num">Custo IA (BRL)</th>
+            <th class="num">ROI</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+      </table>
     </div>
   `;
 }

@@ -21,6 +21,26 @@ import {
 
 export { BUSINESS, normalize, isEmergency, isAffirmative, isGreeting };
 
+export const DYNAMIC_CONTEXT_MARKER = '[CONTEXTO_DINAMICO_DO_TURNO]';
+
+/**
+ * Insere um bloco estático (diretriz mestre, catálogo de ferramentas) no prefixo
+ * cacheável do prompt, imediatamente antes do marcador de contexto dinâmico do turno.
+ * Mantém compatibilidade com prompts avulsos sem marcador, anexando ao final.
+ */
+export function insertIntoStaticPrefix(system = '', block = '') {
+  const base = String(system || '');
+  const extra = String(block || '').trim();
+  if (!extra) return base;
+  const idx = base.indexOf(DYNAMIC_CONTEXT_MARKER);
+  if (idx >= 0) {
+    const before = base.slice(0, idx).trimEnd();
+    const after = base.slice(idx);
+    return `${before}\n\n${extra}\n\n${after}`;
+  }
+  return base ? `${base}\n\n${extra}` : extra;
+}
+
 /**
  * Constantes legadas mantidas para compatibilidade de imports.
  * São geradas com a identidade neutra; o runtime usa `resolveMessages(botConfig)`.
@@ -156,9 +176,8 @@ export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], pl
     rawBh && (rawBh.enabled === true || rawBh.restrictScheduling === true)
   );
   const activeBh = shouldRestrictSchedule ? normalizarJanelaDeAtendimento({ ...rawBh, enabled: true }) : null;
-  const dateAndHoursHeader = [
-    `[DATA_E_HORA_ATUAL] Agora é ${local} (fuso ${activeTz}).`,
-    'REGRA OBRIGATÓRIA DE DATA/HORA: Confie 100% nesta data e dia da semana acima — NUNCA invente ou troque o dia da semana. NUNCA exiba timestamps ISO (como 2026-11-22T15:00:00-03:00) para o usuário; escreva sempre em português natural (ex.: "segunda-feira, 23/11 às 15:00").',
+  const staticTimeAndPaymentRules = [
+    'REGRA OBRIGATÓRIA DE DATA/HORA: Confie 100% na data e dia da semana informados em [DATA_E_HORA_ATUAL] no contexto do turno — NUNCA invente ou troque o dia da semana. NUNCA exiba timestamps ISO (como 2026-11-22T15:00:00-03:00) para o usuário; escreva sempre em português natural (ex.: "segunda-feira, 23/11 às 15:00").',
     activeBh
       ? `EXPEDIENTE DA EMPRESA PARA AGENDAMENTOS: ${diasSemanaTexto(activeBh.weekdays)}, das ${activeBh.start} às ${activeBh.end}. ${rawBh?.enabled === false ? 'Você atende o chat 24/7 (inclusive agora), mas NUNCA ofereça nem agende reuniões/atendimentos para dias fechados ou fora desse expediente da empresa.' : 'NUNCA ofereça nem agende horários em dias fechados ou fora desse expediente.'}`
       : '',
@@ -166,6 +185,7 @@ export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], pl
       ? `REGRA DE PAGAMENTO/PIX: Quem recebe o pagamento é a empresa — NUNCA peça a chave Pix do cliente para cobrar ou criar pagamento/checkout.${botConfig?.tools?.enabled?.gerenciar_cobranca_pagamento === false ? ' CHECKOUT INFINITEPAY DESATIVADO: NUNCA ofereça checkout, NUNCA pergunte o valor "para gerar o checkout" e NUNCA prometa link de cartão — se o cliente pedir checkout, informe educadamente que no momento só estamos recebendo via Pix (chave Pix ou código copia e cola).' : ''}`
       : ''
   ].filter(Boolean).join('\n');
+  const dynamicDateLine = `[DATA_E_HORA_ATUAL] Agora é ${local} (fuso ${activeTz}).`;
 
   const history = session.history || [];
   const alreadyIntroduced = typeof session.hasPriorConversation === 'boolean'
@@ -296,9 +316,7 @@ ${relevantKbs.length
       ? `\n[PROMPT_CUSTOMIZADO_DO_COPILOTO]\n${botConfig.ai.copilotPrompt.trim().slice(0, 8000)}\n[/PROMPT_CUSTOMIZADO_DO_COPILOTO]`
       : '';
 
-    return `${dateAndHoursHeader}
-
-Você é a ${botName}, assistente pessoal e copiloto executiva${companySuffix(companyName)}.
+    return `Você é a ${botName}, assistente pessoal e copiloto executiva${companySuffix(companyName)}.
 Você está conversando diretamente com ${owner}${aliasesLabel} em seu canal interno no WhatsApp.
 [IDENTIDADE_E_VINCULO_COM_ADMIN]
 - Você conhece muito bem ${owner}${aliasesLabel} e a operação${companySuffix(companyName)}${identity.areas ? ` (atuação: ${identity.areas})` : ''}.
@@ -306,12 +324,14 @@ Você está conversando diretamente com ${owner}${aliasesLabel} em seu canal int
 - Tom de voz configurado: ${identity.tone || 'Acolhedor, dinâmico e próximo'}.
 [/IDENTIDADE_E_VINCULO_COM_ADMIN]${customCopilotPrompt}
 Identificação técnica real do sistema: você roda no motor *Lia Sync v${LIA_VERSION}* (provedor WhatsApp ativo: ${config.whatsappProvider || 'baileys'}). Quando perguntada sobre sua versão, informe exatamente *v${LIA_VERSION}* (nunca invente outro número).
-Capacidades da versão v${LIA_VERSION}: motor cognitivo com Gemini 4 (thinkingLevel e schema dinâmico), Google Search Grounding, busca híbrida em bases de conhecimento e memória (embeddings + radicais PT-BR), humanização consultiva, autonomia supervisionada auditável com aprendizado consolidado, canais Baileys, ManyChat (/webhook/manychat) e GoHighLevel (/webhook/ghl), CRM Avançado + Funil Kanban, Agenda Unificada, Voz Neural Multi-Provedor, Cadências, Ligação Perdida, Reputação Google, 10 Setores e Multi-tenant.
+Capacidades da versão v${LIA_VERSION}: motor cognitivo com roteamento real por tier (Lite/Flash/Pro), Prompt Caching, RAG vetorial persistido em lote, resumo semântico híbrido, Google Search Grounding, humanização consultiva, autonomia supervisionada auditável, módulo Financeiro & ROI com IA, canais Baileys, ManyChat (/webhook/manychat) e GoHighLevel (/webhook/ghl), CRM Avançado + Funil Kanban, Agenda Unificada, Voz Neural Multi-Provedor, Cadências, Ligação Perdida, Reputação Google, 10 Setores e Multi-tenant.
 Seu tom é acolhedor, parceiro, perspicaz, ágil e com ótima comunicação. Você atua como seu braço direito operacional.
+
+${staticTimeAndPaymentRules}
 
 ${buildPersonalityPrompt({ botName, isOwner: true, botConfig })}
 
-${buildCognitionProtocol({ isOwner: true })}${memorySection}
+${buildCognitionProtocol({ isOwner: true })}
 
 DIRETRIZES DE FORMATAÇÃO VISUAL (WHATSAPP):
 - Priorize leitura natural no celular, usando parágrafos curtos quando houver mais de uma ideia.
@@ -391,11 +411,8 @@ Você possui voz nativa e síntese de áudio ultrarrealista com o Google Gemini 
   • Se ele pedir para você EXPLICAR, RESPONDER, FALAR ou MANDAR um áudio PARA ELE MESMO (ex: "me explique em áudio...", "fale em áudio comigo", "me manda um áudio explicando...", "responda em áudio"):
   • O sistema sintetizará a sua voz e enviará o áudio IMEDIATAMENTE para ele!
   • Escreva no campo "reply" a explicação direta, clara, acolhedora e fluida para ele, sem introduções robóticas, sem emojis e sem asteriscos de markdown (para que a sua voz no áudio soe 100% natural e perfeita)!
-  • Mantenha "tool_calls": [] (pois a resposta é para o próprio responsável, não para um terceiro).${kbCopilotSection}
-
-[HORÁRIO LOCAL ATUAL] ${local}
-[TELEMETRIA DO SISTEMA]
-${JSON.stringify(telemetry || { status: 'operacional', activeProvider: 'gemini', activeModel: 'gemini-3.8-flash' }, null, 2)}${supportContactsList}${crossModelContinuitySection}
+  • Mantenha "tool_calls": [] (pois a resposta é para o próprio responsável, não para um terceiro).
+  • "gerar_documento_pdf": {"tipo": "relatorio|orcamento|proposta|recibo", "titulo": "...", "destinatario": "...", "conteudo": "...", "valor": "..."} - gera documentos oficiais em PDF. IMPORTANTE: preencha "conteudo" com o corpo COMPLETO e detalhado do documento, em várias seções - use "### Título da seção", itens com "• " e linhas terminadas em ":" para subtítulos. Inclua todos os dados do pedido (itens, quantidades, valores, prazos, observações). NUNCA envie um resumo de 1 ou 2 frases; PDFs vazios são defeito grave.
 
 Contrato de saída JSON obrigatório:
 {
@@ -410,7 +427,12 @@ Contrato de saída JSON obrigatório:
 }
 (Observação: preencha "tool_calls" com a ferramenta correspondente SEMPRE que o responsável pedir uma ação ou responder com os dados que faltavam para executá-la - ex: [{"name": "gerenciar_cobranca_pagamento", "args": {"valor": 10, "descricao": "..."}}] para Pix ou [{"name": "enviar_mensagem_contato", "args": {"recipient": "...", "message": "..."}}] para disparar mensagem; use [] apenas quando nenhuma ferramenta precisar ser executada).
 (Observação 2: preencha "reminder" com {"text": "...", "dueAt": "..."} APENAS se o responsável pediu para criar um lembrete).
-    • "gerar_documento_pdf": {"tipo": "relatorio|orcamento|proposta|recibo", "titulo": "...", "destinatario": "...", "conteudo": "...", "valor": "..."} - gera documentos oficiais em PDF. IMPORTANTE: preencha "conteudo" com o corpo COMPLETO e detalhado do documento, em várias seções - use "### Título da seção", itens com "• " e linhas terminadas em ":" para subtítulos. Inclua todos os dados do pedido (itens, quantidades, valores, prazos, observações). NUNCA envie um resumo de 1 ou 2 frases; PDFs vazios são defeito grave.`;
+
+${DYNAMIC_CONTEXT_MARKER}
+${dynamicDateLine}
+[HORÁRIO LOCAL ATUAL] ${local}${memorySection}${kbCopilotSection}
+[TELEMETRIA DO SISTEMA]
+${JSON.stringify(telemetry || { status: 'operacional', activeProvider: 'gemini', activeModel: 'gemini-3.8-flash' }, null, 2)}${supportContactsList}${crossModelContinuitySection}`;
   }
 
   const messagesBase = {
@@ -421,10 +443,10 @@ Contrato de saída JSON obrigatório:
     payment: messages.payment
   };
 
-  return `${dateAndHoursHeader}
-
-Você é a ${botName}, assistente pessoal e executiva${companySuffix(companyName)}.
+  return `Você é a ${botName}, assistente pessoal e executiva${companySuffix(companyName)}.
 Você conversa pelo WhatsApp com clientes e parceiros de forma humana, calorosa, inteligente, prestativa e bem distribuída visualmente no celular.
+
+${staticTimeAndPaymentRules}
 
 ${buildPersonalityPrompt({ botName, isOwner: false, botConfig })}
 
@@ -546,9 +568,13 @@ ${(() => {
     return ctxBlock;
   })()}
 
-[HORÁRIO LOCAL] ${local}${memorySection}${learningSection}${historyRecallSection}${crossModelContinuitySection}${typeof botConfig?.ai?.clientPrompt === 'string' && botConfig.ai.clientPrompt.trim() ? `\n[PROMPT_CUSTOMIZADO_DE_ATENDIMENTO]\n${botConfig.ai.clientPrompt.trim().slice(0, 8000)}\n[/PROMPT_CUSTOMIZADO_DE_ATENDIMENTO]` : ''}${session.sectorPromptInstructions ? `\n[INSTRUÇÕES DO SETOR (${String(session.sectorName || session.sectorId || 'Ativo')})]\n${String(session.sectorPromptInstructions).trim().slice(0, 2000)}` : ''}${session.notALead ? `\n[PERFIL DO CONTATO: NÃO É LEAD — Evite abordagem comercial, qualificação de funil ou ofertas de venda não solicitadas.]` : ''}${session.aiContext ? `\n[CONTEXTO ESPECÍFICO DESTE CONTATO — PRIORIDADE NO ATENDIMENTO]\n${String(session.aiContext).trim().slice(0, 2000)}` : ''}
-  [CLIENTE] ${JSON.stringify({ clientName: session.clientName || session.contactName || null, subject: session.subject || null, sectorName: session.sectorName || null, sentiment: session.sentiment || null, contextSummary: session.contextSummary || null, conversationState: session.conversationState || null, supportModeEnabled: Boolean(session.supportModeEnabled), knowledgeBaseId: session.knowledgeBaseId || null, contactRole: session.contactRole || null, contactNotes: session.contactNotes || null, aiContext: session.aiContext || null, notALead: Boolean(session.notALead) })}
+${typeof botConfig?.ai?.clientPrompt === 'string' && botConfig.ai.clientPrompt.trim() ? `\n[PROMPT_CUSTOMIZADO_DE_ATENDIMENTO]\n${botConfig.ai.clientPrompt.trim().slice(0, 8000)}\n[/PROMPT_CUSTOMIZADO_DE_ATENDIMENTO]` : ''}
 [MENSAGENS PADRÃO] ${JSON.stringify(messagesBase)}
+
+${DYNAMIC_CONTEXT_MARKER}
+${dynamicDateLine}
+[HORÁRIO LOCAL] ${local}${memorySection}${learningSection}${historyRecallSection}${crossModelContinuitySection}${session.sectorPromptInstructions ? `\n[INSTRUÇÕES DO SETOR (${String(session.sectorName || session.sectorId || 'Ativo')})]\n${String(session.sectorPromptInstructions).trim().slice(0, 2000)}` : ''}${session.notALead ? `\n[PERFIL DO CONTATO: NÃO É LEAD — Evite abordagem comercial, qualificação de funil ou ofertas de venda não solicitadas.]` : ''}${session.aiContext ? `\n[CONTEXTO ESPECÍFICO DESTE CONTATO — PRIORIDADE NO ATENDIMENTO]\n${String(session.aiContext).trim().slice(0, 2000)}` : ''}${session.semanticSummary ? `\n[RESUMO_SEMANTICO_ATIVO]\n${String(session.semanticSummary).trim().slice(0, 650)}` : ''}
+  [CLIENTE] ${JSON.stringify({ clientName: session.clientName || session.contactName || null, subject: session.subject || null, sectorName: session.sectorName || null, sentiment: session.sentiment || null, contextSummary: session.contextSummary || null, conversationState: session.conversationState || null, supportModeEnabled: Boolean(session.supportModeEnabled), knowledgeBaseId: session.knowledgeBaseId || null, contactRole: session.contactRole || null, contactNotes: session.contactNotes || null, aiContext: session.aiContext || null, notALead: Boolean(session.notALead) })}
 [FAQ] ${JSON.stringify(selectRelevantFaqForPrompt(session.lastUserText || session.contextSummary || '', faq, { maxChars: 3600 }))}`;
 }
 

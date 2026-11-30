@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generateEmbedding, cosineSimilarity } from './ai/embeddings.mjs';
+import { generateEmbedding, generateEmbeddingsBatch, cosineSimilarity } from './ai/embeddings.mjs';
+import { knowledgeVectorIndex } from './ai/vector-index.mjs';
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CWD_KB_DIR = path.resolve(process.cwd(), 'data', 'knowledge-bases');
@@ -541,6 +542,7 @@ export async function findRelevantKnowledgeHybrid(
     excludeFolders = null,
     onlyFolders = null,
     botConfig = {},
+    vectorIndex = knowledgeVectorIndex,
     limit = 3,
     maxChars = 6500,
     maxSections = 8,
@@ -551,52 +553,112 @@ export async function findRelevantKnowledgeHybrid(
   const all = listKnowledgeBasesSync(dir);
   const allowedIds = Array.isArray(ids) && ids.length ? new Set(ids.map(x => String(x || '').trim().toLowerCase())) : null;
 
-  const candidates = [];
+  const eligibleKbs = [];
+  const candidatesById = new Map();
   for (const kb of all) {
     if (kb.copilotOnly && !includeCopilotOnly) continue;
-    if (allowedIds && !allowedIds.has(String(kb.id || '').toLowerCase())) continue;
+    const kbKey = String(kb.id || '').toLowerCase();
+    if (allowedIds && !allowedIds.has(kbKey)) continue;
     const folder = String(kb.folder || '');
     if (Array.isArray(onlyFolders) && !onlyFolders.some(f => folder === f || folder.startsWith(`${f}/`))) continue;
     if (Array.isArray(excludeFolders) && excludeFolders.some(f => folder === f || folder.startsWith(`${f}/`))) continue;
+    eligibleKbs.push(kb);
+
     const match = queryTokens.length ? scoreKbRelevance(kb, queryTokens) : null;
     if (match) {
-      candidates.push(match);
+      candidatesById.set(kbKey, match);
     } else if (allowedIds) {
-      candidates.push({ kb, score: 0.1, scoredSections: splitMarkdownSections(kb.content).slice(0, 6).map(s => ({ ...s, score: 0.1, matchedTokens: [] })) });
+      candidatesById.set(kbKey, {
+        kb,
+        score: 0.1,
+        scoredSections: splitMarkdownSections(kb.content).slice(0, 8).map(s => ({ ...s, score: 0.1, matchedTokens: [] }))
+      });
     }
   }
 
+  const canUseSemantic = Boolean(botConfig?.ai?.embeddingEnabled && String(queryText || '').trim().length >= 6);
+  let usedPersistentIndex = false;
+
+  // 1) Busca vetorial direta no índice persistido (união real léxica + semântica em apenas 1 chamada de query)
+  if (canUseSemantic && vectorIndex?.searchSemanticByKb && eligibleKbs.length) {
+    const eligibleIdSet = new Set(eligibleKbs.map(kb => String(kb.id || '').toLowerCase()));
+    const semanticMap = await vectorIndex.searchSemanticByKb(queryText, {
+      botConfig,
+      allowedKbIds: eligibleIdSet,
+      timeoutMs
+    }).catch(() => null);
+
+    if (semanticMap && semanticMap.size > 0) {
+      usedPersistentIndex = true;
+      for (const kb of eligibleKbs) {
+        const kbKey = String(kb.id || '').toLowerCase();
+        const sem = semanticMap.get(kbKey);
+        if (!sem) continue;
+        let cand = candidatesById.get(kbKey);
+        if (!cand) {
+          cand = {
+            kb,
+            score: 0,
+            scoredSections: splitMarkdownSections(kb.content).slice(0, 12).map(s => ({ ...s, score: 0, matchedTokens: [] }))
+          };
+          candidatesById.set(kbKey, cand);
+        }
+        for (const sec of cand.scoredSections) {
+          const secSim = sem.sectionScores.get(String(sec.heading || '').trim()) || 0;
+          if (secSim > 0) {
+            sec.semanticScore = secSim;
+            sec.score = Number(sec.score || 0) + secSim * 10;
+          }
+        }
+        cand.scoredSections.sort((a, b) => b.score - a.score);
+        cand.score = Number(cand.score || 0) + sem.bestScore * 8;
+      }
+    }
+  }
+
+  const candidates = [...candidatesById.values()];
   candidates.sort((a, b) => b.score - a.score);
   const topCandidates = candidates.slice(0, Math.max(1, Math.min(8, Number(limit) || 3)));
   if (!topCandidates.length) return [];
 
-  const canUseSemantic = Boolean(botConfig?.ai?.embeddingEnabled && String(queryText || '').trim().length >= 6);
-  if (canUseSemantic) {
-    const queryVec = await generateEmbedding(queryText, { botConfig, timeoutMs }).catch(() => null);
-    if (queryVec) {
-      for (const item of topCandidates) {
-        for (const sec of item.scoredSections.slice(0, 8)) {
-          const secText = `${sec.heading ? `${sec.heading}\n` : ''}${String(sec.body || '').slice(0, 900)}`.trim();
-          if (!secText) continue;
-          const secVec = await generateEmbedding(secText, { botConfig, timeoutMs }).catch(() => null);
-          if (secVec) {
-            const sim = cosineSimilarity(queryVec, secVec);
-            sec.semanticScore = sim;
-            sec.score = Number(sec.score || 0) + sim * 10;
+  // 2) Fallback em lote (batch) caso o índice persistido ainda não tenha vetores compatíveis
+  if (canUseSemantic && !usedPersistentIndex) {
+    const sectionsQueue = [];
+    for (const item of topCandidates) {
+      for (const sec of item.scoredSections.slice(0, 8)) {
+        const secText = `${sec.heading ? `${sec.heading}\n` : ''}${String(sec.body || '').slice(0, 900)}`.trim();
+        if (secText) sectionsQueue.push({ item, sec, secText });
+      }
+    }
+    if (sectionsQueue.length) {
+      const vectors = await generateEmbeddingsBatch(
+        [queryText, ...sectionsQueue.map(entry => entry.secText)],
+        { botConfig, timeoutMs }
+      ).catch(() => []);
+      const queryVec = vectors[0] || (await generateEmbedding(queryText, { botConfig, timeoutMs }).catch(() => null));
+      if (queryVec) {
+        for (let i = 0; i < sectionsQueue.length; i++) {
+          const secVec = vectors[i + 1];
+          if (!secVec) continue;
+          const sim = cosineSimilarity(queryVec, secVec);
+          sectionsQueue[i].sec.semanticScore = sim;
+          sectionsQueue[i].sec.score = Number(sectionsQueue[i].sec.score || 0) + sim * 10;
+        }
+        for (const item of topCandidates) {
+          item.scoredSections.sort((a, b) => b.score - a.score);
+          if (item.scoredSections[0]?.semanticScore) {
+            item.score += item.scoredSections[0].semanticScore * 6;
           }
         }
-        item.scoredSections.sort((a, b) => b.score - a.score);
-        if (item.scoredSections[0]?.semanticScore) {
-          item.score += item.scoredSections[0].semanticScore * 6;
-        }
+        topCandidates.sort((a, b) => b.score - a.score);
       }
-      topCandidates.sort((a, b) => b.score - a.score);
     }
   }
 
   return topCandidates.map(match => ({
     ...match.kb,
     score: match.score,
+    semanticIndexUsed: usedPersistentIndex,
     content: maxChars > 0
       ? buildRelevantSnippet(match.kb, match.scoredSections, maxChars, maxSections)
       : match.kb.content

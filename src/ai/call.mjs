@@ -10,8 +10,10 @@ import { responseSchema, buildGeminiResponseSchema, buildOpenRouterBody, normali
 import { shouldEnableGoogleSearch } from './search.mjs';
 import { getEnabledTools, getToolExecutionPolicy } from '../tools/index.mjs';
 import { resolveAdaptiveTemperature } from '../core/personality.mjs';
+import { insertIntoStaticPrefix } from '../knowledge.mjs';
 import { compressHistoryForProvider } from './context-compressor.mjs';
 import { recordFreeTierUsage, recordFreeTierRateLimit, isFreeTierInCooldown } from './free-tier-tracker.mjs';
+import { aiQualityStore } from './quality-store.mjs';
 import {
   getModelCapabilities,
   learnModelCapability,
@@ -177,7 +179,7 @@ export function appendMasterSystemInstruction(system = '', botConfig = {}) {
     instruction,
     '[/DIRETRIZ_MESTRE_CONFIGURADA_NO_PAINEL]'
   ].join('\n');
-  return base ? `${base}\n\n${section}` : section;
+  return insertIntoStaticPrefix(base, section);
 }
 
 export async function call(provider, {
@@ -195,7 +197,8 @@ export async function call(provider, {
   toolDeclarations = [],
   routingDecision = null,
   temperature,
-  isOwner
+  isOwner,
+  semanticSummary = ''
 }) {
   if (!available(provider) || opened.get(provider) > Date.now()) return null;
   const runtime = resolveAIConfig({ ai: aiConfig });
@@ -210,7 +213,7 @@ export async function call(provider, {
     isOwner: resolvedIsOwner
   });
   const toolCatalogPrompt = nativeTools.length
-    ? `\n\n[CATÁLOGO DE FERRAMENTAS ATIVAS (PREENCHA "tool_calls" NO JSON QUANDO NECESSÁRIO)]\n` +
+    ? `[CATÁLOGO DE FERRAMENTAS ATIVAS (PREENCHA "tool_calls" NO JSON QUANDO NECESSÁRIO)]\n` +
       nativeTools.map(t => {
         const props = t.parameters?.properties ? Object.keys(t.parameters.properties).join(', ') : '';
         const policy = getToolExecutionPolicy(t.name);
@@ -218,7 +221,7 @@ export async function call(provider, {
       }).join('\n')
     : '';
   const effectiveSystem = toolCatalogPrompt && !String(system || '').includes('[CATÁLOGO DE FERRAMENTAS ATIVAS')
-    ? `${system || ''}${toolCatalogPrompt}`
+    ? insertIntoStaticPrefix(system || '', toolCatalogPrompt)
     : (system || '');
 
   if (provider === 'gemini') {
@@ -227,6 +230,7 @@ export async function call(provider, {
       ? [geminiFixed]
       : [
           preferredModel || runtime.model,
+          runtime.model,
           ...runtime.fallbackModels.filter(m => typeof m === 'string' && m.startsWith('gemini-')).slice(0, 3)
         ]
     )
@@ -294,9 +298,10 @@ export async function call(provider, {
         const raw = functionCalls.length ? rawWithToolCalls(text, functionCalls) : (text || null);
         const usage = data.usageMetadata;
         const promptTokens = usage?.promptTokenCount || Math.ceil(((system?.length || 0) + (userText?.length || 0)) / 4);
+        const cachedPromptTokens = Math.min(promptTokens, Math.max(0, Number(usage?.cachedContentTokenCount) || 0));
         const completionTokens = usage?.candidatesTokenCount || Math.ceil((raw?.length || 0) / 4);
         const totalTokens = usage?.totalTokenCount || (promptTokens + completionTokens);
-        return { raw, tokens: { promptTokens, completionTokens, totalTokens }, model, budgetPermit: permit };
+        return { raw, tokens: { promptTokens, cachedPromptTokens, completionTokens, totalTokens }, model, budgetPermit: permit, jsonRecovered: false };
       } catch (err) {
         if (!err.budgetDenied && budgetGate) {
           await permit?.markUnknown?.({ provider, model });
@@ -388,10 +393,15 @@ export async function call(provider, {
     if (config.openrouterSiteUrl) headers['HTTP-Referer'] = config.openrouterSiteUrl;
     if (config.openrouterAppName) headers['X-Title'] = config.openrouterAppName;
   }
-  const sameProviderFallbacks = provider === runtime.provider ? fallbackModelsForProvider(runtime, provider) : [];
+  const sameProviderFallbacks = provider === runtime.provider
+    ? [
+        ...(preferredModel && runtime.model && preferredModel !== runtime.model ? [runtime.model] : []),
+        ...fallbackModelsForProvider(runtime, provider)
+      ]
+    : [];
   const candidateModels = buildProviderCandidateModels({
     provider,
-    primaryModel: model,
+    primaryModel: preferredModel || model,
     configuredFallbacks: sameProviderFallbacks,
     customFallbacks: Array.isArray(customProv?.fallbackModels) ? customProv.fallbackModels : [],
     openrouterFreeOnly: Boolean(runtime.openrouterFreeOnly),
@@ -418,10 +428,12 @@ export async function call(provider, {
     // Não faça downgrade para prompt-only: deixe o fallback de outro provedor agir.
     const skipToollessFallback = provider === 'groq' && /gpt-oss/i.test(candidateModel) && nativeTools.length > 0;
     const systemForAttempt = (!sendNativeTools && nativeTools.length > 0)
-      ? `${effectiveSystem}${buildCompactToolPrompt(nativeTools)}`
+      ? insertIntoStaticPrefix(effectiveSystem, buildCompactToolPrompt(nativeTools))
       : effectiveSystem;
     const isConstrainedPool = provider === 'groq' || provider === 'nvidia' || provider === 'cloudflare' || (provider === 'openrouter' && /:free$/i.test(candidateModel));
-    const effectiveHistory = isConstrainedPool ? compressHistoryForProvider(history) : history;
+    const effectiveHistory = (isConstrainedPool || history.length > 16)
+      ? compressHistoryForProvider(history, { semanticSummary })
+      : history;
     let body = provider === 'openrouter'
       ? buildOpenRouterBody({
           model: candidateModel,
@@ -519,12 +531,14 @@ export async function call(provider, {
       }
       let functionCalls = normalizeProviderToolCalls(message.tool_calls || (message.function_call ? [message.function_call] : []));
       let contentText = extractMessageContent(message);
+      let jsonRecovered = false;
       // Alguns modelos de raciocínio (OpenRouter :free / Groq gpt-oss / NVIDIA Nemotron) retornam content vazio com tools/response_format ou finish_reason=length.
       // Tenta recuperar JSON válido do campo reasoning ou refaz 1 chamada limpa com reasoning mínimo e max_tokens ampliado.
       if (!contentText && !functionCalls.length) {
         const recoveredJson = extractJsonFromReasoning(message);
         if (recoveredJson) {
           contentText = recoveredJson;
+          jsonRecovered = true;
         } else if (!deadline || deadline - Date.now() > 2500) {
           const compactToolsSuffix = buildCompactToolPrompt(nativeTools);
           const retryCaps = { ...caps, isReasoning: true };
@@ -543,12 +557,15 @@ export async function call(provider, {
             const retryData = await retryRes.json().catch(() => ({}));
             const retryMsg = retryData.choices?.[0]?.message || {};
             const retryCalls = normalizeProviderToolCalls(retryMsg.tool_calls || (retryMsg.function_call ? [retryMsg.function_call] : []));
-            const retryContent = extractMessageContent(retryMsg) || extractJsonFromReasoning(retryMsg);
+            const retryDirect = extractMessageContent(retryMsg);
+            const retryRecovered = !retryDirect ? extractJsonFromReasoning(retryMsg) : '';
+            const retryContent = retryDirect || retryRecovered;
             if (retryContent || retryCalls.length) {
               data = retryData;
               message = retryMsg;
               functionCalls = retryCalls;
               contentText = retryContent;
+              if (retryRecovered) jsonRecovered = true;
             }
           }
         }
@@ -564,9 +581,10 @@ export async function call(provider, {
       }
       const usage = data.usage;
       const promptTokens = usage?.prompt_tokens || Math.ceil(((system?.length || 0) + (userText?.length || 0)) / 4);
+      const cachedPromptTokens = Math.min(promptTokens, Math.max(0, Number(usage?.prompt_tokens_details?.cached_tokens ?? usage?.cached_tokens) || 0));
       const completionTokens = usage?.completion_tokens || Math.ceil((raw?.length || 0) / 4);
       const totalTokens = usage?.total_tokens || (promptTokens + completionTokens);
-      return { raw, tokens: { promptTokens, completionTokens, totalTokens }, model: data.model || candidateModel, budgetPermit: permit };
+      return { raw, tokens: { promptTokens, cachedPromptTokens, completionTokens, totalTokens }, model: data.model || candidateModel, budgetPermit: permit, jsonRecovered };
     } catch (error) {
       if (!error.budgetDenied && budgetGate) {
         await permit?.markUnknown?.({ provider, model: candidateModel });
@@ -621,22 +639,29 @@ export async function askAI(args = {}) {
     } catch { /* Eco Mode é best-effort, nunca bloqueia o turno */ }
   }
 
-  // Roteamento Dinâmico de Complexidade e Capacidades (MoA / Mixture of Agents)
+  // Roteamento Dinâmico de Complexidade e Capacidades (Lite / Flash / Pro real)
   const isAutoRouting = args?.botConfig?.ai?.autoRouting !== false;
   const decision = decidirModeloPorContexto({
-    userText: args?.userText,
-    system: args?.system,
-    history: args?.history,
-    isOwner: args?.isOwner === true,
-    isSuperAgent: args?.botConfig?.ai?.agentMode === 'super_agente' || args?.botConfig?.ai?.enableToolCalling === true,
+    userText: args?.isBackgroundSummary ? 'oi' : args?.userText,
+    system: args?.isBackgroundSummary ? '' : args?.system,
+    history: args?.isBackgroundSummary ? [] : args?.history,
+    isOwner: args?.isBackgroundSummary ? false : args?.isOwner === true,
+    isSuperAgent: args?.isBackgroundSummary ? false : (args?.botConfig?.ai?.agentMode === 'super_agente' || args?.botConfig?.ai?.enableToolCalling === true),
+    provider: aiConfig.provider,
     configuredModel: aiConfig.model,
+    liteModel: aiConfig.liteModel,
+    proModel: aiConfig.proModel,
+    openrouterFreeOnly: aiConfig.openrouterFreeOnly,
     autoRoutingEnabled: isAutoRouting,
     budgetPressure
   });
 
-  // Modo fixo (OpenRouter, qwen, gpt ou auto-roteamento desligado): sem cadeia de fallback
   const fixedModel = decision.tier === 'custom' ? decision.model : null;
   const preferredModel = decision.tier === 'custom' ? null : decision.model;
+  const eventOrigin = args?.origin === 'simulation' || args?.origin === 'sim'
+    ? 'sim'
+    : (args?.origin === 'system' || args?.isBackgroundSummary ? 'system' : (args?.isOwner === true ? 'owner' : 'real'));
+  const pricingRates = Array.isArray(args?.botConfig?.ai?.pricingRates) ? args.botConfig.ai.pricingRates : [];
 
   const deadline = Number.isFinite(args?.deadline) ? args.deadline : Date.now() + 35000;
   const actor = args?.isOwner === true ? 'owner' : 'client';
@@ -679,6 +704,10 @@ export async function askAI(args = {}) {
     const providerModel = providerDefaultModel(provider, aiConfig, fixedModel);
     if (!providerModel && provider !== 'gemini') continue; // sem modelo, não tenta
 
+    const routedPreferredModel = provider === aiConfig.provider && preferredModel
+      ? (provider === 'gemini' ? (preferredModel.startsWith('gemini-') ? preferredModel : providerDefaultModel('gemini', aiConfig, null)) : preferredModel)
+      : (provider === 'gemini' ? providerDefaultModel('gemini', aiConfig, null) : null);
+
     try {
       const res = await call(provider, {
         ...args,
@@ -694,8 +723,8 @@ export async function askAI(args = {}) {
           userText: args?.userText || '',
           maxOutputTokens: aiConfig.maxOutputTokens
         },
-        fixedModel: provider === 'gemini' ? (fixedModel?.startsWith('gemini-') ? fixedModel : null) : providerModel,
-        preferredModel: provider === 'gemini' ? (preferredModel?.startsWith('gemini-') ? preferredModel : providerDefaultModel('gemini', aiConfig, null)) : null
+        fixedModel: provider === 'gemini' ? (fixedModel?.startsWith('gemini-') ? fixedModel : null) : (routedPreferredModel ? null : providerModel),
+        preferredModel: routedPreferredModel
       });
       if (res?.raw) {
         const parsed = args?.rawJson === true
@@ -710,30 +739,52 @@ export async function askAI(args = {}) {
         opened.delete(provider);
         lastErrors.delete(provider);
         const executedModel = res.model || providerModel || preferredModel;
+        const latencyMs = Date.now() - start;
+        const fallbackUsed = pIdx > 0 || Boolean(routedPreferredModel && executedModel && executedModel !== routedPreferredModel && decision.tierSwitched);
         recordFreeTierUsage(provider, executedModel, res.tokens?.totalTokens || 0);
         const settlementConfirmed = await res.budgetPermit?.commit?.(res.tokens, { provider, model: executedModel });
         if (res.budgetPermit?.requestId && settlementConfirmed !== true) {
-          await recordAICall({ requestId: res.budgetPermit.requestId, provider, model: executedModel || 'unknown', latencyMs: Date.now() - start, promptTokens: res.tokens?.promptTokens, completionTokens: res.tokens?.completionTokens, totalTokens: res.tokens?.totalTokens, intent: 'falha', success: false, error: 'Liquidação de orçamento não confirmada' });
+          await recordAICall({ requestId: res.budgetPermit.requestId, provider, model: executedModel || 'unknown', latencyMs, promptTokens: res.tokens?.promptTokens, cachedPromptTokens: res.tokens?.cachedPromptTokens, completionTokens: res.tokens?.completionTokens, totalTokens: res.tokens?.totalTokens, intent: 'falha', success: false, error: 'Liquidação de orçamento não confirmada' });
           return null;
         }
         await recordAICall({
           requestId: res.budgetPermit?.requestId || null,
           provider,
-          model: res.model || providerModel || preferredModel || '',
-          latencyMs: Date.now() - start,
+          model: executedModel || '',
+          latencyMs,
           promptTokens: res.tokens?.promptTokens,
+          cachedPromptTokens: res.tokens?.cachedPromptTokens,
           completionTokens: res.tokens?.completionTokens,
           totalTokens: res.tokens?.totalTokens,
           intent: parsed.intent,
           success: true,
           error: null
         });
+        const qualityEvent = await aiQualityStore.recordEvent({
+          provider,
+          model: executedModel || '',
+          tier: decision.tier,
+          origin: eventOrigin,
+          promptTokens: res.tokens?.promptTokens || 0,
+          cachedPromptTokens: res.tokens?.cachedPromptTokens || 0,
+          completionTokens: res.tokens?.completionTokens || 0,
+          totalTokens: res.tokens?.totalTokens || 0,
+          latencyMs,
+          success: true,
+          fallbackUsed,
+          emptyReply: false,
+          jsonRecovered: Boolean(res.jsonRecovered || parsed?._recoveredFromTruncated),
+          intent: parsed.intent || 'outro'
+        }, { pricingRates }).catch(() => null);
         parsed._meta = {
           provider,
-          model: executedModel || providerModel || preferredModel || '',
-          latencyMs: Date.now() - start,
-          fallbackUsed: pIdx > 0,
-          tokens: res.tokens || null
+          model: executedModel || '',
+          tier: decision.tier,
+          tierSwitched: Boolean(decision.tierSwitched),
+          latencyMs,
+          fallbackUsed,
+          tokens: res.tokens || null,
+          qualityEventId: qualityEvent?.id || null
         };
         return parsed;
       } else if (res?.budgetPermit?.requestId) {
@@ -742,7 +793,7 @@ export async function askAI(args = {}) {
       }
     } catch (error) {
       if (error?.budgetDenied) continue;
-      const attemptedModel = error?.attemptedModel || providerModel || preferredModel || 'unknown';
+      const attemptedModel = error?.attemptedModel || routedPreferredModel || providerModel || preferredModel || 'unknown';
       const diag = describeAIError(provider, error, attemptedModel);
       attemptDiagnostics.push({ provider, model: attemptedModel, code: diag.code, message: diag.message });
       if ((isProviderCreditExhaustion(error) || diag.isCreditExhausted) && !creditExhaustionProvider) creditExhaustionProvider = provider;
@@ -755,6 +806,18 @@ export async function askAI(args = {}) {
           : Math.max(60_000, diag.quarantineMs || 60_000);
         opened.set(provider, Date.now() + waitMs);
       }
+      const isEmptyReply = /empty_reply/i.test(String(error?.message || ''));
+      void aiQualityStore.recordEvent({
+        provider,
+        model: attemptedModel,
+        tier: decision.tier,
+        origin: eventOrigin,
+        latencyMs: Date.now() - start,
+        success: false,
+        fallbackUsed: pIdx > 0,
+        emptyReply: isEmptyReply,
+        intent: 'falha'
+      }, { pricingRates }).catch(() => {});
       if (!error?.budgetAttemptsLogged) await recordAICall({
           provider,
           model: attemptedModel,

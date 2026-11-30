@@ -20,6 +20,7 @@ import { normalizePhone } from '../sessions.mjs';
 import { appendActivity } from '../crm/crm-engine.mjs';
 import { sendText as defaultSendText } from '../whatsapp.mjs';
 import { normalizarJanelaDeAtendimento } from '../business-hours.mjs';
+import { aiQualityStore as defaultAiQualityStore } from '../ai/quality-store.mjs';
 
 function isAdminRole(authContext = {}) {
   return String(authContext?.role || '').toLowerCase() === 'admin';
@@ -78,6 +79,7 @@ export async function handleFinanceRoutes({
   deliverReactivationReply = null,
   sendText = defaultSendText,
   checkPayment = checkInfinitePayPayment,
+  aiQualityStore = defaultAiQualityStore,
   authContext = {}
 }) {
   const pathname = u.pathname;
@@ -147,6 +149,20 @@ export async function handleFinanceRoutes({
       aiByProviderModel,
       timezone
     });
+    const settings = financeStore.getSettings();
+    const sessions = typeof store?.list === 'function'
+      ? store.list()
+      : Object.values(store?.sessions || {});
+    const monthEntries = financeStore.list({ month, timezone });
+    const modelRoi = aiQualityStore?.computeModelRoi
+      ? aiQualityStore.computeModelRoi({
+          financeEntries: monthEntries,
+          sessions,
+          aiByProviderModel,
+          usdToBrl: settings.usdToBrlRate,
+          pricingRates: activeAiConfig.pricingRates || []
+        })
+      : [];
 
     return json(res, 200, {
       ok: true,
@@ -155,7 +171,8 @@ export async function handleFinanceRoutes({
       aiCostSource,
       entries,
       summary,
-      settings: financeStore.getSettings(),
+      modelRoi,
+      settings,
       categories: {
         receivable: FINANCE_RECEIVABLE_CATEGORIES,
         expense: FINANCE_EXPENSE_CATEGORIES

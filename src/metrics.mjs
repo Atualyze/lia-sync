@@ -10,6 +10,7 @@ const state = {
   successfulRequests: 0,
   failedRequests: 0,
   totalPromptTokens: 0,
+  totalCachedPromptTokens: 0,
   totalCompletionTokens: 0,
   totalTokens: 0,
   latencies: [], // últimos 100 latências (ms)
@@ -35,6 +36,7 @@ export function recordAICall({
   model = '',
   latencyMs = 0,
   promptTokens = 0,
+  cachedPromptTokens = 0,
   completionTokens = 0,
   totalTokens = 0,
   intent = 'outro',
@@ -43,6 +45,7 @@ export function recordAICall({
 }) {
   const safeLatency = Math.max(0, Math.round(latencyMs));
   const safePrompt = Math.max(0, Math.round(promptTokens));
+  const safeCachedPrompt = Math.min(safePrompt, Math.max(0, Math.round(cachedPromptTokens)));
   const safeCompletion = Math.max(0, Math.round(completionTokens));
   const safeTotal = safeTotalTokens(safePrompt, safeCompletion, totalTokens);
 
@@ -54,6 +57,7 @@ export function recordAICall({
   }
 
   state.totalPromptTokens += safePrompt;
+  state.totalCachedPromptTokens += safeCachedPrompt;
   state.totalCompletionTokens += safeCompletion;
   state.totalTokens += safeTotal;
 
@@ -78,6 +82,7 @@ export function recordAICall({
     model: String(model || '').replace(/[<>"']/g, ''),
     latencyMs: safeLatency,
     promptTokens: safePrompt,
+    cachedPromptTokens: safeCachedPrompt,
     completionTokens: safeCompletion,
     totalTokens: safeTotal,
     intent: String(intent || 'outro').slice(0, 30),
@@ -184,6 +189,7 @@ export function getMetricsSummary(circuitStatus = {}) {
       maxLatencyMs: maxLatency,
       lastLatencyMs: l.length ? l[l.length - 1] : 0,
       totalPromptTokens: state.totalPromptTokens,
+      totalCachedPromptTokens: state.totalCachedPromptTokens,
       totalCompletionTokens: state.totalCompletionTokens,
       totalTokens: state.totalTokens,
     },
@@ -200,6 +206,7 @@ export function resetMetrics() {
   state.successfulRequests = 0;
   state.failedRequests = 0;
   state.totalPromptTokens = 0;
+  state.totalCachedPromptTokens = 0;
   state.totalCompletionTokens = 0;
   state.totalTokens = 0;
   state.latencies = [];

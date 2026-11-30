@@ -2,10 +2,10 @@
  * Roteador Autônomo e Dinâmico de Modelos e Capacidades (Capability & Complexity Model Dispatcher)
  *
  * Princípios:
- * 1. Simplicidade/Saudação/Dúvidas Curtas sem Ferramentas -> Tier Lite (0.4s - 0.8s, Custo Mínimo, thinkingBudget = 0)
- * 2. Ferramentas (Tool Calling), Busca Web, Multimodal, Documentos ou Funil -> Tier Flash (1.0s - 1.8s, thinkingBudget = 0)
- * 3. Copiloto ou Análise Estratégica / Consolidação Profunda -> Tier Pro (Raciocínio Profundo, thinkingBudget dinâmico)
- * 4. Fallback Transparente: Se o modelo selecionado falhar, a Lia cai em cascata para o próximo modelo compatível.
+ * 1. Simplicidade/Saudação/Dúvidas Curtas sem Ferramentas -> Tier Lite (modelo rápido/econômico real, thinkingBudget = 0)
+ * 2. Ferramentas (Tool Calling), Busca Web, Multimodal, Documentos ou Funil -> Tier Flash (modelo principal publicado)
+ * 3. Copiloto em Análise Estratégica / Consolidação Profunda -> Tier Pro (modelo avançado configurado ou automático)
+ * 4. Fallback Transparente: Se o modelo selecionado por tier falhar, o caller cai em cascata para o modelo principal publicado e demais reservas.
  */
 
 export const MODEL_CAPABILITIES = Object.freeze({
@@ -18,13 +18,32 @@ export const MODEL_CAPABILITIES = Object.freeze({
     defaultThinkingBudget: null,
     defaultThinkingLevel: 'LOW'
   },
+  'gemini-4-neon': {
+    resolvedModel: 'gemini-4-neon',
+    tier: 'pro',
+    supportsTools: true,
+    supportsWebSearch: true,
+    supportsVision: true,
+    defaultThinkingBudget: null,
+    defaultThinkingLevel: 'HIGH'
+  },
+  'gemini-4-carbon': {
+    resolvedModel: 'gemini-4-carbon',
+    tier: 'pro',
+    supportsTools: true,
+    supportsWebSearch: true,
+    supportsVision: true,
+    defaultThinkingBudget: null,
+    defaultThinkingLevel: 'HIGH'
+  },
   'gemini-3.1-flash-lite': {
     resolvedModel: 'gemini-3.1-flash-lite',
     tier: 'lite',
     supportsTools: true,
     supportsWebSearch: false,
     supportsVision: true,
-    defaultThinkingBudget: 0
+    defaultThinkingBudget: 0,
+    defaultThinkingLevel: 'MINIMAL'
   },
   'gemini-3.5-flash-lite': {
     resolvedModel: 'gemini-3.5-flash-lite',
@@ -32,7 +51,8 @@ export const MODEL_CAPABILITIES = Object.freeze({
     supportsTools: true,
     supportsWebSearch: false,
     supportsVision: true,
-    defaultThinkingBudget: 0
+    defaultThinkingBudget: 0,
+    defaultThinkingLevel: 'LOW'
   },
   'gemini-2.5-flash-lite': {
     resolvedModel: 'gemini-2.5-flash-lite',
@@ -84,6 +104,99 @@ const WEB_SEARCH_INTENT_REGEX = /\b(?:pesquis\w*|busc(?:a|ar)\s+na\s+web|consult
 const DEEP_REASONING_REGEX = /(?:planej|estrat|analis|auditor|relat|consolid|compara|dossi|benchmark|rca|raiz|arquitetur|diagn[oó]stico\s+profund)/i;
 
 const DOCUMENT_CONTEXT_REGEX = /\b(?:documento|pdf|anexo|planilha|comprovante|contrato|laudo|receita|extrato)\b/i;
+
+export function inferProviderFromModel(configuredModel = '', explicitProvider = '') {
+  const explicit = String(explicitProvider || '').trim().toLowerCase();
+  if (explicit) return explicit;
+  const m = String(configuredModel || '').trim().toLowerCase();
+  if (!m) return 'gemini';
+  if (m.startsWith('@cf/')) return 'cloudflare';
+  if (m.startsWith('gemini-')) return 'gemini';
+  if (m.includes('/') || m.endsWith(':free')) return 'openrouter';
+  if (/^(?:gpt-|o[134](?:-|$)|chatgpt-)/.test(m)) return 'openai';
+  if (m.startsWith('qwen')) return 'qwen';
+  return 'custom';
+}
+
+function isModelCompatibleWithProvider(provider, model, { openrouterFreeOnly = true } = {}) {
+  const clean = String(model || '').trim();
+  if (!clean) return false;
+  const p = String(provider || '').toLowerCase();
+  if (p === 'gemini') return /^gemini-/i.test(clean);
+  if (p === 'openrouter') {
+    if (openrouterFreeOnly && !(clean === 'openrouter/free' || clean.endsWith(':free'))) return false;
+    return clean.includes('/') || clean.endsWith(':free');
+  }
+  if (p === 'cloudflare') return clean.startsWith('@cf/');
+  return true;
+}
+
+/**
+ * Resolve os modelos efetivos de cada tier (Lite, Flash e Pro) a partir do
+ * provedor/modelo principal publicado e eventuais sobrescritas do painel.
+ */
+export function resolveTierModels({
+  provider = '',
+  configuredModel = '',
+  liteModel = '',
+  proModel = '',
+  openrouterFreeOnly = true
+} = {}) {
+  const published = String(configuredModel || '').trim();
+  const resolvedProvider = inferProviderFromModel(published, provider);
+  const customLite = String(liteModel || '').trim();
+  const customPro = String(proModel || '').trim();
+
+  let autoLite = published;
+  let autoPro = published;
+
+  if (resolvedProvider === 'gemini' && published) {
+    const alreadyLite = /lite/i.test(published);
+    const alreadyPro = /(?:-pro\b|gemini-4-(?:neon|carbon|argon))/i.test(published);
+    autoLite = alreadyLite ? published : 'gemini-3.1-flash-lite';
+    if (alreadyPro) {
+      autoPro = published;
+    } else if (/^gemini-4-/i.test(published)) {
+      // Mantém gemini-4-hydrogen (compatível com chave padrão) com thinkingLevel HIGH,
+      // salvo quando o admin configurar explicitamente proModel (ex.: gemini-4-neon).
+      autoPro = published;
+    } else {
+      autoPro = 'gemini-2.5-pro';
+    }
+  } else if (resolvedProvider === 'openai' && published) {
+    autoLite = /mini|nano/i.test(published) ? published : 'gpt-4o-mini';
+    autoPro = published;
+  } else if (resolvedProvider === 'qwen' && published) {
+    autoLite = /turbo/i.test(published) ? published : 'qwen-turbo';
+    autoPro = /max/i.test(published) ? published : 'qwen-max';
+  } else if (resolvedProvider === 'openrouter' && published) {
+    if (published === 'google/gemma-4-31b:free') {
+      autoLite = 'google/gemma-4-26b-a4b:free';
+    }
+    autoPro = published;
+  }
+
+  const effectiveLite = isModelCompatibleWithProvider(resolvedProvider, customLite, { openrouterFreeOnly })
+    ? customLite
+    : autoLite;
+  const effectivePro = isModelCompatibleWithProvider(resolvedProvider, customPro, { openrouterFreeOnly })
+    ? customPro
+    : autoPro;
+
+  const liteSource = customLite && effectiveLite === customLite ? 'manual' : 'auto';
+  const proSource = customPro && effectivePro === customPro ? 'manual' : 'auto';
+  return {
+    provider: resolvedProvider,
+    lite: effectiveLite || published,
+    flash: published,
+    pro: effectivePro || published,
+    autoLite: autoLite || published,
+    autoPro: autoPro || published,
+    liteSource,
+    proSource,
+    sources: { lite: liteSource, pro: proSource }
+  };
+}
 
 /**
  * Identifica quais capacidades cognitivas/operacionais o turno exige.
@@ -140,9 +253,13 @@ export function detectarCapacidadesExigidas({
  * @param {boolean} [params.isOwner] - Se o interlocutor é o próprio responsável (Copiloto).
  * @param {boolean} [params.isSuperAgent] - Se o modo Super Agente com Tool Calling está ativo.
  * @param {boolean} [params.hasAttachments] - Se há anexo multimodal no turno.
+ * @param {string} [params.provider] - Provedor ativo publicado no painel.
  * @param {string} [params.configuredModel] - Modelo padrão publicado no painel.
+ * @param {string} [params.liteModel] - Sobrescrita opcional para tier Lite.
+ * @param {string} [params.proModel] - Sobrescrita opcional para tier Pro.
+ * @param {boolean} [params.openrouterFreeOnly] - Restrição de modelos :free no OpenRouter.
  * @param {boolean} [params.autoRoutingEnabled] - Se o auto-roteamento híbrido está ativado.
- * @returns {{ model: string, resolvedModel: string, tier: 'lite'|'flash'|'pro'|'custom', capabilities: string[], thinkingBudget: number, reason: string }}
+ * @param {Object|null} [params.budgetPressure] - Pressão de orçamento para Eco Mode.
  */
 export function decidirModeloPorContexto({
   userText = '',
@@ -151,7 +268,11 @@ export function decidirModeloPorContexto({
   isOwner = false,
   isSuperAgent = false,
   hasAttachments = false,
+  provider = '',
   configuredModel = '',
+  liteModel = '',
+  proModel = '',
+  openrouterFreeOnly = true,
   autoRoutingEnabled = true,
   budgetPressure = null
 } = {}) {
@@ -169,27 +290,34 @@ export function decidirModeloPorContexto({
     hasAttachments
   });
 
+  const tiers = resolveTierModels({
+    provider,
+    configuredModel: publishedModel,
+    liteModel,
+    proModel,
+    openrouterFreeOnly
+  });
+
   const pressureStatus = String(budgetPressure?.status || '').toLowerCase();
   const underBudgetPressure = pressureStatus === 'warning' || pressureStatus === 'critical' || pressureStatus === 'exceeded';
-  const ecoModel = String(budgetPressure?.ecoModel || 'gemini-2.5-flash-lite').trim();
+  const ecoModel = String(budgetPressure?.ecoModel || (tiers.provider === 'gemini' ? 'gemini-3.1-flash-lite' : tiers.lite)).trim();
   const ecoMeta = MODEL_CAPABILITIES[ecoModel];
 
-  // 2. CASO EXIGE FERRAMENTAS, BUSCA WEB OU CONTEXTO DE DOCUMENTO (NUNCA CAI NO LITE/ECO)
+  // Turnos que exigem ferramentas, busca web, documentos ou raciocínio profundo nunca caem em Lite/Eco.
   const needsFullFlashCapabilities =
     capabilities.includes('tools') ||
     capabilities.includes('web_search') ||
     capabilities.includes('document_context') ||
     capabilities.includes('deep_reasoning');
 
-  // Eco Mode automático integrado ao orçamento: quando o modelo atual cruza o alerta
-  // de atenção/crítico e o turno é conversacional leve (sem ferramentas/documentos/raciocínio profundo),
-  // rebaixa automaticamente para o modelo econômico configurado.
+  // Eco Mode automático integrado ao orçamento
   if (autoRoutingEnabled && underBudgetPressure && !ownerMode && !needsFullFlashCapabilities) {
     const pctStr = Number.isFinite(Number(budgetPressure?.usagePercent)) ? `${Number(budgetPressure.usagePercent).toFixed(0)}%` : 'alerta';
     return {
       model: ecoModel,
       resolvedModel: ecoMeta?.resolvedModel || ecoModel,
       tier: 'eco',
+      tierSwitched: Boolean(publishedModel && ecoModel && ecoModel !== publishedModel),
       ecoDowngraded: true,
       capabilities,
       thinkingBudget: 0,
@@ -198,13 +326,14 @@ export function decidirModeloPorContexto({
     };
   }
 
-  // Se o auto-roteamento não estiver ativado ou modelo for customizado/OpenRouter, respeita o configurado
-  if (!autoRoutingEnabled || configuredModel.includes('/') || configuredModel.startsWith('qwen') || configuredModel.startsWith('gpt')) {
-    const capMeta = MODEL_CAPABILITIES[configuredModel];
+  // Auto-roteamento desligado: respeita estritamente o modelo configurado
+  if (!autoRoutingEnabled) {
+    const capMeta = MODEL_CAPABILITIES[publishedModel];
     return {
-      model: configuredModel,
-      resolvedModel: capMeta?.resolvedModel || configuredModel,
+      model: publishedModel,
+      resolvedModel: capMeta?.resolvedModel || publishedModel,
       tier: 'custom',
+      tierSwitched: false,
       ecoDowngraded: false,
       capabilities,
       thinkingBudget: underBudgetPressure && pressureStatus !== 'warning' ? 0 : (capMeta?.defaultThinkingBudget ?? 0),
@@ -213,25 +342,52 @@ export function decidirModeloPorContexto({
     };
   }
 
+  // Provedores sem auto-switch implícito e sem overrides Lite/Pro continuam no modelo publicado
+  const hasExplicitTierOverride = Boolean(
+    (tiers.liteSource === 'manual' && tiers.lite !== publishedModel) ||
+    (tiers.proSource === 'manual' && tiers.pro !== publishedModel)
+  );
+  const supportsAutoTierSwitch = ['gemini', 'openai', 'qwen', 'openrouter'].includes(tiers.provider) || hasExplicitTierOverride;
+  if (!supportsAutoTierSwitch) {
+    const capMeta = MODEL_CAPABILITIES[publishedModel];
+    return {
+      model: publishedModel,
+      resolvedModel: capMeta?.resolvedModel || publishedModel,
+      tier: 'custom',
+      tierSwitched: false,
+      ecoDowngraded: false,
+      capabilities,
+      thinkingBudget: underBudgetPressure && pressureStatus !== 'warning' ? 0 : (capMeta?.defaultThinkingBudget ?? 0),
+      thinkingLevel: underBudgetPressure ? 'LOW' : (capMeta?.defaultThinkingLevel || (capabilities.includes('deep_reasoning') ? 'HIGH' : 'LOW')),
+      reason: 'Modelo fixo configurado manualmente'
+    };
+  }
+
   // 1. CASO COPILOTO DO RESPONSÁVEL
   if (ownerMode) {
     const isDeepReasoning = DEEP_REASONING_REGEX.test(lower) || capabilities.includes('deep_reasoning');
     if (isDeepReasoning) {
+      const targetModel = tiers.pro || publishedModel;
+      const targetMeta = MODEL_CAPABILITIES[targetModel];
       return {
-        model: publishedModel,
-        resolvedModel: publishedMeta?.resolvedModel || publishedModel,
+        model: targetModel,
+        resolvedModel: targetMeta?.resolvedModel || targetModel,
         tier: 'pro',
+        tierSwitched: Boolean(publishedModel && targetModel && targetModel !== publishedModel),
         ecoDowngraded: false,
         capabilities,
         thinkingBudget: pressureStatus === 'critical' ? 512 : 2048,
         thinkingLevel: pressureStatus === 'critical' ? 'MEDIUM' : 'HIGH',
-        reason: 'Copiloto: Análise profunda e raciocínio estratégico'
+        reason: targetModel !== publishedModel
+          ? `Copiloto: Análise profunda escalada para tier Pro (${targetModel})`
+          : 'Copiloto: Análise profunda e raciocínio estratégico'
       };
     }
     return {
       model: publishedModel,
       resolvedModel: publishedMeta?.resolvedModel || publishedModel,
       tier: 'flash',
+      tierSwitched: false,
       ecoDowngraded: false,
       capabilities,
       thinkingBudget: underBudgetPressure ? 256 : 1024,
@@ -240,20 +396,26 @@ export function decidirModeloPorContexto({
     };
   }
 
+  // 2. LINHA DE FRENTE RÁPIDA (SAUDAÇÕES / RESPOSTAS CURTAS SEM FERRAMENTAS) -> TIER LITE REAL
   if (!needsFullFlashCapabilities && capabilities.includes('fast_chat')) {
+    const targetModel = tiers.lite || publishedModel;
+    const targetMeta = MODEL_CAPABILITIES[targetModel];
     return {
-      model: publishedModel,
-      resolvedModel: publishedMeta?.resolvedModel || publishedModel,
+      model: targetModel,
+      resolvedModel: targetMeta?.resolvedModel || targetModel,
       tier: 'lite',
+      tierSwitched: Boolean(publishedModel && targetModel && targetModel !== publishedModel),
       ecoDowngraded: false,
       capabilities,
       thinkingBudget: 0,
       thinkingLevel: 'LOW',
-      reason: 'Linha de Frente: Saudação ou dúvida breve com latência mínima'
+      reason: targetModel !== publishedModel
+        ? `Linha de Frente: Saudação ou dúvida breve roteada para tier Lite (${targetModel})`
+        : 'Linha de Frente: Saudação ou dúvida breve com latência mínima'
     };
   }
 
-  // 3. CASO SUPER AGENTE COM FERRAMENTAS / BUSCA WEB / CONSULTAS AO CRM / ATENDIMENTO COMPLETO
+  // 3. SUPER AGENTE COM FERRAMENTAS / BUSCA WEB / CRM / DOCUMENTOS -> TIER FLASH
   if (isSuperAgent || needsFullFlashCapabilities) {
     const isDeep = capabilities.includes('deep_reasoning');
     const trimThinking = pressureStatus === 'critical' || pressureStatus === 'exceeded';
@@ -261,6 +423,7 @@ export function decidirModeloPorContexto({
       model: publishedModel,
       resolvedModel: publishedMeta?.resolvedModel || publishedModel,
       tier: 'flash',
+      tierSwitched: false,
       ecoDowngraded: false,
       capabilities,
       thinkingBudget: trimThinking ? 0 : (isDeep ? 1536 : 1024),
@@ -271,11 +434,12 @@ export function decidirModeloPorContexto({
     };
   }
 
-  // 4. Padrão equilibrado (com raciocínio prévio antes de responder)
+  // 4. Padrão equilibrado
   return {
     model: publishedModel,
     resolvedModel: publishedMeta?.resolvedModel || publishedModel,
     tier: 'flash',
+    tierSwitched: false,
     ecoDowngraded: false,
     capabilities,
     thinkingBudget: underBudgetPressure ? 0 : 512,

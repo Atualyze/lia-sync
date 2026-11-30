@@ -5,6 +5,7 @@ import { isChatwootApiPath, isVerifiedWebhookEndpoint, isLegacyStaticPath, isDas
 import { handleDashboardRoutes, handleDashboardSettingsRoutes, handleDashboardRuntimeRoutes } from './dashboard.mjs';
 import { handleAgendaRoutes } from './agenda-routes.mjs';
 import { handleFinanceRoutes } from './finance-routes.mjs';
+import { handleAiEngineRoutes } from './ai-engine-routes.mjs';
 import { handleRuntimeDashboardRoutes } from './runtime-routes.mjs';
 import { handleAdminRoutes } from './admin.mjs';
 import { handleBridgeRoutes } from './bridge-routes.mjs';
@@ -52,6 +53,10 @@ const DASHBOARD_ROLE_RULES = Object.freeze([
   { method: 'GET', path: '/api/dashboard/runtime/overview', role: 'operator' },
   { method: 'GET', path: '/api/dashboard/runtime/uncertain-tasks', role: 'admin' },
   { method: 'POST', pattern: /^\/api\/dashboard\/runtime\/tasks\/[0-9a-f-]{36}\/reconcile$/i, role: 'admin' },
+  { method: 'GET', path: '/api/dashboard/ai/routing-preview', role: 'viewer' },
+  { method: 'GET', path: '/api/dashboard/ai/quality', role: 'operator' },
+  { method: 'GET', path: '/api/dashboard/ai/rag-status', role: 'operator' },
+  { method: 'POST', path: '/api/dashboard/ai/rag-reindex', role: 'admin' },
   { method: 'GET', path: '/api/dashboard/whatsapp/baileys', role: 'operator' },
   { method: 'GET', prefix: '/api/dashboard/prospecting', role: 'operator' },
   { method: 'GET', path: '/api/dashboard/avatar', role: 'operator' },
@@ -99,7 +104,7 @@ export function requiredRole(pathname, method) {
   return rule ? rule.role : 'admin';
 }
 
-export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, runtimeAI, faqFor, rateMessage, schedule, getHumanPhone, getCachedInstanceOwner, updateInstanceOwner, proxyToChatwoot, readinessCheck = checkReadiness, campaignStore, operationsStore, webhookEventStore, aiBudgetGate, sectorProjection, tenantStore = null, customSectorStore = null, prospecting = null, askAI = null, integrationsStore = null, liaRuntime = null, liaLearning = null, liaAutonomy = null, apiSettingsStore = null, customProviderStore = null, baileysProvider = null, copilotTaskStore = null, agendaStore = null, financeStore = null, reminderStore = null, onAIConfigUpdated = null, deliverReactivationReply = null, getActiveInstancePhone = null, notifyCopilot = null, searchWebFn = null, notificationHub = defaultNotificationHub, apiV1 = createApiV1Handler({ integrationsStore }) }) {
+export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, runtimeAI, faqFor, rateMessage, schedule, getHumanPhone, getCachedInstanceOwner, updateInstanceOwner, proxyToChatwoot, readinessCheck = checkReadiness, campaignStore, operationsStore, webhookEventStore, aiBudgetGate, sectorProjection, tenantStore = null, customSectorStore = null, prospecting = null, askAI = null, integrationsStore = null, liaRuntime = null, liaLearning = null, liaAutonomy = null, apiSettingsStore = null, customProviderStore = null, baileysProvider = null, copilotTaskStore = null, agendaStore = null, financeStore = null, reminderStore = null, aiQualityStore = null, knowledgeVectorIndex = null, onAIConfigUpdated = null, deliverReactivationReply = null, getActiveInstancePhone = null, notifyCopilot = null, searchWebFn = null, notificationHub = defaultNotificationHub, apiV1 = createApiV1Handler({ integrationsStore }) }) {
   const publicPayRateLimit = createPublicRateLimiter({ limitPerMin: Number(process.env.PAY_PUBLIC_RATE_LIMIT_PER_MIN) || undefined });
   return async (req, res) => {
     const u = new URL(req.url, 'http://localhost');
@@ -261,8 +266,10 @@ export function createRouter({ store, f, adminConfig, auth, webhookAuthorize, ru
     if (dashboardResult !== NOT_HANDLED) return dashboardResult;
     const agendaResult = await handleAgendaRoutes({ req, res, u, store, adminConfig, agendaStore, reminderStore, liaRuntime, notificationHub, operationsStore, deliverReactivationReply });
     if (agendaResult !== false) return agendaResult;
-    const financeResult = await handleFinanceRoutes({ req, res, u, store, adminConfig, financeStore, operationsStore, notificationHub, deliverReactivationReply, authContext: req.dashboardAuth || {} });
+    const financeResult = await handleFinanceRoutes({ req, res, u, store, adminConfig, financeStore, operationsStore, notificationHub, deliverReactivationReply, aiQualityStore: aiQualityStore || undefined, authContext: req.dashboardAuth || {} });
     if (financeResult !== NOT_HANDLED) return financeResult;
+    const aiEngineResult = await handleAiEngineRoutes({ req, res, u, adminConfig, runtimeAI, aiQualityStore: aiQualityStore || undefined, knowledgeVectorIndex: knowledgeVectorIndex || undefined, authContext: req.dashboardAuth || {} });
+    if (aiEngineResult !== NOT_HANDLED) return aiEngineResult;
     const bridgeResult = await handleBridgeRoutes({ req, res, u, store, f, webhookAuthorize, campaignStore, adminConfig, sectorProjection, webhookEventStore, deliverReactivationReply });
     if (bridgeResult !== NOT_HANDLED) return bridgeResult;
     const settingsResult = await handleDashboardSettingsRoutes({ req, res, u, store, runtimeAI, adminConfig, tenantStore, customSectorStore, financeStore, notificationHub, f, deliverReactivationReply, getActiveInstancePhone });

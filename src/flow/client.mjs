@@ -27,6 +27,8 @@ import { validateClientReminderRequest } from './client-reminder-guard.mjs';
 import { detectClientReminderQuery, buildClientReminderQueryReply } from './client-reminder-query.mjs';
 import { extractClientMemoryFacts, formatClientMemoryForPrompt, detectEscalationSignal, buildHandoffBrief } from './client-intelligence.mjs';
 import { addInternalNote } from '../crm/crm-engine.mjs';
+import { aiQualityStore } from '../ai/quality-store.mjs';
+import { scheduleSemanticSummaryUpdate } from '../ai/context-compressor.mjs';
 
 export const AI_RETRY_BACKOFF_MS = Object.freeze([15_000, 30_000, 60_000, 90_000, 120_000]);
 export const AI_RETRY_MAX_TTL_MS = 6 * 60_000;
@@ -940,13 +942,20 @@ export async function handleClientMessage({
       const llmHistory = activeContext.history
         .slice(-contextTurns, -1)
         .filter(m => !(m?.role === 'assistant' && CANNED_ERROR_ECHO_RE.test(String(m.content || ''))));
+      const aiOrigin = (origin === 'simulation' || origin === 'preview' || String(s.phone || '').startsWith('sim:')) ? 'sim' : 'real';
       const result = await ai?.askAI?.({
         system: systemPrompt,
         history: llmHistory,
         userText,
         botConfig,
+        semanticSummary: s.semanticSummary || '',
+        origin: aiOrigin,
         deadline: aiDeadline
       });
+      if (aiOrigin === 'real' && result?._meta?.provider && result?._meta?.model) {
+        s.lastAiProvider = result._meta.provider;
+        s.lastAiModel = result._meta.model;
+      }
 
       if (result?.commitment_required === true) {
         const proposed = result.commitment;
@@ -2107,7 +2116,9 @@ export async function handleClientMessage({
       const activeSectorObj = resolveSectorMeta(s.sectorId || s.sectorName);
       const sectorRequiresHandoff = Boolean(activeSectorObj?.handoffEnabled && !isHumanHandoffActive(s));
       const convergentEscalation = Boolean(escalationSignal?.shouldEscalate && !isHumanHandoffActive(s));
+      let handoffTriggeredNow = Boolean(adminPixApprovalPending);
       if (!adminPixApprovalPending && !adminConsultPending && (pixFailureHandoff || handoffCategory || sectorRequiresHandoff || convergentEscalation)) {
+        handoffTriggeredNow = true;
         const handoffReason = pixFailureReason || result?.handoff_reason ||
           ({
             financeiro: 'Solicitação financeira que exige validação humana',
@@ -2134,6 +2145,14 @@ export async function handleClientMessage({
         });
       }
 
+      if (result?._meta?.qualityEventId) {
+        void aiQualityStore.annotateEvent(result._meta.qualityEventId, {
+          safetyModified: Boolean(filtered?.modified),
+          safetyBlocked: Boolean(filtered?.blocked),
+          handoffTriggered: handoffTriggeredNow
+        });
+      }
+
       // 2.6 RESPOSTA EM ÁUDIO QUANDO O CLIENTE ENVIA ÁUDIO (OU PEDE ÁUDIO)
       const autoVoiceEnabled = botConfig?.voice?.autoVoiceOnAudio !== false;
       const clientWantsVoiceNow = (mediaType === 'audio' && autoVoiceEnabled && s.audioPreference !== 'text') || s.audioPreference === 'audio';
@@ -2148,6 +2167,7 @@ export async function handleClientMessage({
           at: s.lastBotAt,
           provider: result?._meta?.provider || null,
           model: result?._meta?.model || null,
+          tier: result?._meta?.tier || null,
           fallbackUsed: Boolean(result?._meta?.fallbackUsed),
           latencyMs: result?._meta?.latencyMs ?? null,
           tokens: result?._meta?.tokens || null,
@@ -2160,6 +2180,9 @@ export async function handleClientMessage({
         }
       };
       store.markDirty();
+      if (origin !== 'preview') {
+        scheduleSemanticSummaryUpdate({ session: s, ai, botConfig, store });
+      }
 
       if (!isHumanHandoffActive(s) && !s.lastSheetSyncAt && s.history.length >= 4 && (s.contextSummary || s.sectorName)) {
         void syncLeadToGoogleSheet({

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/dashboard/styles.css?v=20261130c" />
+  <link rel="stylesheet" href="/dashboard/styles.css?v=20261130d" />
   <script>try{if(localStorage.getItem('lia_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch{}</script>
 </head>
 <body>
@@ -1468,12 +1468,13 @@
               <button type="button" class="ai-hub-tab is-active" role="tab" aria-selected="true" data-ai-tab="engine">Motor &amp; Reservas</button>
               <button type="button" class="ai-hub-tab" role="tab" aria-selected="false" data-ai-tab="providers" data-role="admin">Provedores &amp; Chaves</button>
               <button type="button" class="ai-hub-tab" role="tab" aria-selected="false" data-ai-tab="advanced">Avançado &amp; Diagnóstico</button>
+              <button type="button" class="ai-hub-tab" role="tab" aria-selected="false" data-ai-tab="quality" data-role="operator">Qualidade &amp; Telemetria</button>
             </div>
             <span class="admin-status" id="ai-hub-section-badge" data-section-badge="ai">Sincronizado</span>
           </div>
 
           <!-- FORMULÁRIO PRINCIPAL DE CONFIGURAÇÃO (mantém #acc-ai e todos data-config montados) -->
-          <div id="acc-ai" class="config-accordion ai-hub-config-root" data-section-keys="ai.activeProvider,ai.activeModel,ai.fallbackModels,ai.agentMode,ai.autoRouting,ai.contextTurns,ai.maxStoredHistory,ai.maxOutputTokens,ai.openrouterFreeOnly,ai.structuredOutputs,ai.requireParameters,ai.embeddingEnabled,ai.embeddingProvider,ai.embeddingModel">
+          <div id="acc-ai" class="config-accordion ai-hub-config-root" data-section-keys="ai.activeProvider,ai.activeModel,ai.liteModel,ai.proModel,ai.fallbackModels,ai.agentMode,ai.autoRouting,ai.semanticSummaryEnabled,ai.contextTurns,ai.maxStoredHistory,ai.maxOutputTokens,ai.openrouterFreeOnly,ai.structuredOutputs,ai.requireParameters,ai.embeddingEnabled,ai.embeddingProvider,ai.embeddingModel">
 
             <!-- ABA 1: MOTOR PRINCIPAL & CADEIA DE RESERVAS -->
             <div class="ai-hub-pane" data-ai-pane="engine">
@@ -1529,12 +1530,28 @@
 
                 <div class="ai-hub-toggle-stack">
                   <label class="ai-hub-switch-row">
-                    <input data-config="ai.autoRouting" type="checkbox" />
+                    <input id="admin-ai-autorouting" data-config="ai.autoRouting" type="checkbox" />
                     <div>
-                      <strong>Roteamento dinâmico por complexidade</strong>
-                      <span id="ai-hub-routing-hint" class="field-hint">Alterna automaticamente entre modelos rápidos e avançados conforme a tarefa (ativo no Google Gemini).</span>
+                      <strong>Roteamento dinâmico por complexidade (Lite / Flash / Pro)</strong>
+                      <span id="ai-hub-routing-hint" class="field-hint">Alterna automaticamente entre modelos rápidos e avançados conforme a complexidade do turno, mantendo fallback automático para o modelo principal.</span>
                     </div>
                   </label>
+
+                  <div id="ai-hub-tiers-box" class="ai-hub-conditional-box ai-hub-tiers-box">
+                    <div id="ai-hub-tiers-preview" class="ai-hub-tiers-preview">Resolvendo modelos por faixa…</div>
+                    <div class="ai-hub-grid-2">
+                      <label class="ai-hub-field">
+                        <span>Modelo Rápido (Tier Lite · opcional)</span>
+                        <input id="admin-ai-lite-model" type="text" data-config="ai.liteModel" maxlength="160" placeholder="Automático pelo provedor (ex: gemini-3.1-flash-lite)" />
+                        <small class="field-hint">Usado em saudações, confirmações simples e resumos em segundo plano. Deixe vazio para seleção automática.</small>
+                      </label>
+                      <label class="ai-hub-field">
+                        <span>Modelo Avançado (Tier Pro · opcional)</span>
+                        <input id="admin-ai-pro-model" type="text" data-config="ai.proModel" maxlength="160" placeholder="Automático pelo provedor (ex: gemini-2.5-pro)" />
+                        <small class="field-hint">Usado em análises longas, negociações sensíveis e documentos complexos. Deixe vazio para seleção automática.</small>
+                      </label>
+                    </div>
+                  </div>
 
                   <label id="ai-hub-openrouter-box" class="ai-hub-switch-row hidden">
                     <input type="checkbox" data-config="ai.openrouterFreeOnly" />
@@ -1653,20 +1670,29 @@
                     <small class="field-hint">Teto de tamanho por resposta gerada.</small>
                   </label>
                 </div>
+                <div class="ai-hub-toggle-stack" style="margin-top:12px;">
+                  <label class="ai-hub-switch-row">
+                    <input type="checkbox" id="admin-semantic-summary-enabled" data-config="ai.semanticSummaryEnabled" />
+                    <div>
+                      <strong>Resumo semântico híbrido em segundo plano</strong>
+                      <span class="field-hint">Extrai preços, horários e objeções instantaneamente e condensa conversas longas via tier rápido sem aumentar a latência do atendimento.</span>
+                    </div>
+                  </label>
+                </div>
               </section>
 
               <section class="panel ai-hub-card">
                 <div class="ai-hub-card-head">
                   <div>
-                    <h3>Busca Semântica (Embeddings)</h3>
-                    <p>Ranqueia trechos de conhecimento por similaridade vetorial antes de montar o prompt.</p>
+                    <h3>Busca Semântica (Embeddings &amp; Índice Vetorial)</h3>
+                    <p>Combina busca lexical e índice vetorial persistido por seção para localizar respostas mesmo com sinônimos.</p>
                   </div>
                 </div>
                 <label class="ai-hub-switch-row">
                   <input type="checkbox" id="admin-embedding-enabled" data-config="ai.embeddingEnabled" />
                   <div>
                     <strong>Ativar busca semântica por embeddings</strong>
-                    <span class="field-hint">Consome uma chamada leve de embedding por consulta quando habilitado.</span>
+                    <span class="field-hint">Usa embeddings em lote com cache persistido (Supabase + fallback local) e faz apenas 1 chamada leve por consulta.</span>
                   </div>
                 </label>
 
@@ -1686,6 +1712,17 @@
                     <input type="text" data-config="ai.embeddingModel" id="admin-embedding-model" maxlength="120" placeholder="text-embedding-3-small" />
                   </label>
                 </div>
+
+                <div id="ai-hub-rag-status-bar" class="ai-hub-rag-bar">
+                  <div class="ai-hub-rag-meta">
+                    <strong>Status do Índice Vetorial</strong>
+                    <span id="ai-hub-rag-status-text">Carregando índice vetorial…</span>
+                  </div>
+                  <div class="ai-hub-rag-actions">
+                    <button type="button" class="btn-secondary btn-sm" id="ai-hub-rag-reindex-btn" data-role="admin">Reindexar Bases Agora</button>
+                  </div>
+                </div>
+                <div id="ai-hub-rag-feedback" class="admin-feedback hidden" role="status"></div>
               </section>
 
               <section class="panel ai-hub-card" id="ai-hub-protocol-card">
@@ -1740,6 +1777,73 @@
                   </div>
                 </div>
               </details>
+            </div>
+
+            <!-- ABA 4: QUALIDADE & TELEMETRIA REAL POR MODELO -->
+            <div class="ai-hub-pane hidden" data-ai-pane="quality" data-role="operator">
+              <section class="panel ai-hub-card">
+                <div class="ai-hub-card-head ai-quality-head">
+                  <div>
+                    <h3>Qualidade Operacional &amp; Prompt Cache por Modelo</h3>
+                    <p id="ai-quality-subtitle">Telemetria anonimizada das respostas reais da Lia: acertos, cache de prefixo, fallbacks, intervenções de segurança e latência.</p>
+                  </div>
+                  <div class="ai-quality-toolbar">
+                    <select id="ai-quality-period" class="ai-quality-select" aria-label="Período da telemetria">
+                      <option value="24h">Últimas 24h</option>
+                      <option value="7d" selected>Últimos 7 dias</option>
+                      <option value="30d">Últimos 30 dias</option>
+                    </select>
+                    <input type="search" id="ai-quality-search" class="ai-quality-search" placeholder="Filtrar modelo ou provedor..." aria-label="Filtrar modelo ou provedor" />
+                    <button type="button" class="btn-secondary btn-sm" id="ai-quality-refresh">Atualizar</button>
+                  </div>
+                </div>
+
+                <div id="ai-quality-kpi-strip" class="ai-quality-kpi-strip" role="region" aria-label="Indicadores de qualidade da IA">
+                  <div class="ai-quality-kpi-cell">
+                    <span class="ai-quality-kpi-label">Taxa de Sucesso</span>
+                    <strong class="ai-quality-kpi-val">—</strong>
+                    <span class="ai-quality-kpi-sub">Carregando telemetria…</span>
+                  </div>
+                  <div class="ai-quality-kpi-cell">
+                    <span class="ai-quality-kpi-label">Prompt Cache Hit</span>
+                    <strong class="ai-quality-kpi-val">—</strong>
+                    <span class="ai-quality-kpi-sub">Tokens reaproveitados</span>
+                  </div>
+                  <div class="ai-quality-kpi-cell">
+                    <span class="ai-quality-kpi-label">Taxa de Fallback</span>
+                    <strong class="ai-quality-kpi-val">—</strong>
+                    <span class="ai-quality-kpi-sub">Acionamento de reserva</span>
+                  </div>
+                  <div class="ai-quality-kpi-cell">
+                    <span class="ai-quality-kpi-label">Latência P95</span>
+                    <strong class="ai-quality-kpi-val">—</strong>
+                    <span class="ai-quality-kpi-sub">P50 —</span>
+                  </div>
+                </div>
+
+                <div id="ai-quality-tier-strip" class="ai-quality-tier-strip"></div>
+
+                <div class="metrics-table-wrapper ai-quality-table-wrap">
+                  <table class="metrics-table ai-quality-table">
+                    <thead>
+                      <tr>
+                        <th>Modelo / Provedor</th>
+                        <th class="num">Chamadas</th>
+                        <th class="num">Sucesso</th>
+                        <th class="num">Cache Hit</th>
+                        <th class="num">Fallback</th>
+                        <th class="num">Vazia / Filtro</th>
+                        <th class="num">Latência P50 / P95</th>
+                        <th class="num">Custo Est.</th>
+                        <th>Saúde</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ai-quality-tbody">
+                      <tr><td colspan="9" class="table-empty">Carregando telemetria de qualidade…</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
             </div>
           </div>
         </div>
@@ -4756,6 +4860,6 @@
       </div>
     </div>
   </div>
-  <script src="/dashboard/app.js?v=20261130c"></script>
+  <script src="/dashboard/app.js?v=20261130d"></script>
 </body>
 </html>

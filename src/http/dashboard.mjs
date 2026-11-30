@@ -21,7 +21,7 @@ import {
 } from '../crm/crm-engine.mjs';
 import { AI_AGENT_STRUCTURE } from '../knowledge.mjs';
 import { listProviderModels } from '../ai/catalog.mjs';
-import { MODEL_CAPABILITIES, decidirModeloPorContexto, detectarCapacidadesExigidas } from '../model-router.mjs';
+import { MODEL_CAPABILITIES, decidirModeloPorContexto, detectarCapacidadesExigidas, resolveTierModels } from '../model-router.mjs';
 import { ALL_TOOLS, isClientToolAllowed } from '../tools/index.mjs';
 import { readVpsMetrics } from '../vps-monitor.mjs';
 import { notifyReactivationToInternalChat, triggerSmartReactivationContinuation } from './reactivation-notice.mjs';
@@ -29,7 +29,8 @@ import { dedupeMessages } from '../supabase-runtime.mjs';
 import { normalizePhone } from '../sessions.mjs';
 import { isOwnerKey, OWNER_SELF_KEY } from '../core/identity.mjs';
 import { isHumanHandoffActive, enterHumanHandoff, resumeHumanHandoff } from '../flow/human-handoff-state.mjs';
-import { listKnowledgeBases, saveKnowledgeBase } from '../knowledge-bases.mjs';
+import { listKnowledgeBases, saveKnowledgeBase, getKnowledgeBaseContentSync } from '../knowledge-bases.mjs';
+import { knowledgeVectorIndex } from '../ai/vector-index.mjs';
 import { resolveGoogleAccessToken } from '../tools/google_auth.mjs';
 import { evaluateBudgets } from '../operations.mjs';
 import { notificationHub as defaultNotificationHub } from '../notifications.mjs';
@@ -548,6 +549,10 @@ export async function handleDashboardSettingsRoutes({ req, res, u, store, runtim
     const safeId = rawId.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64) || 'base_suporte';
     await saveKnowledgeBase(safeId, content);
     const bases = (await listKnowledgeBases()).filter(kb => !kb.copilotOnly);
+    if (adminConfig?.active?.ai?.embeddingEnabled) {
+      const hydrated = bases.map(kb => ({ id: kb.id, title: kb.title, content: getKnowledgeBaseContentSync(kb.id) || '' })).filter(kb => kb.content.trim());
+      void knowledgeVectorIndex.reindexKnowledgeBases(hydrated, { botConfig: adminConfig.active }).catch(() => {});
+    }
     return json(res, 200, { ok: true, id: safeId, knowledgeBases: bases });
   }
   if (req.method === 'POST' && u.pathname === '/api/dashboard/crm-contact') {
@@ -1054,6 +1059,15 @@ export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtime
     const testText = u.searchParams.get('testText');
     const hasDocument = u.searchParams.get('hasDocument') === 'true';
     const hasTools = u.searchParams.get('hasTools') !== 'false';
+    const activeProvider = activeCfg.ai?.activeProvider || runtimeAI().provider;
+    const activeModel = activeCfg.ai?.activeModel || runtimeAI().model;
+    const resolvedTiers = resolveTierModels({
+      provider: activeProvider,
+      configuredModel: activeModel,
+      liteModel: activeCfg.ai?.liteModel || '',
+      proModel: activeCfg.ai?.proModel || '',
+      openrouterFreeOnly: activeCfg.ai?.openrouterFreeOnly !== false
+    });
     const routePreview = typeof testText === 'string' && testText.trim()
       ? {
           requiredCapabilities: detectarCapacidadesExigidas(testText, { hasTools, hasDocumentContext: hasDocument }),
@@ -1063,7 +1077,12 @@ export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtime
             isOwner: u.searchParams.get('actor') === 'owner',
             hasTools,
             hasDocumentContext: hasDocument,
-            preferredModel: activeCfg.ai?.activeModel || runtimeAI().model
+            provider: activeProvider,
+            preferredModel: activeModel,
+            liteModel: activeCfg.ai?.liteModel || '',
+            proModel: activeCfg.ai?.proModel || '',
+            openrouterFreeOnly: activeCfg.ai?.openrouterFreeOnly !== false,
+            autoRoutingEnabled: activeCfg.ai?.autoRouting !== false
           })
         }
       : null;
@@ -1071,8 +1090,12 @@ export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtime
       ...AI_AGENT_STRUCTURE,
       modelCapabilities: MODEL_CAPABILITIES,
       runtime: {
-        activeProvider: activeCfg.ai?.activeProvider || runtimeAI().provider,
-        activeModel: activeCfg.ai?.activeModel || runtimeAI().model,
+        activeProvider,
+        activeModel,
+        liteModel: activeCfg.ai?.liteModel || '',
+        proModel: activeCfg.ai?.proModel || '',
+        semanticSummaryEnabled: activeCfg.ai?.semanticSummaryEnabled !== false,
+        resolvedTiers,
         fallbackModels: activeCfg.ai?.fallbackModels || runtimeAI().fallbackModels || [],
         agentMode: activeCfg.ai?.agentMode || 'super_agente',
         autoRouting: activeCfg.ai?.autoRouting !== false,

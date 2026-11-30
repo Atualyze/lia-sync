@@ -99,6 +99,9 @@ export const DEFAULT_BOT_CONFIG = {
     agentMode: 'super_agente',
     enableToolCalling: true,
     autoRouting: true,
+    liteModel: '',
+    proModel: '',
+    semanticSummaryEnabled: true,
     embeddingEnabled: false,
     embeddingProvider: 'auto',
     embeddingModel: 'text-embedding-3-small',
@@ -227,6 +230,9 @@ const validate = (value, { requirePublishedAI = true } = {}) => {
   if (!['assistente', 'super_agente'].includes(value.ai?.agentMode)) errors.push('O modo do agente precisa ser assistente ou super_agente.');
   if (typeof value.ai?.enableToolCalling !== 'boolean') errors.push('A ativação de chamadas de ferramentas deve ser verdadeiro/falso.');
   if (typeof value.ai?.autoRouting !== 'boolean') errors.push('O roteamento automático deve ser verdadeiro/falso.');
+  if (value.ai?.liteModel !== undefined && (typeof value.ai.liteModel !== 'string' || value.ai.liteModel.trim().length > 200)) errors.push('O modelo rápido (Lite) deve ter até 200 caracteres.');
+  if (value.ai?.proModel !== undefined && (typeof value.ai.proModel !== 'string' || value.ai.proModel.trim().length > 200)) errors.push('O modelo avançado (Pro) deve ter até 200 caracteres.');
+  if (value.ai?.semanticSummaryEnabled !== undefined && typeof value.ai.semanticSummaryEnabled !== 'boolean') errors.push('O resumo semântico de conversas deve ser verdadeiro/falso.');
   if (value.ai?.embeddingEnabled !== undefined && typeof value.ai.embeddingEnabled !== 'boolean') errors.push('A busca semântica (embeddings) deve ser verdadeiro/falso.');
   if (value.ai?.embeddingProvider !== undefined && (typeof value.ai.embeddingProvider !== 'string' || value.ai.embeddingProvider.length > 80)) errors.push('O provedor de embeddings deve ter até 80 caracteres.');
   if (value.ai?.embeddingModel !== undefined && (typeof value.ai.embeddingModel !== 'string' || value.ai.embeddingModel.length > 120)) errors.push('O modelo de embeddings deve ter até 120 caracteres.');
