@@ -46,7 +46,7 @@ import { parseAutonomousCommand } from '../runtime/schedule-parser.mjs';
 import { formatMessageContextForAI } from '../channels/message-context.mjs';
 
 export async function handleOwnerSession({
-  store, ai, whatsapp, reminderStore, operationsStore = null, copilotTaskStore = null, liaRuntime = null, campaignStore = null, logger, now, getHumanPhone, getTelemetry,
+  store, ai, whatsapp, reminderStore, operationsStore = null, copilotTaskStore = null, liaRuntime = null, campaignStore = null, catalogStore = null, logger, now, getHumanPhone, getTelemetry,
   botConfig, adminConfig, identity, owner, assistant, ownerLabel,
   isOwnerSender, getWaitingList, findSessionByTarget,
   phone, text, origin, nonText, mediaType, rawItem, pushName, authorizedResume, messageId, attachments, contextText = ''
@@ -63,6 +63,7 @@ export async function handleOwnerSession({
             actor: context.actor || 'owner',
             isOwner: context.isOwner ?? true,
             operationsStore: context.operationsStore || operationsStore,
+            catalogStore: context.catalogStore || catalogStore,
             liaRuntime: context.liaRuntime || liaRuntime,
             githubRepository: context.githubRepository || adminConfig?.active?.integrations?.github?.repository,
             now,
@@ -1744,6 +1745,12 @@ ${toolRes?.error || 'Erro desconhecido ao acionar o envio.'}`;
           identity,
           now: now()
         });
+        if (catalogStore?.enabled && typeof catalogStore.load === 'function') {
+          await catalogStore.load().catch(() => {});
+        }
+        const ownerCatalogItems = typeof catalogStore?.getPromptSnapshot === 'function'
+          ? catalogStore.getPromptSnapshot({ maxItems: 25 })
+          : [];
         const baseSys = buildSystemPrompt({
           session: {
             history: recentHistory,
@@ -1754,6 +1761,7 @@ ${toolRes?.error || 'Erro desconhecido ao acionar o envio.'}`;
             supportContacts,
             lastUserText: cleanCommand
           },
+          catalogItems: ownerCatalogItems,
           now: new Date(now()),
           botConfig,
           isOwner: true,

@@ -6,7 +6,7 @@ import { config, validateConfig } from './config.mjs';
 import { SessionStore } from './sessions.mjs';
 import { createFlow } from './flow.mjs';
 import { splitReply, filterReply } from './safety.mjs';
-import { setPricingSource, getAllowedPrices } from './faq.mjs';
+import { setPricingSource, setCatalogPricingSource, getAllowedPrices } from './faq.mjs';
 import { formatOutgoingMessage } from './core/format.mjs';
 import { askAI, getCircuitBreakers, transcribeAudio, analyzeDocument, searchWebWithGemini, synthesizeVoice } from './ai.mjs';
 import { loadFaq } from './faq.mjs';
@@ -23,6 +23,7 @@ import { setMetricsPersistenceSink } from './metrics.mjs';
 import { ReminderStore } from './reminders.mjs';
 import { AgendaStore } from './agenda.mjs';
 import { FinanceStore } from './finance.mjs';
+import { CatalogStore } from './catalog.mjs';
 import { isOwnerKey, OWNER_SELF_KEY } from './core/identity.mjs';
 import { createOutboundDispatchPreview } from './outbound-dispatch.mjs';
 import { createChatwootProxy } from './http/proxy.mjs';
@@ -81,8 +82,11 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
     logger: console
   });
   await customProviderStore.load();
-  // Preços permitidos vêm exclusivamente da configuração publicada (regra do projeto).
+  // Preços permitidos vêm exclusivamente da configuração publicada e dos itens ativos do catálogo no banco.
+  const catalogStore = new CatalogStore({ client: store.client, logger: console });
+  await catalogStore.load().catch(() => {});
   setPricingSource(() => adminConfig.active);
+  setCatalogPricingSource(() => catalogStore.getAllowedPriceStrings());
   if (!store.client?.enabled) console.warn('[persistence] Supabase runtime desativado: configure SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY; usando fallback local.');
   else if (store.remoteError || adminConfig.remoteError) console.warn(`[persistence] Supabase configurado, mas indisponível: ${store.remoteError || adminConfig.remoteError}`);
   else console.log('[persistence] Supabase runtime ativado e conectado com sucesso.');
@@ -271,6 +275,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
       else if (task.status === 'failed') await liaRuntime.commitments.fail(linked.id, task.errorCode || 'linked_task_failed');
     },
     operationsStore,
+    catalogStore,
     logger: console
   });
   copilotTaskStore.setOnEnqueue(() => {
@@ -468,6 +473,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
     liaRuntime,
     liaLearning,
     campaignStore,
+    catalogStore,
     getTelemetry,
     getSectors: () => {
       const projected = sectorProjection.active() || [];
@@ -785,6 +791,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
     copilotTaskStore,
     agendaStore,
     financeStore,
+    catalogStore,
     reminderStore,
     aiQualityStore,
     knowledgeVectorIndex,
@@ -802,7 +809,7 @@ export async function createApp({ store = defaultStore, flow, dashboardAuth, web
       await sendText(humanPhone, message).catch((err) => console.error('[notifyCopilot:wa]', err?.message || err));
     }
   });
-  app.store = store; app.flow = f; app.adminConfig = adminConfig; app.reminderStore = reminderStore; app.agendaStore = agendaStore; app.financeStore = financeStore; app.aiQualityStore = aiQualityStore; app.knowledgeVectorIndex = knowledgeVectorIndex; app.operationsStore = operationsStore; app.getHumanPhone = getHumanPhone; app.getActiveInstancePhone = getActiveInstancePhone; app.deliverReactivationReply = deliverReactivationReply; app.prospecting = prospecting; app.stageAutomatedOutbound = stageAutomatedOutbound; app.copilotTaskStore = copilotTaskStore; app.copilotTaskWorker = copilotTaskWorker; app.liaRuntime = liaRuntime; app.liaLearning = liaLearning; app.liaAutonomy = liaAutonomy; app.apiSettingsStore = apiSettingsStore; app.customProviderStore = customProviderStore; app.baileysProvider = baileysProvider; app.telegramCopilot = telegramCopilot; app.runPendingAIRetries = runPendingAIRetries; app.drainPending = drainPending; app.schedule = schedule; return app;
+  app.store = store; app.flow = f; app.adminConfig = adminConfig; app.reminderStore = reminderStore; app.agendaStore = agendaStore; app.financeStore = financeStore; app.catalogStore = catalogStore; app.aiQualityStore = aiQualityStore; app.knowledgeVectorIndex = knowledgeVectorIndex; app.operationsStore = operationsStore; app.getHumanPhone = getHumanPhone; app.getActiveInstancePhone = getActiveInstancePhone; app.deliverReactivationReply = deliverReactivationReply; app.prospecting = prospecting; app.stageAutomatedOutbound = stageAutomatedOutbound; app.copilotTaskStore = copilotTaskStore; app.copilotTaskWorker = copilotTaskWorker; app.liaRuntime = liaRuntime; app.liaLearning = liaLearning; app.liaAutonomy = liaAutonomy; app.apiSettingsStore = apiSettingsStore; app.customProviderStore = customProviderStore; app.baileysProvider = baileysProvider; app.telegramCopilot = telegramCopilot; app.runPendingAIRetries = runPendingAIRetries; app.drainPending = drainPending; app.schedule = schedule; return app;
 }
 
 const isDirectRun = Boolean(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));

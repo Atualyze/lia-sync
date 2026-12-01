@@ -10,6 +10,7 @@ const BACKGROUND_READ_TOOLS = new Set([
   'consultar_web',
   'consultar_contato_ou_lead',
   'consultar_base_conhecimento',
+  'consultar_catalogo',
   'consultar_saude_infra',
   'consultar_dados_brasil'
 ]);
@@ -51,7 +52,12 @@ function fallbackSummary(steps = []) {
       return `• Diagnóstico: ${result.health || 'concluído'}${lines ? `\n${lines}` : ''}`;
     }
     if (Array.isArray(result?.sources) && result.sources.length) {
-      return `• Fontes consultadas:\n${result.sources.slice(0, 8).map(source => `- ${String(source.title || source.name || 'Fonte').slice(0, 180)}${source.url ? ` — ${source.url}` : ''}`).join('\n')}`;
+      const text = String(result?.text || result?.message || result?.resposta || '').trim();
+      const sourcesList = result.sources.slice(0, 8).map(source => {
+        const link = source?.uri || source?.url || '';
+        return `- ${String(source?.title || source?.name || 'Fonte').slice(0, 180)}${link ? ` — ${link}` : ''}`;
+      }).join('\n');
+      return `${text ? `• ${name}: ${text.slice(0, 4000)}\n\n` : ''}• Fontes consultadas:\n${sourcesList}`;
     }
     if (Array.isArray(result?.files)) {
       return `• Arquivos encontrados:\n${result.files.slice(0, 12).map(file => `- ${String(file.name || 'Arquivo').slice(0, 180)}${file.webViewLink ? ` — ${file.webViewLink}` : ''}`).join('\n') || 'Nenhum arquivo encontrado.'}`;
@@ -125,6 +131,7 @@ export function createCopilotTaskWorker({
   onOwnerNotify = null,
   onTaskFinished = null,
   operationsStore = null,
+  catalogStore = null,
   logger = console,
   workerId = `${os.hostname()}:copilot:${process.pid}`,
   execute = executeToolCall,
@@ -199,6 +206,7 @@ export function createCopilotTaskWorker({
         }
         const args = { ...(step.args || {}) };
         if (step.name === 'gerenciar_cobranca_pagamento' && (!args.acao || args.acao === 'criar_pix')) args.enviarWhatsApp = false;
+        const stepTimeoutMs = Math.max(5000, Math.min(Number(botConfig?.ai?.timeoutMs) || 30000, 30000));
         const result = await execute(step.name, args, {
           actor: 'owner',
           isOwner: true,
@@ -212,8 +220,11 @@ export function createCopilotTaskWorker({
           ai,
           botConfig,
           operationsStore,
+          catalogStore,
           userText: task.requestSummary,
           searchWebWithGemini: ai?.searchWebWithGemini,
+          timeoutMs: stepTimeoutMs,
+          deadline: now() + stepTimeoutMs,
           planStep: index + 1
         });
         const verification = verifyCopilotToolResult(step.name, result);
@@ -221,11 +232,27 @@ export function createCopilotTaskWorker({
           && verification.state === 'completed_with_warnings'
           && index === validatedPlan.steps.length - 1;
         if (!verification.continue && !isTerminalHealthWarning) {
-          const code = String(result?.code || result?.error?.code || result?.error || verification.state || 'tool_result_not_successful').slice(0, 120);
+          const errObj = result?.error && typeof result.error === 'object' ? result.error : null;
+          const code = String(
+            result?.code
+            || errObj?.code
+            || (typeof result?.error === 'string' ? result.error : '')
+            || verification.state
+            || 'tool_result_not_successful'
+          ).slice(0, 120);
+          const rawDetail = String(
+            errObj?.message
+            || (typeof result?.error === 'string' ? result.error : '')
+            || result?.message
+            || ''
+          ).trim().slice(0, 220);
+          logger.warn?.(`[copilot-worker] tarefa ${String(task.id).slice(0, 8)} etapa=${step.name} falhou (${code}).`);
           const partial = completedSteps.length ? `\n\nEtapas anteriores confirmadas:\n${fallbackSummary(completedSteps)}` : '';
           const reason = verification.state === 'no_match'
             ? 'não encontrei um registro correspondente e interrompi as próximas etapas'
-            : 'não retornou um resultado confirmado';
+            : rawDetail && rawDetail !== code
+              ? `falhou (${rawDetail})`
+              : `não retornou um resultado confirmado (${code})`;
           await taskStore.fail(task, code, `⚠️ A tarefa #${String(task.id).slice(0, 8).toUpperCase()} não foi concluída: a etapa *${step.name}* ${reason}. Não vou repetir automaticamente.${partial}`);
           return false;
         }

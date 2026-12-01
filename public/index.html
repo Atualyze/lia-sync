@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/dashboard/styles.css?v=20261130d" />
+  <link rel="stylesheet" href="/dashboard/styles.css?v=20261201c" />
   <script>try{if(localStorage.getItem('lia_theme')==='light')document.documentElement.setAttribute('data-theme','light');}catch{}</script>
 </head>
 <body>
@@ -142,6 +142,11 @@
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
               <span class="nav-label">Financeiro</span>
               <b id="finance-overdue-count" class="badge-mini danger hidden">0</b>
+            </button>
+            <button class="nav-item" data-view="catalog" data-role="operator" title="Catálogo Personalizável de Produtos e Serviços da Lia">
+              <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              <span class="nav-label">Catálogo</span>
+              <b id="catalog-active-count" class="hidden">0</b>
             </button>
             <button class="nav-item" data-view="sectors" data-role="admin" title="Configuração de Setores &amp; Triagem">
               <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
@@ -3595,6 +3600,75 @@
           </div>
         </div>
       </section>
+      <section id="catalog-view" class="view" data-role="operator">
+        <div class="ops-container catalog-shell">
+          <div class="ops-hero catalog-header">
+            <div class="hero-copy">
+              <h2>Catálogo de Produtos e Serviços</h2>
+              <p>Cadastre produtos, serviços, preços oficiais e campos personalizados no banco. A Lia consulta em modo somente leitura para tirar dúvidas e informar valores oficiais.</p>
+            </div>
+            <div class="hero-actions catalog-hero-actions">
+              <span id="catalog-persistence-meta" class="catalog-db-meta"><span class="catalog-db-dot"></span><span>Sincronizando…</span></span>
+              <button type="button" class="btn-handoff" id="catalog-manage-fields-btn" data-role="admin">Personalizar campos</button>
+              <button type="button" class="btn-handoff primary" id="catalog-new-item-btn" data-role="admin">+ Novo item</button>
+              <button type="button" class="btn-handoff contacts-refresh-icon" id="catalog-refresh-btn" title="Atualizar catálogo" aria-label="Atualizar catálogo">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="catalog-kpi-strip" class="catalog-kpi-strip" role="region" aria-label="Resumo do catálogo">
+            <div class="catalog-kpi-cell">
+              <span class="catalog-kpi-label">Total cadastrado</span>
+              <strong id="catalog-kpi-total" class="catalog-kpi-val">0</strong>
+              <span id="catalog-kpi-fields-sub" class="catalog-kpi-sub">0 campos personalizados</span>
+            </div>
+            <div class="catalog-kpi-cell">
+              <span class="catalog-kpi-label">Ativos na Lia</span>
+              <strong id="catalog-kpi-active" class="catalog-kpi-val is-positive">0</strong>
+              <span id="catalog-kpi-inactive-sub" class="catalog-kpi-sub">0 inativos</span>
+            </div>
+            <div class="catalog-kpi-cell">
+              <span class="catalog-kpi-label">Produtos</span>
+              <strong id="catalog-kpi-products" class="catalog-kpi-val">0</strong>
+              <span class="catalog-kpi-sub">Itens físicos ou digitais</span>
+            </div>
+            <div class="catalog-kpi-cell">
+              <span class="catalog-kpi-label">Serviços</span>
+              <strong id="catalog-kpi-services" class="catalog-kpi-val">0</strong>
+              <span class="catalog-kpi-sub">Planos, sessões ou projetos</span>
+            </div>
+          </div>
+
+          <div class="catalog-toolbar">
+            <div class="catalog-toolbar-left">
+              <div class="catalog-type-segment" id="catalog-type-segment" role="tablist" aria-label="Filtrar por tipo de item">
+                <button type="button" class="catalog-seg-btn active" data-catalog-type="all" role="tab" aria-selected="true">Todos</button>
+                <button type="button" class="catalog-seg-btn" data-catalog-type="product" role="tab" aria-selected="false">Produtos</button>
+                <button type="button" class="catalog-seg-btn" data-catalog-type="service" role="tab" aria-selected="false">Serviços</button>
+              </div>
+              <select id="catalog-category-filter" class="catalog-compact-select" aria-label="Filtrar por categoria">
+                <option value="all">Todas as categorias</option>
+              </select>
+              <select id="catalog-status-filter" class="catalog-compact-select" aria-label="Filtrar por status na Lia">
+                <option value="all">Todos os status</option>
+                <option value="active">Ativos na Lia</option>
+                <option value="inactive">Inativos</option>
+              </select>
+            </div>
+            <div class="catalog-toolbar-right">
+              <div class="catalog-search-wrap">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="search" id="catalog-search" placeholder="Buscar por nome, categoria, SKU, tag ou campo..." />
+              </div>
+            </div>
+          </div>
+
+          <div id="catalog-db-notice" class="catalog-db-notice hidden" role="status"></div>
+
+          <div id="catalog-table-host" class="catalog-table-host"></div>
+        </div>
+      </section>
       <section id="automations-view" class="view" data-role="admin">
         <div class="ops-container auto-shell">
           <div class="ops-hero auto-header">
@@ -4816,6 +4890,214 @@
       </div>
     </div>
   </div>
-  <script src="/dashboard/app.js?v=20261130d"></script>
+
+  <!-- MODAL: CRIAR / EDITAR ITEM DO CATÁLOGO -->
+  <div id="catalog-item-modal" class="catalog-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catalog-item-modal-title">
+    <div class="catalog-modal-panel catalog-item-panel">
+      <div class="catalog-modal-head">
+        <div>
+          <h3 id="catalog-item-modal-title">Novo item do catálogo</h3>
+          <p id="catalog-item-modal-sub">Os dados salvos ficam imediatamente disponíveis para consulta oficial da Lia.</p>
+        </div>
+        <button type="button" class="catalog-modal-close" id="catalog-item-modal-close" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="catalog-modal-body catalog-item-body">
+        <div class="catalog-item-form-col">
+          <div class="catalog-form-row catalog-form-row-2">
+            <div class="catalog-field-group">
+              <span class="catalog-field-label">Tipo</span>
+              <div class="catalog-type-segment" id="catalog-form-type-toggle">
+                <button type="button" class="catalog-seg-btn active" data-cat-form-type="service">Serviço</button>
+                <button type="button" class="catalog-seg-btn" data-cat-form-type="product">Produto</button>
+              </div>
+            </div>
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">SKU / Código (opcional)</span>
+              <input type="text" id="catalog-form-sku" maxlength="60" placeholder="Ex.: SRV-01 ou PROD-A" />
+            </label>
+          </div>
+
+          <div class="catalog-form-row catalog-form-row-2">
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Nome oficial *</span>
+              <input type="text" id="catalog-form-name" maxlength="140" placeholder="Ex.: Consultoria Estratégica ou Kit Profissional" />
+            </label>
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Categoria</span>
+              <input type="text" id="catalog-form-category" maxlength="80" list="catalog-category-suggestions" placeholder="Ex.: Planos, Procedimentos, Equipamentos" />
+              <datalist id="catalog-category-suggestions"></datalist>
+            </label>
+          </div>
+
+          <div class="catalog-form-row catalog-form-row-3">
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Modelo de preço</span>
+              <select id="catalog-form-pricing-mode">
+                <option value="fixed">Preço fixo</option>
+                <option value="starting_at">A partir de</option>
+                <option value="recurring">Recorrente</option>
+                <option value="on_request">Sob consulta</option>
+              </select>
+            </label>
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Preço oficial (R$)</span>
+              <input type="text" id="catalog-form-price" inputmode="decimal" placeholder="Ex.: 299,90" />
+            </label>
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Periodicidade</span>
+              <select id="catalog-form-billing-period">
+                <option value="none">Pagamento único</option>
+                <option value="monthly">Mensal (/mês)</option>
+                <option value="quarterly">Trimestral (/trimestre)</option>
+                <option value="yearly">Anual (/ano)</option>
+                <option value="hourly">Por hora (/hora)</option>
+                <option value="per_session">Por sessão (/sessão)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="catalog-form-row catalog-form-row-2">
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Unidade / Duração (opcional)</span>
+              <input type="text" id="catalog-form-unit" maxlength="60" placeholder="Ex.: 60 min, Caixa 500g, 1 licença" />
+            </label>
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Tags (separadas por vírgula)</span>
+              <input type="text" id="catalog-form-tags" maxlength="300" placeholder="Ex.: destaque, b2b, presencial" />
+            </label>
+          </div>
+
+          <label class="catalog-field-group">
+            <span class="catalog-field-label">Resumo curto</span>
+            <input type="text" id="catalog-form-summary" maxlength="300" placeholder="Resumo em 1 frase exibido na tabela e enviado à Lia" />
+          </label>
+
+          <label class="catalog-field-group">
+            <span class="catalog-field-label">Descrição completa</span>
+            <textarea id="catalog-form-description" rows="3" maxlength="4000" placeholder="O que está incluído, especificações, pré-requisitos ou diferenciais…"></textarea>
+          </label>
+
+          <label class="catalog-field-group">
+            <span class="catalog-field-label">Notas de orientação para a Lia (opcional)</span>
+            <textarea id="catalog-form-ai-notes" rows="2" maxlength="1500" placeholder="Ex.: Mencionar que a avaliação inicial já está inclusa; não oferecer desconto sem aprovação."></textarea>
+          </label>
+
+          <div id="catalog-form-custom-fields-wrap" class="catalog-custom-fields-section"></div>
+
+          <div class="catalog-form-row catalog-form-row-2 catalog-form-meta-row">
+            <label class="catalog-check-label">
+              <input type="checkbox" id="catalog-form-active" checked />
+              <span>Ativo na Lia (visível para consulta e preços oficiais)</span>
+            </label>
+            <label class="catalog-field-group catalog-sort-group">
+              <span class="catalog-field-label">Ordem de exibição</span>
+              <input type="number" id="catalog-form-sort" value="0" min="-999" max="9999" />
+            </label>
+          </div>
+        </div>
+
+        <aside class="catalog-item-preview-col" aria-label="Prévia do que a Lia lê">
+          <div class="catalog-preview-head">
+            <strong>Prévia do que a Lia lê</strong>
+            <span>Consulta somente leitura (<code>consultar_catalogo</code>)</span>
+          </div>
+          <div id="catalog-lia-preview" class="catalog-lia-preview"></div>
+        </aside>
+      </div>
+      <div class="catalog-modal-foot">
+        <div id="catalog-item-form-error" class="catalog-form-error"></div>
+        <div class="catalog-modal-foot-actions">
+          <button type="button" class="btn-handoff" id="catalog-item-cancel-btn">Cancelar</button>
+          <button type="button" class="btn-handoff primary" id="catalog-item-save-btn">Salvar item</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PERSONALIZAR CAMPOS DO CATÁLOGO -->
+  <div id="catalog-fields-modal" class="catalog-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catalog-fields-modal-title">
+    <div class="catalog-modal-panel catalog-fields-panel">
+      <div class="catalog-modal-head">
+        <div>
+          <h3 id="catalog-fields-modal-title">Personalizar campos do catálogo</h3>
+          <p>Crie campos próprios para o seu segmento (ex.: Garantia, Prazo, Duração, Cor, Público-alvo) e defina quais a Lia pode ler.</p>
+        </div>
+        <button type="button" class="catalog-modal-close" id="catalog-fields-modal-close" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="catalog-modal-body catalog-fields-body">
+        <div class="catalog-fields-list-col">
+          <div class="catalog-fields-col-head">
+            <strong>Campos cadastrados</strong>
+            <button type="button" class="btn-handoff" id="catalog-field-new-btn">+ Novo campo</button>
+          </div>
+          <div id="catalog-fields-list" class="catalog-fields-list"></div>
+        </div>
+        <div class="catalog-fields-editor-col">
+          <div class="catalog-fields-col-head">
+            <strong id="catalog-field-editor-title">Novo campo personalizado</strong>
+          </div>
+          <label class="catalog-field-group">
+            <span class="catalog-field-label">Rótulo do campo *</span>
+            <input type="text" id="catalog-field-label" maxlength="80" placeholder="Ex.: Prazo de entrega, Garantia, Modalidade" />
+          </label>
+          <label class="catalog-field-group">
+            <span class="catalog-field-label">Chave técnica (snake_case) *</span>
+            <input type="text" id="catalog-field-key" maxlength="48" placeholder="Ex.: prazo_entrega" />
+          </label>
+          <div class="catalog-form-row catalog-form-row-2">
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Tipo de dado</span>
+              <select id="catalog-field-type">
+                <option value="text">Texto curto</option>
+                <option value="textarea">Texto longo</option>
+                <option value="number">Número</option>
+                <option value="currency">Valor em moeda (R$)</option>
+                <option value="select">Lista de opções</option>
+                <option value="boolean">Sim / Não</option>
+              </select>
+            </label>
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Aplicar a</span>
+              <select id="catalog-field-scope">
+                <option value="all">Produtos e Serviços</option>
+                <option value="product">Somente Produtos</option>
+                <option value="service">Somente Serviços</option>
+              </select>
+            </label>
+          </div>
+          <label class="catalog-field-group hidden" id="catalog-field-options-wrap">
+            <span class="catalog-field-label">Opções (uma por linha ou separadas por vírgula) *</span>
+            <textarea id="catalog-field-options" rows="3" placeholder="Ex.: Online&#10;Presencial&#10;Híbrido"></textarea>
+          </label>
+          <div class="catalog-form-row catalog-form-row-2">
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Texto de ajuda (placeholder)</span>
+              <input type="text" id="catalog-field-placeholder" maxlength="120" placeholder="Ex.: 5 dias úteis" />
+            </label>
+            <label class="catalog-field-group">
+              <span class="catalog-field-label">Ordem</span>
+              <input type="number" id="catalog-field-sort" value="0" min="-999" max="9999" />
+            </label>
+          </div>
+          <div class="catalog-field-checks">
+            <label class="catalog-check-label">
+              <input type="checkbox" id="catalog-field-visible-ai" checked />
+              <span>Visível para a Lia durante os atendimentos</span>
+            </label>
+            <label class="catalog-check-label">
+              <input type="checkbox" id="catalog-field-required" />
+              <span>Preenchimento obrigatório ao cadastrar item</span>
+            </label>
+          </div>
+          <div id="catalog-field-form-error" class="catalog-form-error"></div>
+          <div class="catalog-field-editor-actions">
+            <button type="button" class="btn-handoff" id="catalog-field-reset-btn">Limpar</button>
+            <button type="button" class="btn-handoff primary" id="catalog-field-save-btn">Salvar campo</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="/dashboard/app.js?v=20261201a"></script>
 </body>
 </html>

@@ -18,6 +18,14 @@ export function normalizeBotConfig(raw = {}) {
     source.webSearch = { ...(source.webSearch || {}), enabled: source.automation.enableWebSearch };
     delete source.automation.enableWebSearch;
   }
+  const rawWebEnabled = typeof source.webSearch?.enabled === 'boolean' ? source.webSearch.enabled : undefined;
+  const rawToolWebEnabled = typeof source.tools?.enabled?.consultar_web === 'boolean' ? source.tools.enabled.consultar_web : undefined;
+  if (rawWebEnabled !== undefined && rawToolWebEnabled === undefined) {
+    source.tools ||= {};
+    source.tools.enabled = { ...(source.tools.enabled || {}), consultar_web: rawWebEnabled };
+  } else if (rawToolWebEnabled !== undefined && rawWebEnabled === undefined) {
+    source.webSearch = { ...(source.webSearch || {}), enabled: rawToolWebEnabled };
+  }
   if (source.voice && typeof source.voice === 'object') {
     if (source.voice.deliveryMode === 'audio_only') {
       source.voice.sendTranscriptionWithAudio = false;
@@ -490,6 +498,24 @@ export class AdminConfigStore {
       if (b.leadFollowUpMaxHours !== undefined) {
         normalizedPatch.automation = { ...(normalizedPatch.automation || {}), followUpMaxHours: b.leadFollowUpMaxHours };
       }
+    }
+    const patchWebEnabled = typeof normalizedPatch.webSearch?.enabled === 'boolean' ? normalizedPatch.webSearch.enabled : undefined;
+    const patchToolWebEnabled = typeof normalizedPatch.tools?.enabled?.consultar_web === 'boolean' ? normalizedPatch.tools.enabled.consultar_web : undefined;
+    if (patchWebEnabled !== undefined && patchToolWebEnabled === undefined) {
+      normalizedPatch.tools ||= {};
+      normalizedPatch.tools.enabled = { ...(normalizedPatch.tools.enabled || {}), consultar_web: patchWebEnabled };
+    } else if (patchToolWebEnabled !== undefined && patchWebEnabled === undefined) {
+      normalizedPatch.webSearch = { ...(normalizedPatch.webSearch || {}), enabled: patchToolWebEnabled };
+    } else if (patchWebEnabled !== undefined && patchToolWebEnabled !== undefined && patchWebEnabled !== patchToolWebEnabled) {
+      const prevWeb = previousDraft.webSearch?.enabled !== false;
+      const prevTool = previousDraft.tools?.enabled?.consultar_web !== false;
+      const effectiveWeb = patchWebEnabled !== prevWeb && patchToolWebEnabled === prevTool
+        ? patchWebEnabled
+        : (patchToolWebEnabled !== prevTool && patchWebEnabled === prevWeb
+          ? patchToolWebEnabled
+          : patchWebEnabled);
+      normalizedPatch.webSearch = { ...(normalizedPatch.webSearch || {}), enabled: effectiveWeb };
+      normalizedPatch.tools = { ...(normalizedPatch.tools || {}), enabled: { ...(normalizedPatch.tools?.enabled || {}), consultar_web: effectiveWeb } };
     }
     const next = normalizeBotConfig(merge(this.draft, normalizedPatch));
     if (normalizedPatch.business?.hoursConfig && normalizedPatch.business?.hours === undefined) {

@@ -199,3 +199,81 @@ test('worker bloqueia plano Pix com mais de uma etapa antes de qualquer chamada'
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('worker expõe motivo estruturado em falha de consultar_web e fallbackSummary preserva texto + uri', async () => {
+  const { getCopilotToolRecovery } = await import('./flow/copilot-tool-plan.mjs');
+  const recovery = getCopilotToolRecovery('consultar_web', {
+    success: false,
+    error: { code: 'WEB_SEARCH_TIMEOUT', message: 'A pesquisa web excedeu o tempo limite.' }
+  });
+  assert.equal(recovery.action, 'retry_after_review');
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'lia-copilot-worker-web-'));
+  const sent = [];
+  const warnings = [];
+  try {
+    const taskStore = new CopilotTaskStore({
+      filePath: path.join(dir, 'tasks.json'),
+      logger: { warn() {}, error() {} }
+    });
+    await taskStore.load();
+
+    // 1) Falha estruturada exibe motivo real e registra log sanitizado
+    await taskStore.enqueue({
+      taskKey: 'copilot:web-err',
+      ownerKey: 'owner_self',
+      targetPhone: '5588999999999',
+      requestSummary: 'Pesquisar Selic',
+      steps: [{ name: 'consultar_web', args: { query: 'selic hoje' } }],
+      retryPolicy: 'read_only'
+    });
+    const failWorker = createCopilotTaskWorker({
+      taskStore,
+      store: { get: () => ({ history: [] }), markDirty() {}, flush: async () => {} },
+      getBotConfig: () => ({}),
+      sendText: async (_target, message) => { sent.push(message); },
+      getHumanPhone: () => '5588999999999',
+      logger: { warn(msg) { warnings.push(msg); }, error() {} },
+      execute: async () => ({
+        success: false,
+        error: { code: 'WEB_SEARCH_RATE_LIMIT', message: 'Limite de requisições da pesquisa web atingido.' }
+      })
+    });
+    assert.equal(await failWorker.runOnce(), false);
+    assert.equal(await failWorker.runOnce(), true);
+    assert.match(sent[0], /não foi concluída/i);
+    assert.match(sent[0], /Limite de requisições da pesquisa web atingido/i);
+    assert.equal(warnings.some(line => line.includes('WEB_SEARCH_RATE_LIMIT')), true);
+
+    // 2) Sucesso sem ai.askAI usa fallbackSummary preservando text + source.uri
+    await taskStore.enqueue({
+      taskKey: 'copilot:web-ok-fallback',
+      ownerKey: 'owner_self',
+      targetPhone: '5588999999999',
+      requestSummary: 'Pesquisar dólar',
+      steps: [{ name: 'consultar_web', args: { query: 'dólar hoje' } }],
+      retryPolicy: 'read_only'
+    });
+    const okWorker = createCopilotTaskWorker({
+      taskStore,
+      store: { get: () => ({ history: [] }), markDirty() {}, flush: async () => {} },
+      ai: {},
+      getBotConfig: () => ({}),
+      sendText: async (_target, message) => { sent.push(message); },
+      getHumanPhone: () => '5588999999999',
+      logger: { warn() {}, error() {} },
+      execute: async () => ({
+        success: true,
+        text: 'Dólar comercial hoje a R$ 5,70.',
+        sources: [{ title: 'Banco Central', uri: 'https://www.bcb.gov.br/cotacao' }]
+      })
+    });
+    assert.equal(await okWorker.runOnce(), true);
+    assert.equal(await okWorker.runOnce(), true);
+    assert.match(sent[1], /5,70/);
+    assert.match(sent[1], /https:\/\/www\.bcb\.gov\.br\/cotacao/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+

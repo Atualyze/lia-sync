@@ -116,8 +116,15 @@ export function verifyCopilotToolResult(toolName, result) {
 
 export function getCopilotToolRecovery(toolName, result = {}) {
   const policy = getToolExecutionPolicy(toolName);
-  const detail = String(result.error || result.message || result.code || '');
-  const transient = /timeout|timed out|temporar|http\s*(?:429|500|502|503|504)|\b(?:429|500|502|503|504)\b|econnreset|enotfound|network|fetch failed/i.test(detail);
+  const errObj = result?.error && typeof result.error === 'object' ? result.error : null;
+  const detail = [
+    errObj?.code,
+    errObj?.message,
+    typeof result?.error === 'string' ? result.error : '',
+    result?.message,
+    result?.code
+  ].filter(Boolean).join(' ');
+  const transient = /timeout|timed out|temporar|rate_limit|http\s*(?:429|500|502|503|504)|\b(?:429|500|502|503|504)\b|econnreset|enotfound|network|fetch failed/i.test(detail);
 
   if (result.requiresConfirmation === true) {
     return { action: 'await_confirmation', autoRetry: false };

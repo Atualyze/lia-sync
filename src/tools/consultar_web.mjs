@@ -21,12 +21,13 @@ export const toolConsultarWeb = {
     },
     required: ['query']
   },
-  async execute({ query } = {}, context = {}) {
-    // Alguns modelos emitem a chamada da ferramenta sem preencher o argumento
+  async execute(args = {}, context = {}) {
+    // Alguns modelos emitem sinônimos (q, pergunta, busca...) ou omitem o argumento
     // obrigatório. Nesse caso, a mensagem original ainda é uma consulta segura;
     // nunca executamos a ferramenta com uma string vazia.
+    const rawQuery = args?.query || args?.q || args?.pergunta || args?.busca || args?.termo || args?.search || args?.assunto || args?.topic || args?.consulta || '';
     const fallbackQuery = context.userText || context.originalUserText || '';
-    const normalizedQuery = String(query || fallbackQuery).trim().slice(0, MAX_QUERY_CHARS);
+    const normalizedQuery = String(rawQuery || fallbackQuery).trim().slice(0, MAX_QUERY_CHARS);
     if (!normalizedQuery) {
       return { success: false, error: { code: 'INVALID_QUERY', message: 'A consulta web não pode ficar vazia.' } };
     }
@@ -47,12 +48,23 @@ export const toolConsultarWeb = {
       if (result.error) {
         return { success: false, query: normalizedQuery, ...result };
       }
+      const text = String(result.text || '').trim().slice(0, MAX_TEXT_CHARS);
+      const sources = Array.isArray(result.sources) ? result.sources.slice(0, 10) : [];
+      if (!text && !sources.length) {
+        return {
+          success: false,
+          query: normalizedQuery,
+          error: { code: 'WEB_SEARCH_EMPTY', message: 'A pesquisa web não encontrou resultados confirmados para esta consulta.' }
+        };
+      }
       return {
         success: true,
         query: normalizedQuery,
-        text: String(result.text || '').slice(0, MAX_TEXT_CHARS),
+        model: result.model || null,
+        provider: result.provider || null,
+        text,
         queries: Array.isArray(result.queries) ? result.queries.slice(0, 10) : [],
-        sources: Array.isArray(result.sources) ? result.sources.slice(0, 10) : []
+        sources
       };
     } catch (error) {
       return {

@@ -1,6 +1,6 @@
 import { json, readBody, NOT_HANDLED } from './utils.mjs';
 import { config } from '../config.mjs';
-import { getCircuitBreakers, searchWebWithGemini, GOOGLE_SEARCH_MODEL } from '../ai.mjs';
+import { getCircuitBreakers, searchWebWithGemini, GOOGLE_SEARCH_MODEL, hasGeminiSearchKey } from '../ai.mjs';
 import { getBaileysProvider } from '../whatsapp.mjs';
 import { ALL_TOOLS, TOOL_SETTINGS_SCHEMA, isClientToolAllowed } from '../tools/index.mjs';
 import { isUuid, maskPhone } from '../operations.mjs';
@@ -40,21 +40,24 @@ async function auditBestEffort(operationsStore, event) {
 function safeToolCatalog(configState = {}) {
   const enabled = configState?.tools?.enabled || {};
   const allSettings = configState?.tools?.settings || {};
-  const searchEnabled = configState?.webSearch?.enabled !== false;
+  const searchEnabled = configState?.webSearch?.enabled !== false && enabled.consultar_web !== false;
+  const geminiConfigured = hasGeminiSearchKey();
   return {
     tools: ALL_TOOLS.map(tool => ({
       name: tool.name,
       description: String(tool.description || '').slice(0, 500),
-      enabled: enabled[tool.name] !== false && (tool.name !== 'consultar_web' || searchEnabled),
+      enabled: tool.name === 'consultar_web' ? searchEnabled : enabled[tool.name] !== false,
       clientAllowed: isClientToolAllowed(tool.name),
       settingsSchema: TOOL_SETTINGS_SCHEMA[tool.name] || [],
       settings: allSettings[tool.name] && typeof allSettings[tool.name] === 'object' ? allSettings[tool.name] : {}
     })),
     webSearch: {
       enabled: searchEnabled,
-      provider: 'Google Search via Gemini',
-      model: GOOGLE_SEARCH_MODEL,
-      configured: Boolean(config.geminiKey || process.env.GEMINI_API_KEY),
+      provider: geminiConfigured ? 'Google Search via Gemini' : 'Busca Web Pública (Fallback)',
+      model: geminiConfigured ? GOOGLE_SEARCH_MODEL : 'web-public-fallback',
+      configured: true,
+      geminiConfigured,
+      fallbackAvailable: true,
       appliesTo: ['consultar_web', 'Google Search grounding do Gemini']
     }
   };
@@ -192,9 +195,26 @@ export async function handleOperationsRoutes({ req, res, u, campaignStore, opera
         nextSettings[toolName] = { ...(nextSettings[toolName] || {}), ...cleanToolVals };
       }
     }
+    const prevWeb = existing.webSearch?.enabled !== false;
+    const prevTool = existing.tools?.enabled?.consultar_web !== false;
+    const nextToggles = { ...(existing.tools?.enabled || {}), ...toggles };
+    let resolvedWebSearch = body.webSearchEnabled;
+    if (typeof body.webSearchEnabled === 'boolean' && typeof toggles.consultar_web === 'boolean' && body.webSearchEnabled !== toggles.consultar_web) {
+      const effective = body.webSearchEnabled !== prevWeb && toggles.consultar_web === prevTool
+        ? body.webSearchEnabled
+        : (toggles.consultar_web !== prevTool && body.webSearchEnabled === prevWeb
+          ? toggles.consultar_web
+          : body.webSearchEnabled);
+      resolvedWebSearch = effective;
+      nextToggles.consultar_web = effective;
+    } else if (typeof body.webSearchEnabled === 'boolean') {
+      nextToggles.consultar_web = body.webSearchEnabled;
+    } else if (typeof toggles.consultar_web === 'boolean') {
+      resolvedWebSearch = toggles.consultar_web;
+    }
     const result = await adminConfig.updateDraft({
-      tools: { enabled: { ...(existing.tools?.enabled || {}), ...toggles }, settings: nextSettings },
-      ...(body.webSearchEnabled === undefined ? {} : { webSearch: { enabled: body.webSearchEnabled } })
+      tools: { enabled: nextToggles, settings: nextSettings },
+      ...(resolvedWebSearch === undefined ? {} : { webSearch: { enabled: resolvedWebSearch } })
     }, `user:${actorId || 'admin'}`);
     if (!result.ok) return json(res, 400, result);
     const auditLogged = await auditBestEffort(operationsStore, { actorId, action: 'tool_settings_draft_updated', entityType: 'bot_config', metadata: { source: 'dashboard', status: 'draft' } });
@@ -209,9 +229,6 @@ export async function handleOperationsRoutes({ req, res, u, campaignStore, opera
       return json(res, 400, { ok: false, error: 'invalid_query', message: 'Informe uma consulta para pesquisar na web.' });
     }
     const runner = typeof searchWebFn === 'function' ? searchWebFn : searchWebWithGemini;
-    if (runner === searchWebWithGemini && !config.geminiKey && !process.env.GEMINI_API_KEY) {
-      return json(res, 503, { ok: false, error: 'web_search_not_configured', message: 'Chave Gemini não configurada no servidor para Busca Web.' });
-    }
     const result = await runner(query, { timeoutMs: Math.min(config.aiTimeoutMs || 30000, 30000) });
     if (!result) {
       return json(res, 503, { ok: false, error: 'web_search_unavailable', message: 'Pesquisa web indisponível no momento.' });
@@ -221,17 +238,19 @@ export async function handleOperationsRoutes({ req, res, u, campaignStore, opera
       const status = code === 'WEB_SEARCH_RATE_LIMIT' ? 429
         : code === 'WEB_SEARCH_TIMEOUT' ? 504
           : code === 'WEB_SEARCH_AUTH_ERROR' ? 403
-            : 502;
+            : code === 'WEB_SEARCH_UNAVAILABLE' ? 503
+              : 502;
       return json(res, status, { ok: false, error: code, message: result.error.message || 'Falha na pesquisa web.' });
     }
     return json(res, 200, {
       ok: true,
       query,
       model: result.model || GOOGLE_SEARCH_MODEL,
+      provider: result.provider || (hasGeminiSearchKey() ? 'gemini_google_search' : 'public_web'),
       text: String(result.text || '').slice(0, 12000),
       queries: Array.isArray(result.queries) ? result.queries.slice(0, 10) : [],
       sources: Array.isArray(result.sources) ? result.sources.slice(0, 10) : [],
-      webSearchEnabledInBot: adminConfig?.active?.webSearch?.enabled !== false
+      webSearchEnabledInBot: adminConfig?.active?.webSearch?.enabled !== false && adminConfig?.active?.tools?.enabled?.consultar_web !== false
     });
   }
 

@@ -114,6 +114,7 @@ export async function handleClientMessage({
   allowClientResume, maxInputChars, notify, isOwnerSender,
   botConfig, identity, messages, owner, assistant, sectors = [],
   operationsStore = null,
+  catalogStore = null,
   liaRuntime = null,
   liaLearning = null,
   phone, text, origin, nonText, mediaType, rawItem, pushName, messageId, contextText = ''
@@ -126,6 +127,7 @@ export async function handleClientMessage({
         ...context,
         actor: context.actor || 'client',
         operationsStore: context.operationsStore || operationsStore,
+        catalogStore: context.catalogStore || catalogStore,
         auditActorLabel: context.auditActorLabel || defaultAuditActorLabel
       });
       // ==========================================
@@ -917,10 +919,17 @@ export async function handleClientMessage({
       const learningInsights = liaLearning?.available && typeof liaLearning.getPromptInsights === 'function'
         ? await liaLearning.getPromptInsights({ scope: 'business', limit: 3 }).catch(() => [])
         : [];
+      if (catalogStore?.enabled && typeof catalogStore.load === 'function') {
+        await catalogStore.load().catch(() => {});
+      }
+      const catalogItems = typeof catalogStore?.getPromptSnapshot === 'function'
+        ? catalogStore.getPromptSnapshot({ maxItems: 25 })
+        : [];
       const systemPrompt = buildSystemPrompt({
         session: promptSession,
         faq: items,
         plans: getPlansForPrompt(),
+        catalogItems,
         now: new Date(now()),
         botConfig,
         isOwner: false,

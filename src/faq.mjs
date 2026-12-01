@@ -7,6 +7,8 @@ let refreshing = null;
 
 // Fonte canônica de preços/planos (configuração publicada). Injetada pelo servidor.
 let pricingSource = null;
+// Fonte canônica de preços oficiais de itens ativos do catálogo (banco de dados).
+let catalogPricingSource = null;
 const MAX_PRICING_ITEMS = 200;
 const MAX_SCAN_NODES = 5000;
 
@@ -17,6 +19,14 @@ const MAX_SCAN_NODES = 5000;
  */
 export function setPricingSource(fn) {
   pricingSource = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * Define a fonte de strings de preços oficiais de itens ativos do catálogo no banco.
+ * Itens inativos ou "Sob consulta" nunca devem ser retornados por essa fonte.
+ */
+export function setCatalogPricingSource(fn) {
+  catalogPricingSource = typeof fn === 'function' ? fn : null;
 }
 
 function pricingSnapshot() {
@@ -117,15 +127,34 @@ function planText(plan = {}) {
 }
 
 export function getAllowedPrices() {
-  const snapshot = pricingSnapshot();
-  if (!snapshot) return new Set();
   const prices = new Set();
-  for (const value of collectStrings(snapshot)) {
-    for (const mention of detectPriceMentions(value)) {
-      const normalizedPrice = mention.raw.replace(/\s/g, '');
-      if (!normalizedPrice) continue;
-      prices.add(normalizedPrice);
-      if (prices.size >= MAX_PRICING_ITEMS) return prices;
+  const snapshot = pricingSnapshot();
+  if (snapshot) {
+    for (const value of collectStrings(snapshot)) {
+      for (const mention of detectPriceMentions(value)) {
+        const normalizedPrice = mention.raw.replace(/\s/g, '');
+        if (!normalizedPrice) continue;
+        prices.add(normalizedPrice);
+        if (prices.size >= MAX_PRICING_ITEMS) return prices;
+      }
+    }
+  }
+  if (catalogPricingSource) {
+    try {
+      const catalogStrings = catalogPricingSource();
+      if (Array.isArray(catalogStrings)) {
+        for (const value of catalogStrings) {
+          if (typeof value !== 'string' || !value) continue;
+          for (const mention of detectPriceMentions(value)) {
+            const normalizedPrice = mention.raw.replace(/\s/g, '');
+            if (!normalizedPrice) continue;
+            prices.add(normalizedPrice);
+            if (prices.size >= MAX_PRICING_ITEMS) return prices;
+          }
+        }
+      }
+    } catch {
+      // Fail-closed: erro na fonte do catálogo não amplia preços permitidos.
     }
   }
   return prices;

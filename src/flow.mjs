@@ -29,6 +29,7 @@ export function createFlow({
   liaRuntime = null,
   liaLearning = null,
   campaignStore = null,
+  catalogStore = null,
   getTelemetry = async () => ({}),
   // Projeção de runtime dos setores vindos do Chatwoot; nunca duplicada na config publicada.
   getSectors = () => [],
@@ -233,7 +234,7 @@ export function createFlow({
       // ==========================================
       if (isOwnerSession) {
         return handleOwnerSession({
-          store, ai, whatsapp, reminderStore, operationsStore, copilotTaskStore, liaRuntime, campaignStore, logger, now, getHumanPhone, getTelemetry,
+          store, ai, whatsapp, reminderStore, operationsStore, copilotTaskStore, liaRuntime, campaignStore, catalogStore, logger, now, getHumanPhone, getTelemetry,
           botConfig, adminConfig, identity, owner, assistant, ownerLabel,
           isOwnerSender, getWaitingList, findSessionByTarget,
           phone, text, origin, nonText, mediaType, rawItem, pushName, authorizedResume, messageId, attachments, contextText
@@ -241,7 +242,7 @@ export function createFlow({
       }
 
       return handleClientMessage({
-        store, ai, whatsapp, faq, reminderStore, operationsStore, logger, now,
+        store, ai, whatsapp, faq, reminderStore, operationsStore, catalogStore, logger, now,
         allowClientResume, maxInputChars, notify, isOwnerSender,
         botConfig, identity, messages, owner, assistant, sectors, liaRuntime, liaLearning,
         phone, text, origin, nonText, mediaType, rawItem, pushName, messageId, contextText
@@ -272,6 +273,7 @@ export function createFlow({
             faq,
             reminderStore,
             operationsStore,
+            catalogStore,
             logger,
             now,
             allowClientResume,

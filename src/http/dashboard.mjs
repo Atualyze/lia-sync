@@ -6,7 +6,7 @@ import { json, readBody, formatPhoneNumber, formatActivityTime, NOT_HANDLED } fr
 import { config } from '../config.mjs';
 import { validPhone } from '../dashboard.mjs';
 import { sendText, deleteChatForSync, getProfilePictureUrl } from '../whatsapp.mjs';
-import { getAIMetrics, getCircuitBreakers, resetMetrics, pingAI, OPENROUTER_FREE_MODELS, synthesizeVoice, getVoiceRuntimeStatus, getFreeTierQuotaSnapshot } from '../ai.mjs';
+import { getAIMetrics, getCircuitBreakers, resetMetrics, pingAI, OPENROUTER_FREE_MODELS, synthesizeVoice, getVoiceRuntimeStatus, getFreeTierQuotaSnapshot, hasGeminiSearchKey } from '../ai.mjs';
 import { applyStageAutomations } from '../crm/stage-automations.mjs';
 import {
   appendActivity,
@@ -1010,13 +1010,17 @@ export async function handleDashboardRuntimeRoutes({ req, res, u, store, runtime
     const metrics = getAIMetrics();
     const checks = [...(readiness.checks || [])];
     const activeCfg = adminConfig?.active || {};
-    const webEnabled = activeCfg.webSearch?.enabled !== false;
-    const webConfigured = Boolean(config.geminiKey);
+    const webEnabled = activeCfg.webSearch?.enabled !== false && activeCfg.tools?.enabled?.consultar_web !== false;
+    const webGeminiConfigured = hasGeminiSearchKey();
     if (!checks.some(item => item.name === 'web_search')) {
       checks.push({
         name: 'web_search',
-        status: !webEnabled ? 'disabled' : (webConfigured ? 'ready' : 'not_configured'),
-        reason: !webEnabled ? 'desativado na configuração publicada' : (webConfigured ? 'Google Search Grounding ativo' : 'GEMINI_API_KEY ausente')
+        status: !webEnabled ? 'disabled' : 'ready',
+        reason: !webEnabled
+          ? 'desativado na configuração publicada'
+          : (webGeminiConfigured
+            ? 'Google Search Grounding ativo'
+            : 'Fallback web público ativo (configure GEMINI_API_KEY para Google Search Grounding)')
       });
     }
     const calEnabled = activeCfg.integrations?.googleCalendar?.enabled !== false;

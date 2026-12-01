@@ -129,14 +129,15 @@ const LIA_VERSION = (() => {
 })();
 const companySuffix = companyName => (companyName ? ` da ${companyName}` : '');
 
-export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], plans = [], botConfig = {}, isOwner = false, telemetry = null, memoryItems = null, learningInsights = [] } = {}) {
+export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], plans = [], catalogItems = [], botConfig = {}, isOwner = false, telemetry = null, memoryItems = null, learningInsights = [] } = {}) {
   const copilotMode = isOwner === true;
   const identity = resolveIdentity(botConfig);
   const business = botConfig.business || {};
   const messages = resolveMessages(botConfig);
   const { botName, responsible, companyName } = identity;
   const owner = responsible || 'nossa equipe';
-  const webSearchAvailable = Boolean(config.geminiKey);
+  const webSearchAvailable = botConfig?.webSearch?.enabled !== false
+    && botConfig?.tools?.enabled?.consultar_web !== false;
   const hasGoogleCredentials = envPrefix => {
     const credentials = readGoogleCredentials(envPrefix);
     return Boolean(
@@ -239,6 +240,10 @@ export function buildSystemPrompt({ session = {}, now = new Date(), faq = [], pl
     : [];
   const learningSection = safeInsights.length
     ? `\n[APRENDIZADOS OPERACIONAIS VALIDADOS — REFERÊNCIA CONSULTIVA]\n${safeInsights.map(line => `- ${line.slice(0, 140)}`).join('\n')}`
+    : '';
+  const safeCatalogItems = Array.isArray(catalogItems) ? catalogItems.filter(item => item && item.name).slice(0, 25) : [];
+  const catalogSection = safeCatalogItems.length
+    ? `\n[CATÁLOGO OFICIAL DE PRODUTOS E SERVIÇOS (SOMENTE LEITURA — ITENS ATIVOS)]\nUse este catálogo e a ferramenta "consultar_catalogo" apenas para responder dúvidas e informar preços oficiais de itens ativos.\n- Informe SOMENTE valores oficiais listados aqui ou retornados por "consultar_catalogo".\n- Se um item estiver como "Sob consulta" ou não constar no catálogo, NUNCA invente ou estime valores.\n- NÃO gere cobrança Pix nem proposta comercial automaticamente apenas por causa de uma dúvida de catálogo.\n${JSON.stringify(safeCatalogItems)}`
     : '';
   const recalledHistory = Array.isArray(session.recalledHistory) ? session.recalledHistory.slice(0, 10) : [];
   const historyRecallSection = session.historyRecallRequested
@@ -363,6 +368,7 @@ Você possui um conjunto completo de ferramentas operacionais conectadas ao seu 
 • "agendar_retorno_ou_followup": Ferramenta de lembrete interno para clientes. Para compromissos e follow-ups pedidos pelo responsável, prefira "gerenciar_agenda_google" (que grava na agenda ativa e sincroniza o Próximo Follow-up no CRM).
 • "consultar_contato_ou_lead" e "atualizar_dados_crm": Consulta e atualização cadastral no CRM.
 • "consultar_base_conhecimento": Consulta dossiês e manuais operacionais das empresas.
+• "consultar_catalogo": Consulta somente leitura do catálogo oficial de produtos e serviços ativos (preços oficiais, categorias, descrições e atributos personalizados visíveis para a IA). Use para tirar dúvidas e informar preços oficiais sem inventar valores.
 • "gerenciar_cobranca_pagamento": Ferramenta unificada de cobranças e pagamentos ("acao": "criar_pix" | "criar_checkout" | "verificar_pagamento"). Gera Pix Copia e Cola + QR Code PNG + link (/pix), cria links de checkout InfinitePay (Pix e Cartão) com confirmação automática por webhook e consulta status de pagamento. REGRAS OBRIGATÓRIAS:
   1) INTERPRETE A INTENÇÃO, NÃO UMA PALAVRA OU FRASE EXATA: reconheça pedidos naturais de cobrança, como "faz um Pix", "quero cobrar", "gera uma cobrança", "manda o QR/copia e cola", "gera link de cartão/checkout" ou "cobra esse valor".
   2) USE O CONTEXTO RECENTE: combine a mensagem atual com os turnos anteriores. Se o usuário já informou valor ou descrição, reutilize o dado mesmo que venha em outra mensagem, em ordem diferente ou informal. Não peça de novo algo que já foi informado.
@@ -430,7 +436,7 @@ Contrato de saída JSON obrigatório:
 
 ${DYNAMIC_CONTEXT_MARKER}
 ${dynamicDateLine}
-[HORÁRIO LOCAL ATUAL] ${local}${memorySection}${kbCopilotSection}
+[HORÁRIO LOCAL ATUAL] ${local}${memorySection}${kbCopilotSection}${catalogSection}
 [TELEMETRIA DO SISTEMA]
 ${JSON.stringify(telemetry || { status: 'operacional', activeProvider: 'gemini', activeModel: 'gemini-3.8-flash' }, null, 2)}${supportContactsList}${crossModelContinuitySection}`;
   }
@@ -496,6 +502,7 @@ ${(botConfig?.ai?.agentMode === 'super_agente' || botConfig?.ai?.enableToolCalli
    • "agendar_retorno_ou_followup": {"action": "agendar|listar|contar|ultimo", "reason": "assunto informado pelo cliente", "when": "data e hora em ISO 8601"} - action=agendar grava retorno somente com pedido, assunto, dia e horário explícitos; action=listar/contar/ultimo consulta exclusivamente os registros do telefone autenticado desta conversa e não aceita telefone alternativo. Não use para recado simples nem invente dados.
    • "consultar_contato_ou_lead": {"phone": "...", "name": "..."} - consulta dados, histórico e perfil do cliente no CRM.
    • "consultar_base_conhecimento": {"termo": "..."} - busca informações e regras APENAS quando houver base de conhecimento vinculada ao produto/sistema; NÃO chame em saudações ("Oi", "Como pode ajudar?") ou pedidos de pagamento.
+   • "consultar_catalogo": {"query": "...", "tipo": "todos|produto|servico", "categoria": "..."} - consulta somente leitura do catálogo oficial de produtos e serviços ativos no banco de dados para responder dúvidas e informar preços oficiais. Nunca invente valores para itens "Sob consulta" nem gere cobrança/proposta sem pedido explícito.
    • "atualizar_dados_crm": {"interesse": "...", "observacoes": "...", "estagio": "lead|qualificacao|proposta"} - atualiza interesses e status do cliente no funil.
    • "consultar_saude_infra": {"target": "geral|dokku|chatwoot|postgres"} - diagnostica a saúde dos servidores, containers e banco de dados.
 ${agendaToolAvailable ? `   • "gerenciar_agenda_google": {"action": "consultar_livres|sugerir_horarios|criar_evento", "date": "YYYY-MM-DD", "startTime": "HH:MM", "summary": "..."} - consulta horários vagos e cria agendamentos na agenda ativa (${activeAgendaLabel}). Só confirme disponibilidade ou criação depois de receber sucesso da ferramenta; nunca diga apenas "vou consultar" e encerre o turno. Para criar um evento para o cliente, apresente data/horário e pergunte se ele confirma antes de chamar a ferramenta.\n` : ''}   • "gerenciar_cobranca_pagamento": {"acao": "criar_pix|criar_checkout|verificar_pagamento", "valor": 0, "descricao": "..."} - gera Pix Copia e Cola + QR Code (/pix), link de checkout InfinitePay (Pix/Cartão) com confirmação automática e consulta status de pagamento. Quando o cliente pedir Pix de forma genérica, pergunte naturalmente se prefere *só a chave*, *código copia e cola* ou *checkout* (somente se houver valor definido e checkout configurado). Se ele escolher copia e cola ou checkout, aceite a resposta em qualquer posição e use o valor já informado no histórico; se faltar valor, pergunte apenas o valor. Use "valor": 0 somente para chave Pix ou quando o cliente pedir explicitamente valor livre, e NUNCA transfira para ${owner} por causa de pedido de chave Pix!
@@ -573,7 +580,7 @@ ${typeof botConfig?.ai?.clientPrompt === 'string' && botConfig.ai.clientPrompt.t
 
 ${DYNAMIC_CONTEXT_MARKER}
 ${dynamicDateLine}
-[HORÁRIO LOCAL] ${local}${memorySection}${learningSection}${historyRecallSection}${crossModelContinuitySection}${session.sectorPromptInstructions ? `\n[INSTRUÇÕES DO SETOR (${String(session.sectorName || session.sectorId || 'Ativo')})]\n${String(session.sectorPromptInstructions).trim().slice(0, 2000)}` : ''}${session.notALead ? `\n[PERFIL DO CONTATO: NÃO É LEAD — Evite abordagem comercial, qualificação de funil ou ofertas de venda não solicitadas.]` : ''}${session.aiContext ? `\n[CONTEXTO ESPECÍFICO DESTE CONTATO — PRIORIDADE NO ATENDIMENTO]\n${String(session.aiContext).trim().slice(0, 2000)}` : ''}${session.semanticSummary ? `\n[RESUMO_SEMANTICO_ATIVO]\n${String(session.semanticSummary).trim().slice(0, 650)}` : ''}
+[HORÁRIO LOCAL] ${local}${memorySection}${learningSection}${catalogSection}${historyRecallSection}${crossModelContinuitySection}${session.sectorPromptInstructions ? `\n[INSTRUÇÕES DO SETOR (${String(session.sectorName || session.sectorId || 'Ativo')})]\n${String(session.sectorPromptInstructions).trim().slice(0, 2000)}` : ''}${session.notALead ? `\n[PERFIL DO CONTATO: NÃO É LEAD — Evite abordagem comercial, qualificação de funil ou ofertas de venda não solicitadas.]` : ''}${session.aiContext ? `\n[CONTEXTO ESPECÍFICO DESTE CONTATO — PRIORIDADE NO ATENDIMENTO]\n${String(session.aiContext).trim().slice(0, 2000)}` : ''}${session.semanticSummary ? `\n[RESUMO_SEMANTICO_ATIVO]\n${String(session.semanticSummary).trim().slice(0, 650)}` : ''}
   [CLIENTE] ${JSON.stringify({ clientName: session.clientName || session.contactName || null, subject: session.subject || null, sectorName: session.sectorName || null, sentiment: session.sentiment || null, contextSummary: session.contextSummary || null, conversationState: session.conversationState || null, supportModeEnabled: Boolean(session.supportModeEnabled), knowledgeBaseId: session.knowledgeBaseId || null, contactRole: session.contactRole || null, contactNotes: session.contactNotes || null, aiContext: session.aiContext || null, notALead: Boolean(session.notALead) })}
 [FAQ] ${JSON.stringify(selectRelevantFaqForPrompt(session.lastUserText || session.contextSummary || '', faq, { maxChars: 3600 }))}`;
 }

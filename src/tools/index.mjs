@@ -20,6 +20,7 @@ import { toolGerenciarConfiguracao } from './gerenciar_configuracao.mjs';
 import { toolGerenciarTarefasAutonomas } from './gerenciar_tarefas_autonomas.mjs';
 import { toolGerenciarGmailGoogle } from './gerenciar_gmail_google.mjs';
 import { toolGerenciarCampanha } from './gerenciar_campanha.mjs';
+import { toolConsultarCatalogo } from './consultar_catalogo.mjs';
 
 export const TOOL_SETTINGS_SCHEMA = {
   gerenciar_agenda_google: [
@@ -67,7 +68,8 @@ export const ALL_TOOLS = [
   toolGerenciarConfiguracao,
   toolGerenciarTarefasAutonomas,
   toolGerenciarGmailGoogle,
-  toolGerenciarCampanha
+  toolGerenciarCampanha,
+  toolConsultarCatalogo
 ];
 
 const TOOL_NAME_ALIASES = {
@@ -82,6 +84,10 @@ const TOOL_NAME_ALIASES = {
   google_gmail: 'gerenciar_gmail_google',
   gmail: 'gerenciar_gmail_google',
   consultar_cep_cnpj: 'consultar_dados_brasil',
+  buscar_catalogo: 'consultar_catalogo',
+  consultar_produtos: 'consultar_catalogo',
+  consultar_servicos: 'consultar_catalogo',
+  consultar_precos: 'consultar_catalogo',
 };
 
 export function resolveToolName(toolName) {
@@ -92,6 +98,7 @@ const CLIENT_ALLOWED_TOOL_NAMES = new Set([
   'agendar_retorno_ou_followup',
   'gerenciar_agenda_google',
   'consultar_base_conhecimento',
+  'consultar_catalogo',
   'consultar_web',
   'consultar_dados_brasil',
   'gerenciar_cobranca_pagamento',
@@ -167,7 +174,8 @@ export const TOOL_EXECUTION_POLICIES = Object.freeze({
   gerenciar_configuracao: { mode: 'configuration_write', approval: 'publish_confirmation', retry: 'never', effects: 'draft_or_publish_config' },
   gerenciar_tarefas_autonomas: { mode: 'internal_write', approval: 'explicit_intent', retry: 'never', effects: 'runtime_commitment_or_goal' },
   gerenciar_gmail_google: { mode: 'conditional', approval: 'draft_only_no_send', retry: 'never', effects: 'gmail_read_or_draft' },
-  gerenciar_campanha: { mode: 'external_write', approval: 'explicit_confirmation', retry: 'never', effects: 'campaign_broadcast' }
+  gerenciar_campanha: { mode: 'external_write', approval: 'explicit_confirmation', retry: 'never', effects: 'campaign_broadcast' },
+  consultar_catalogo: { mode: 'read_only', approval: 'none', retry: 'read_only_after_review', effects: 'catalog_read' }
 });
 
 export function getToolExecutionPolicy(toolName) {
@@ -227,7 +235,8 @@ export {
   toolGerenciarGmailGoogle,
   toolConsultarDadosBrasil,
   toolGerenciarCobrancaPagamento,
-  toolSalvarContato
+  toolSalvarContato,
+  toolConsultarCatalogo
 };
 
 /**
@@ -285,6 +294,40 @@ export function normalizeToolArguments(toolName, args = {}) {
   let normalized = canonicalName === 'gerenciar_agenda_google'
     ? normalizeAgendaToolArgs(args)
     : { ...args };
+  if (canonicalName === 'consultar_web') {
+    const queryAliases = ['q', 'pergunta', 'busca', 'termo', 'search', 'assunto', 'topic', 'consulta'];
+    if (!String(normalized.query || '').trim()) {
+      for (const alias of queryAliases) {
+        const candidate = normalized[alias];
+        if (typeof candidate === 'string' && candidate.trim()) {
+          normalized.query = candidate.trim();
+          break;
+        }
+      }
+    }
+    for (const alias of queryAliases) delete normalized[alias];
+    if (typeof normalized.query === 'string') normalized.query = normalized.query.trim();
+  }
+  if (canonicalName === 'consultar_catalogo') {
+    const queryAliases = ['termo', 'busca', 'produto', 'servico', 'item', 'nome', 'q'];
+    if (!String(normalized.query || '').trim()) {
+      for (const alias of queryAliases) {
+        const candidate = normalized[alias];
+        if (typeof candidate === 'string' && candidate.trim()) {
+          normalized.query = candidate.trim();
+          break;
+        }
+      }
+    }
+    for (const alias of queryAliases) delete normalized[alias];
+    if (typeof normalized.query === 'string') normalized.query = normalized.query.trim();
+    if (typeof normalized.tipo === 'string') {
+      const t = normalized.tipo.trim().toLowerCase();
+      if (t === 'product' || t === 'produtos') normalized.tipo = 'produto';
+      else if (t === 'service' || t === 'servicos' || t === 'serviço' || t === 'serviços') normalized.tipo = 'servico';
+      else if (t === 'all' || t === 'ambos') normalized.tipo = 'todos';
+    }
+  }
   normalized = stripForeignToolArguments(tool, normalized);
   if (canonicalName === 'gerenciar_cobranca_pagamento' && typeof normalized?.valor === 'string') {
     const cleaned = normalized.valor.trim().replace(/\s/g, '').replace(',', '.');
@@ -320,6 +363,7 @@ async function auditToolExecution(context, toolName, result, startedAt) {
   const operationsStore = context.operationsStore;
   if (typeof operationsStore?.audit !== 'function') return;
   const error = result?.error || result?.message || '';
+  const errorCode = typeof result?.error === 'object' && result.error !== null ? result.error.code : '';
   try {
     await operationsStore.audit({
       actorId: context.auditActorId || null,
@@ -332,7 +376,7 @@ async function auditToolExecution(context, toolName, result, startedAt) {
         actorLabel: context.auditActorLabel || context.clientName || '',
         status: toolAuditStatus(result),
         durationMs: Math.max(0, Date.now() - startedAt),
-        reasonCode: result?.code || (error ? 'tool_result_error' : '')
+        reasonCode: result?.code || errorCode || (error ? 'tool_result_error' : '')
           || null,
         planStep: Number.isInteger(context.planStep) ? context.planStep : null
       }
@@ -365,9 +409,13 @@ export async function executeToolCall(toolName, args = {}, context = {}) {
   if (!tool) {
     return finish({ success: false, code: 'tool_not_found', error: 'Ferramenta "' + toolName + '" não encontrada.' });
   }
-  // Normaliza sinônimos conhecidos (ex.: ações da agenda) e remove parâmetros
+  // Normaliza sinônimos conhecidos (ex.: ações da agenda e query da busca web) e remove parâmetros
   // vazados de outras ferramentas antes da validação estrita do schema.
   const safeArgs = normalizeToolArguments(canonicalName, args);
+  if (canonicalName === 'consultar_web' && safeArgs && typeof safeArgs === 'object' && !String(safeArgs.query || '').trim()) {
+    const fallbackQuery = String(context.userText || context.originalUserText || '').trim().slice(0, 500);
+    if (fallbackQuery) safeArgs.query = fallbackQuery;
+  }
   const invalid = validateToolArguments(tool, safeArgs);
   if (invalid) return finish({ success: false, error: invalid, code: 'invalid_tool_arguments' });
   try {

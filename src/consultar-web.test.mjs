@@ -183,3 +183,148 @@ test('POST /api/dashboard/web-search exige papel operator e retorna fontes de gr
   assert.equal(payload.sources[0].uri, 'https://example.org/fonte');
 });
 
+test('searchWebWithGemini faz fallback de modelo em 429/404 e ignora resposta vazia', async () => {
+  const { searchWebWithGemini } = await import('./ai/search.mjs');
+  const attempted = [];
+  const fakeClient = {
+    models: {
+      generateContent: async req => {
+        attempted.push(req.model);
+        if (req.model === 'gemini-4-hydrogen') {
+          const err = new Error('RESOURCE_EXHAUSTED 429');
+          err.status = 429;
+          throw err;
+        }
+        if (req.model === 'gemini-3.1-flash-lite') {
+          return { text: '', candidates: [{ groundingMetadata: { groundingChunks: [] } }] };
+        }
+        return {
+          text: 'Taxa Selic confirmada via fallback.',
+          candidates: [{
+            groundingMetadata: {
+              webSearchQueries: ['selic atual'],
+              groundingChunks: [{ web: { title: 'BCB', uri: 'https://www.bcb.gov.br/controleinflacao/taxaselic' } }]
+            }
+          }]
+        };
+      }
+    }
+  };
+  const result = await searchWebWithGemini('qual a selic atual?', { client: fakeClient });
+  assert.deepEqual(attempted, ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash']);
+  assert.equal(result.model, 'gemini-2.5-flash');
+  assert.equal(result.provider, 'gemini_google_search');
+  assert.match(result.text, /Selic/);
+  assert.equal(result.sources[0].uri, 'https://www.bcb.gov.br/controleinflacao/taxaselic');
+});
+
+test('searchWebPublicFallback extrai DuckDuckGo HTML, desembrulha uddg e bloqueia URLs locais/inseguras', async () => {
+  const { searchWebPublicFallback, sanitizeSourceUrl } = await import('./ai/search.mjs');
+  assert.equal(sanitizeSourceUrl('http://127.0.0.1:3000/secret'), '');
+  assert.equal(sanitizeSourceUrl('http://localhost/admin'), '');
+  assert.equal(sanitizeSourceUrl('http://169.254.169.254/latest/meta-data'), '');
+  assert.equal(sanitizeSourceUrl('javascript:alert(1)'), '');
+  assert.equal(
+    sanitizeSourceUrl('//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.bcb.gov.br%2Fcotacao'),
+    'https://www.bcb.gov.br/cotacao'
+  );
+
+  const mockHtml = `
+    <div class="result results_links">
+      <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.bcb.gov.br%2Fcotacao">Banco Central &amp; Cotações</a>
+      <a class="result__snippet">Cotação oficial do dólar comercial hoje.</a>
+    </div>
+    <div class="result results_links">
+      <a class="result__a" href="http://127.0.0.1/interno">Link Interno Bloqueado</a>
+      <a class="result__snippet">Não deve aparecer.</a>
+    </div>
+  `;
+  const fakeFetch = async (url) => {
+    if (String(url).includes('html.duckduckgo.com')) {
+      return { ok: true, text: async () => mockHtml };
+    }
+    return { ok: false, json: async () => ({}) };
+  };
+  const result = await searchWebPublicFallback('cotação dólar hoje', { fetchImpl: fakeFetch });
+  assert.equal(result.provider, 'public_web');
+  assert.equal(result.model, 'web-public-fallback');
+  assert.equal(result.sources.length, 1);
+  assert.equal(result.sources[0].uri, 'https://www.bcb.gov.br/cotacao');
+  assert.match(result.text, /Banco Central & Cotações/);
+});
+
+test('normalizeToolArguments e executeToolCall aceitam sinônimos e fallback userText em consultar_web', async () => {
+  const { normalizeToolArguments } = await import('./tools/index.mjs');
+  assert.deepEqual(
+    normalizeToolArguments('consultar_web', { pergunta: 'dólar hoje' }),
+    { query: 'dólar hoje' }
+  );
+  let captured = '';
+  const result = await executeToolCall('consultar_web', {}, {
+    userText: 'cotação do euro hoje',
+    botConfig: { webSearch: { enabled: true }, tools: { enabled: { consultar_web: true } } },
+    searchWebWithGemini: async (q) => {
+      captured = q;
+      return { text: 'Euro hoje em R$ 6,10.', queries: [q], sources: [{ title: 'Fonte', uri: 'https://example.org/euro' }] };
+    }
+  });
+  assert.equal(result.success, true);
+  assert.equal(captured, 'cotação do euro hoje');
+});
+
+test('PATCH /api/dashboard/tools mantém webSearch.enabled e tools.enabled.consultar_web sincronizados', async () => {
+  const { Readable } = await import('node:stream');
+  const { createRouter } = await import('./http/router.mjs');
+  const { AdminConfigStore } = await import('./admin-config.mjs');
+  const adminConfig = new AdminConfigStore(path.join(os.tmpdir(), `tools-sync-${Date.now()}-${Math.random()}.json`), { logger: { warn() {}, error() {} } });
+  await adminConfig.load();
+
+  const makeReq = (method, url, body) => {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+    req.method = method;
+    req.url = url;
+    req.headers = {};
+    return req;
+  };
+  const makeRes = () => ({
+    statusCode: 200,
+    headers: {},
+    body: '',
+    setHeader(k, v) { this.headers[k] = v; },
+    writeHead(status, headers = {}) { this.statusCode = status; Object.assign(this.headers, headers); },
+    end(chunk = '') { this.body += chunk; }
+  });
+  const router = createRouter({
+    store: { sessions: {} },
+    f: {},
+    adminConfig,
+    auth: async () => ({ ok: true, userId: '123e4567-e89b-42d3-a456-426614174000', role: 'admin' }),
+    webhookAuthorize: async () => true,
+    runtimeAI: () => ({ provider: 'gemini', model: 'gemini-4-hydrogen', fallbackModels: [] }),
+    faqFor: async () => [],
+    rateMessage: '',
+    schedule: async () => {},
+    getHumanPhone: () => '',
+    getCachedInstanceOwner: () => null,
+    updateInstanceOwner: async () => {},
+    proxyToChatwoot: async () => {}
+  });
+
+  // 1) Desativa busca web -> consultar_web também deve ficar false
+  const offRes = makeRes();
+  await router(makeReq('PATCH', '/api/dashboard/tools', { enabled: { consultar_web: true }, webSearchEnabled: false }), offRes);
+  assert.equal(offRes.statusCode, 200);
+  const offPayload = JSON.parse(offRes.body);
+  assert.equal(offPayload.draft.webSearch.enabled, false);
+  assert.equal(offPayload.draft.tools.find(t => t.name === 'consultar_web').enabled, false);
+
+  // 2) Reativa busca web mesmo se o cliente enviar consultar_web antigo como false -> ambos voltam para true
+  const onRes = makeRes();
+  await router(makeReq('PATCH', '/api/dashboard/tools', { enabled: { consultar_web: false }, webSearchEnabled: true }), onRes);
+  assert.equal(onRes.statusCode, 200);
+  const onPayload = JSON.parse(onRes.body);
+  assert.equal(onPayload.draft.webSearch.enabled, true);
+  assert.equal(onPayload.draft.tools.find(t => t.name === 'consultar_web').enabled, true);
+});
+
+

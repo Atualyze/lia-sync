@@ -49,6 +49,12 @@ const financeStoreSrc = await readNormalized('src/finance.mjs');
 const financeRoutesSrc = await readNormalized('src/http/finance-routes.mjs');
 const aiEngineMigration = await readNormalized('supabase/migrations/20261130150000_ai_engine_upgrades.sql');
 const aiEngineRoutesSrc = await readNormalized('src/http/ai-engine-routes.mjs');
+const catalogMigration = await readNormalized('supabase/migrations/20261201120000_catalog_module.sql');
+const catalogStoreSrc = await readNormalized('src/catalog.mjs');
+const catalogRoutesSrc = await readNormalized('src/http/catalog-routes.mjs');
+const catalogToolSrc = await readNormalized('src/tools/consultar_catalogo.mjs');
+const toolsIndexSrc = await readNormalized('src/tools/index.mjs');
+const faqSrc = await readNormalized('src/faq.mjs');
 const checks = [
   ['canonical suppression table with RLS and no browser policy', legacyMigration.includes('create table if not exists public.phone_suppressions') && legacyMigration.includes('phone text primary key') && legacyMigration.includes('enable row level security') && !legacyMigration.includes('create policy')],
   ['campaign claims and retry state are persisted', observabilityMigration.includes("'sending'") && observabilityMigration.includes('attempt_count') && campaigns.includes('status=in.(pending,paused)') && campaigns.includes("status: 'sending'")],
@@ -106,6 +112,8 @@ const checks = [
   ['finance module enforces RBAC, safe CSV/reminders, and dashboard view integration', router.includes("{ method: 'DELETE', prefix: '/api/dashboard/finance', role: 'admin' }") && router.includes("{ method: 'PUT', path: '/api/dashboard/finance/settings', role: 'admin' }") && financeRoutesSrc.includes("entryType === 'expense' && !isAdminRole(authContext)") && financeStoreSrc.includes('filterReply(') && financeStoreSrc.includes('isSuppressed') && index.includes('id="finance-view"') && app.includes('loadFinanceView')],
   ['AI engine migration creates backend-only vector and quality tables with RLS and no browser policy', aiEngineMigration.includes('create table if not exists public.kb_embedding_chunks') && aiEngineMigration.includes('create table if not exists public.ai_quality_events') && aiEngineMigration.includes('enable row level security') && !aiEngineMigration.includes('create policy') && copilotTaskSchema.includes('-- ======== 20261130150000_ai_engine_upgrades.sql ========')],
   ['AI engine routes enforce RBAC and expose quality telemetry, RAG reindex, and Finance model ROI', router.includes("{ method: 'POST', path: '/api/dashboard/ai/rag-reindex', role: 'admin' }") && router.includes("{ method: 'GET', path: '/api/dashboard/ai/quality', role: 'operator' }") && aiEngineRoutesSrc.includes('!isAdminRole(authContext)') && index.includes('data-ai-tab="quality"') && app.includes('renderFinanceModelRoiMarkup')],
+  ['catalog migration creates backend-only tables with RLS and no browser policy', catalogMigration.includes('create table if not exists public.catalog_field_definitions') && catalogMigration.includes('create table if not exists public.catalog_items') && catalogMigration.includes('enable row level security') && !catalogMigration.includes('create policy') && copilotTaskSchema.includes('-- ======== 20261201120000_catalog_module.sql ========')],
+  ['catalog module is database-only, RBAC-protected, read-only for Lia, and wired into pricing allowlist and UI', catalogStoreSrc.includes('catalog_persistence_unavailable') && !catalogStoreSrc.includes('writeFile') && catalogRoutesSrc.includes('!isAdminRole(authContext)') && router.includes("{ method: 'GET', path: '/api/dashboard/catalog', role: 'operator' }") && router.includes("{ prefix: '/api/dashboard/catalog', role: 'admin' }") && catalogToolSrc.includes("name: 'consultar_catalogo'") && toolsIndexSrc.includes("consultar_catalogo: { mode: 'read_only'") && faqSrc.includes('setCatalogPricingSource') && index.includes('id="catalog-view"') && app.includes('loadCatalogView')],
 ];
 for (const [name, passed] of checks) console.log(`${passed ? 'PASS' : 'FAIL'} ${name}`);
 if (checks.some(([, passed]) => !passed)) process.exit(1);

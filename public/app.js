@@ -3484,15 +3484,32 @@ async function renderTools() {
     const activeTools = new Map((state.tools.active?.tools || state.tools.tools || []).map(tool => [tool.name, tool.enabled]));
     const list = $('#tools-catalog');
     $('#tools-catalog-count').textContent = `${catalog.tools.length} ferramentas · ${state.tools.persistence || 'configuração local'} · rev v${state.tools.revision || 0}`;
-    $('#tools-web-search').checked = catalog.webSearch.enabled;
+    const webEnabled = Boolean(catalog.webSearch.enabled);
+    const activeWebEnabled = state.tools.active?.webSearch?.enabled !== false;
+    const webDraftDiffers = state.role === 'admin' && webEnabled !== activeWebEnabled;
+    $('#tools-web-search').checked = webEnabled;
     $('#tools-web-search').disabled = state.role !== 'admin';
-    const webBadge = $('#tools-web-badge');
-    if (webBadge) {
-      webBadge.textContent = catalog.webSearch.enabled && catalog.webSearch.configured ? 'Ativo' : 'Desativado';
-      webBadge.className = `pill mini ${catalog.webSearch.enabled && catalog.webSearch.configured ? 'mint' : 'amber'}`;
-    }
+    const updateWebSearchBadge = (isEnabled) => {
+      const webBadge = $('#tools-web-badge');
+      if (!webBadge) return;
+      if (!isEnabled) {
+        webBadge.textContent = 'Desativado';
+        webBadge.className = 'pill mini amber';
+      } else if (catalog.webSearch.geminiConfigured) {
+        webBadge.textContent = 'Ativo · Gemini';
+        webBadge.className = 'pill mini mint';
+      } else {
+        webBadge.textContent = 'Ativo · Fallback Web';
+        webBadge.className = 'pill mini mint';
+      }
+    };
+    updateWebSearchBadge(webEnabled);
     const webModelLabel = catalog.webSearch.model ? ` (${catalog.webSearch.model})` : '';
-    $('#tools-web-search-meta').textContent = `${catalog.webSearch.provider}${webModelLabel} · ${catalog.webSearch.configured ? 'provedor configurado' : 'chave do provedor ausente'} · aplicado a ${catalog.webSearch.appliesTo.join(' e ')}`;
+    const webStatusLabel = catalog.webSearch.geminiConfigured
+      ? 'Google Search Grounding ativo'
+      : 'Busca web pública ativa (adicione GEMINI_API_KEY para Google Search Grounding)';
+    const webDiffLabel = webDraftDiffers ? ` · rascunho difere do publicado (${activeWebEnabled ? 'ligado' : 'desligado'})` : '';
+    $('#tools-web-search-meta').textContent = `${catalog.webSearch.provider}${webModelLabel} · ${webStatusLabel} · aplicado a ${catalog.webSearch.appliesTo.join(' e ')}${webDiffLabel}`;
     list.innerHTML = catalog.tools.map(tool => {
       const active = activeTools.get(tool.name) !== false;
       const draftDiffers = tool.enabled !== active;
@@ -3528,12 +3545,27 @@ async function renderTools() {
         <div class="tool-meta">${tool.clientAllowed ? 'Fluxo de clientes & Copiloto' : 'Exclusiva do Copiloto (Proprietário)'}${draftDiffers ? ` · <b style="color:var(--accent-amber)">rascunho difere do publicado (${active ? 'ligado' : 'desligado'})</b>` : ''}</div>
       </article>`;
     }).join('');
+    // Sincronização bidirecional entre o toggle de Busca Web e o card consultar_web
+    const webToggle = $('#tools-web-search');
+    const webToolCardToggle = list.querySelector('.tool-toggle[data-tool="consultar_web"]');
+    if (webToggle && webToolCardToggle) {
+      webToggle.onchange = () => {
+        webToolCardToggle.checked = webToggle.checked;
+        updateWebSearchBadge(webToggle.checked);
+      };
+      webToolCardToggle.onchange = () => {
+        webToggle.checked = webToolCardToggle.checked;
+        updateWebSearchBadge(webToolCardToggle.checked);
+      };
+    }
     decorateTechnicalTerms($('#tools-view'));
   } catch (error) { opsFeedback('tools-feedback', `Falha ao carregar catálogo: ${error.message}`, 'error'); }
 }
 
 async function saveToolsDraft() {
+  const webSearchChecked = Boolean($('#tools-web-search')?.checked);
   const enabled = Object.fromEntries([...document.querySelectorAll('.tool-toggle')].map(input => [input.dataset.tool, input.checked]));
+  enabled.consultar_web = webSearchChecked;
   const settings = {};
   document.querySelectorAll('[data-tool-setting-tool]').forEach(input => {
     const t = input.dataset.toolSettingTool;
@@ -3542,11 +3574,9 @@ async function saveToolsDraft() {
     if (!settings[t]) settings[t] = {};
     settings[t][k] = input.value.trim();
   });
-  const result = await api('/api/dashboard/tools', { method: 'PATCH', body: JSON.stringify({ enabled, settings, webSearchEnabled: $('#tools-web-search').checked }) });
-  if (state.adminConfig) {
-    state.adminConfig = await api('/api/admin/config').catch(() => state.adminConfig);
-    updateSectionDiffBadges();
-  }
+  const result = await api('/api/dashboard/tools', { method: 'PATCH', body: JSON.stringify({ enabled, settings, webSearchEnabled: webSearchChecked }) });
+  state.adminConfig = await api('/api/admin/config').catch(() => state.adminConfig);
+  updateSectionDiffBadges();
   return result;
 }
 
@@ -3980,6 +4010,7 @@ const VIEW_TITLES = {
   contacts: 'Contatos',
   agenda: 'Agenda Unificada',
   finance: 'Financeiro Comercial',
+  catalog: 'Catálogo de Produtos e Serviços',
   sectors: 'Setores & Triagem',
   automations: 'Automações & Réguas',
   prospecting: 'Prospecção Ativa'
@@ -4073,6 +4104,9 @@ function showView(view, opts = {}) {
   }
   if (view === 'finance') {
     loadFinanceView().catch(() => {});
+  }
+  if (view === 'catalog') {
+    loadCatalogView().catch(() => {});
   }
   if (view === 'contacts') {
     api('/api/dashboard/sectors-custom').then(d => syncSectorDropdowns(d?.sectors || [])).catch(() => {});
@@ -4638,7 +4672,12 @@ function startDashboard() {
   });
   $('#tools-enable-all')?.addEventListener('click', () => {
     document.querySelectorAll('.tool-toggle').forEach(el => { if (!el.disabled) el.checked = true; });
-    showToast({ title: 'Ferramentas Selecionadas', message: 'Todas as ferramentas foram marcadas. Salve ou publique para aplicar.', type: 'info' });
+    const webToggle = $('#tools-web-search');
+    if (webToggle && !webToggle.disabled) {
+      webToggle.checked = true;
+      webToggle.dispatchEvent(new Event('change'));
+    }
+    showToast({ title: 'Ferramentas Selecionadas', message: 'Todas as ferramentas e a busca web foram marcadas. Salve ou publique para aplicar.', type: 'info' });
   });
   $('#tools-web-search-form')?.addEventListener('submit', async event => {
     event.preventDefault();
@@ -4649,7 +4688,7 @@ function startDashboard() {
     if (!query || !box) return;
     setButtonLoading(btn, true, 'Pesquisando…');
     box.classList.remove('hidden');
-    box.innerHTML = '<div class="ops-muted">Consultando Google Search via gemini-4-hydrogen…</div>';
+    box.innerHTML = '<div class="ops-muted">Consultando a web em tempo real…</div>';
     try {
       const data = await api('/api/dashboard/web-search', {
         method: 'POST',
@@ -4659,14 +4698,17 @@ function startDashboard() {
       const safeQueries = Array.isArray(data.queries) ? data.queries.filter(Boolean) : [];
       const answerText = esc(data.text || 'Nenhum resumo retornado para esta consulta.').replace(/\n/g, '<br>');
       const queriesHtml = safeQueries.length
-        ? `<div class="web-search-queries"><span class="ops-muted">Consultas Google:</span> ${safeQueries.map(q => `<code>${esc(q)}</code>`).join(' ')}</div>`
+        ? `<div class="web-search-queries"><span class="ops-muted">Consultas executadas:</span> ${safeQueries.map(q => `<code>${esc(q)}</code>`).join(' ')}</div>`
         : '';
       const sourcesHtml = safeSources.length
         ? `<div class="web-search-sources"><span class="ops-muted">Fontes verificadas (${safeSources.length}):</span><ul>${safeSources.map(src => `<li><a href="${esc(src.uri)}" target="_blank" rel="noopener noreferrer">${esc(src.title || src.uri)}</a></li>`).join('')}</ul></div>`
         : '<div class="ops-muted">Nenhuma fonte externa retornada nos metadados desta resposta.</div>';
+      const titleLabel = data.provider === 'public_web'
+        ? 'Resultado via Busca Web Pública (Fallback)'
+        : 'Resultado com Google Search Grounding';
       box.innerHTML = `
         <div class="web-search-result-head">
-          <strong>Resultado com Google Search Grounding</strong>
+          <strong>${titleLabel}</strong>
           <span class="badge-mini ok">${esc(data.model || 'gemini-4-hydrogen')}</span>
         </div>
         <div class="web-search-answer">${answerText}</div>
@@ -15088,6 +15130,843 @@ $('#finance-form-delete')?.addEventListener('click', () => void deleteFinanceMod
 $('#finance-modal')?.addEventListener('click', (e) => {
   if (e.target === $('#finance-modal')) closeFinanceModal();
 });
+
+// ============================================================================
+// MÓDULO CATÁLOGO DE PRODUTOS E SERVIÇOS (Comercial · Fonte Única no Banco)
+// ============================================================================
+
+const catalogState = {
+  loading: false,
+  configured: false,
+  persistence: 'unconfigured',
+  items: [],
+  fields: [],
+  categories: [],
+  stats: { total: 0, active: 0, inactive: 0, products: 0, services: 0, customFields: 0 },
+  typeFilter: 'all',
+  categoryFilter: 'all',
+  statusFilter: 'all',
+  search: '',
+  editingItemId: null,
+  editingItemType: 'service',
+  editingFieldId: null,
+  keyTouched: false,
+  confirmDeleteItemId: null,
+  confirmDeleteFieldId: null
+};
+
+const CATALOG_FIELD_TYPE_LABELS = {
+  text: 'Texto curto',
+  textarea: 'Texto longo',
+  number: 'Número',
+  currency: 'Moeda (R$)',
+  select: 'Lista de opções',
+  boolean: 'Sim / Não'
+};
+
+const CATALOG_SCOPE_LABELS = {
+  all: 'Todos',
+  product: 'Produtos',
+  service: 'Serviços'
+};
+
+const CATALOG_BILLING_LABELS = {
+  none: '',
+  monthly: '/mês',
+  quarterly: '/trimestre',
+  yearly: '/ano',
+  hourly: '/hora',
+  per_session: '/sessão'
+};
+
+function isCatalogAdmin() {
+  return (ROLE_LEVEL[state.role] ?? 0) >= ROLE_LEVEL.admin;
+}
+
+function slugifyCatalogKey(raw = '') {
+  const ascii = String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  if (!ascii) return '';
+  return /^[a-z]/.test(ascii) ? ascii : `c_${ascii}`.slice(0, 48);
+}
+
+function formatCatalogPreviewPrice(pricingMode, priceStr, billingPeriod) {
+  if (pricingMode === 'on_request') return 'Sob consulta';
+  const cleaned = String(priceStr || '').trim().replace(/^r\$\s*/i, '').replace(/\s+/g, '');
+  if (!cleaned) return 'Informe o preço oficial';
+  let norm = cleaned;
+  if (cleaned.includes(',') && cleaned.includes('.')) {
+    norm = cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')
+      ? cleaned.replace(/\./g, '').replace(',', '.')
+      : cleaned.replace(/,/g, '');
+  } else if (cleaned.includes(',')) {
+    norm = cleaned.replace(',', '.');
+  }
+  const num = Number(norm);
+  if (!Number.isFinite(num) || num < 0) return 'Formato de preço inválido';
+  const brl = `R$ ${num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const suffix = CATALOG_BILLING_LABELS[billingPeriod] || '';
+  return pricingMode === 'starting_at' ? `A partir de ${brl}${suffix}` : `${brl}${suffix}`;
+}
+
+function formatCatalogCustomValue(def, value) {
+  if (value === undefined || value === null || value === '') return '';
+  if (def.fieldType === 'boolean') return value === true || value === 'true' ? 'Sim' : 'Não';
+  if (def.fieldType === 'currency') {
+    const num = Number(String(value).replace(',', '.'));
+    if (!Number.isFinite(num)) return String(value);
+    return `R$ ${num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  return String(value);
+}
+
+function renderCatalogPersistenceState() {
+  const meta = $('#catalog-persistence-meta');
+  const notice = $('#catalog-db-notice');
+  const newBtn = $('#catalog-new-item-btn');
+  const fieldsBtn = $('#catalog-manage-fields-btn');
+  const canWrite = isCatalogAdmin() && catalogState.configured;
+
+  if (meta) {
+    meta.classList.remove('is-online', 'is-offline');
+    if (catalogState.configured) {
+      meta.classList.add('is-online');
+      meta.innerHTML = '<span class="catalog-db-dot"></span><span>Supabase ativo</span>';
+    } else {
+      meta.classList.add('is-offline');
+      meta.innerHTML = '<span class="catalog-db-dot"></span><span>Banco não configurado</span>';
+    }
+  }
+  if (newBtn) newBtn.disabled = !canWrite;
+  if (fieldsBtn) fieldsBtn.disabled = !canWrite;
+  if (notice) {
+    if (!catalogState.configured) {
+      notice.classList.remove('hidden');
+      notice.innerHTML = `
+        <strong>Catálogo requer banco de dados Supabase configurado</strong>
+        <span>Toda a fonte do catálogo vive exclusivamente no banco de dados (sem arquivo local). Configure <code>SUPABASE_URL</code> e <code>SUPABASE_SERVICE_ROLE_KEY</code> e aplique a migration <code>20261201120000_catalog_module.sql</code> para cadastrar produtos, serviços e campos personalizados.</span>
+      `;
+    } else {
+      notice.classList.add('hidden');
+      notice.innerHTML = '';
+    }
+  }
+}
+
+function renderCatalogKpis() {
+  const s = catalogState.stats || {};
+  const setTxt = (sel, val) => { const el = $(sel); if (el) el.textContent = String(val ?? 0); };
+  setTxt('#catalog-kpi-total', s.total || 0);
+  setTxt('#catalog-kpi-active', s.active || 0);
+  setTxt('#catalog-kpi-products', s.products || 0);
+  setTxt('#catalog-kpi-services', s.services || 0);
+  const fieldsSub = $('#catalog-kpi-fields-sub');
+  if (fieldsSub) {
+    const c = Number(s.customFields || 0);
+    fieldsSub.textContent = c === 1 ? '1 campo personalizado' : `${c} campos personalizados`;
+  }
+  const inactiveSub = $('#catalog-kpi-inactive-sub');
+  if (inactiveSub) {
+    const inc = Number(s.inactive || 0);
+    inactiveSub.textContent = inc === 1 ? '1 inativo' : `${inc} inativos`;
+  }
+  const navCount = $('#catalog-active-count');
+  if (navCount) {
+    const activeCount = Number(s.active || 0);
+    navCount.textContent = String(activeCount);
+    navCount.classList.toggle('hidden', activeCount <= 0);
+  }
+}
+
+function renderCatalogCategorySelect() {
+  const sel = $('#catalog-category-filter');
+  const dl = $('#catalog-category-suggestions');
+  const categories = Array.isArray(catalogState.categories) ? catalogState.categories : [];
+  if (sel) {
+    const current = catalogState.categoryFilter || 'all';
+    sel.innerHTML = `<option value="all">Todas as categorias</option>${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}`;
+    sel.value = categories.includes(current) ? current : 'all';
+  }
+  if (dl) {
+    dl.innerHTML = categories.map(c => `<option value="${esc(c)}"></option>`).join('');
+  }
+}
+
+function renderCatalogTable() {
+  const host = $('#catalog-table-host');
+  if (!host) return;
+  if (catalogState.loading && !catalogState.items.length) {
+    host.innerHTML = `
+      <div class="catalog-skeleton-list" aria-busy="true">
+        <div class="catalog-skeleton-row"></div>
+        <div class="catalog-skeleton-row"></div>
+        <div class="catalog-skeleton-row"></div>
+      </div>
+    `;
+    return;
+  }
+
+  const admin = isCatalogAdmin() && catalogState.configured;
+  const hasFilters = catalogState.typeFilter !== 'all'
+    || catalogState.categoryFilter !== 'all'
+    || catalogState.statusFilter !== 'all'
+    || Boolean(catalogState.search.trim());
+
+  if (!catalogState.items.length) {
+    if (!catalogState.configured) {
+      host.innerHTML = `
+        <div class="catalog-empty-state">
+          <h3>Aguardando conexão com o banco</h3>
+          <p>Assim que o Supabase estiver ativo neste ambiente, você poderá criar campos personalizados e cadastrar seus produtos e serviços oficiais aqui.</p>
+        </div>
+      `;
+      return;
+    }
+    if (hasFilters && (catalogState.stats?.total || 0) > 0) {
+      host.innerHTML = `
+        <div class="catalog-empty-state">
+          <h3>Nenhum item corresponde aos filtros</h3>
+          <p>Ajuste a busca, o tipo ou a categoria selecionada para visualizar os itens do catálogo.</p>
+          <div class="catalog-empty-actions">
+            <button type="button" class="btn-handoff" data-catalog-clear-filters="1">Limpar filtros</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+    host.innerHTML = `
+      <div class="catalog-empty-state">
+        <h3>Seu catálogo ainda está vazio</h3>
+        <p>Cadastre produtos e serviços oficiais ou personalize os campos do seu segmento para que a Lia responda dúvidas e informe valores reais sem improvisar.</p>
+        ${admin ? `
+          <div class="catalog-empty-actions">
+            <button type="button" class="btn-handoff" data-catalog-open-fields="1">Personalizar campos</button>
+            <button type="button" class="btn-handoff primary" data-catalog-open-new="1">+ Cadastrar primeiro item</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+    return;
+  }
+
+  const fieldsByKey = new Map((catalogState.fields || []).map(f => [f.fieldKey, f]));
+  const rowsHtml = catalogState.items.map(item => {
+    const typeLabel = item.itemType === 'product' ? 'Produto' : 'Serviço';
+    const metaParts = [typeLabel, item.category, item.sku ? `SKU ${item.sku}` : '', item.unitLabel].filter(Boolean);
+    const customPairs = Object.entries(item.customFields || {})
+      .map(([k, v]) => {
+        const def = fieldsByKey.get(k);
+        if (!def) return '';
+        const formatted = formatCatalogCustomValue(def, v);
+        return formatted ? `${def.label}: ${formatted}` : '';
+      })
+      .filter(Boolean)
+      .slice(0, 3);
+    const confirmingDelete = catalogState.confirmDeleteItemId === item.id;
+    const isOnRequest = item.pricingMode === 'on_request' || item.formattedPrice === 'Sob consulta';
+
+    return `
+      <tr class="${item.active ? '' : 'is-inactive'}">
+        <td>
+          <div class="catalog-item-title">${esc(item.name)}</div>
+          <div class="catalog-item-meta">${esc(metaParts.join(' · '))}</div>
+          ${item.summary ? `<div class="catalog-item-summary">${esc(item.summary)}</div>` : ''}
+          ${customPairs.length ? `<div class="catalog-item-attrs">${esc(customPairs.join(' · '))}</div>` : ''}
+        </td>
+        <td class="is-right catalog-price-cell ${isOnRequest ? 'is-on-request' : ''}">${esc(item.formattedPrice || 'Sob consulta')}</td>
+        <td>
+          <button type="button" class="catalog-status-btn ${item.active ? 'is-active' : ''}" data-catalog-action="toggle" data-catalog-id="${esc(item.id)}" ${admin ? '' : 'disabled'} title="${admin ? 'Alternar visibilidade na Lia' : 'Somente leitura'}">
+            <span class="catalog-status-dot"></span>
+            <span>${item.active ? 'Ativo na Lia' : 'Inativo'}</span>
+          </button>
+        </td>
+        <td class="is-right">
+          ${admin ? `
+            <div class="catalog-row-actions">
+              <button type="button" class="catalog-action-link" data-catalog-action="edit" data-catalog-id="${esc(item.id)}">Editar</button>
+              <button type="button" class="catalog-action-link" data-catalog-action="duplicate" data-catalog-id="${esc(item.id)}">Duplicar</button>
+              <button type="button" class="catalog-action-link ${confirmingDelete ? 'is-danger-confirm' : ''}" data-catalog-action="delete" data-catalog-id="${esc(item.id)}">${confirmingDelete ? 'Confirmar exclusão' : 'Excluir'}</button>
+            </div>
+          ` : '<span class="catalog-item-meta">Somente leitura</span>'}
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  host.innerHTML = `
+    <div class="catalog-table-scroll">
+      <table class="catalog-table">
+        <thead>
+          <tr>
+            <th>Produto / Serviço</th>
+            <th class="is-right">Preço oficial</th>
+            <th>Status na Lia</th>
+            <th class="is-right">Ações</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderCatalogView() {
+  renderCatalogPersistenceState();
+  renderCatalogKpis();
+  renderCatalogCategorySelect();
+  renderCatalogTable();
+}
+
+async function loadCatalogView({ fresh = false } = {}) {
+  const root = $('#catalog-view');
+  if (!root || catalogState.loading) return;
+  catalogState.loading = true;
+  const refreshBtn = $('#catalog-refresh-btn');
+  refreshBtn?.classList.add('is-spinning');
+  if (!catalogState.items.length) renderCatalogTable();
+  try {
+    const params = new URLSearchParams();
+    if (fresh) params.set('fresh', '1');
+    if (catalogState.typeFilter !== 'all') params.set('type', catalogState.typeFilter);
+    if (catalogState.categoryFilter !== 'all') params.set('category', catalogState.categoryFilter);
+    if (catalogState.statusFilter !== 'all') params.set('status', catalogState.statusFilter);
+    if (catalogState.search.trim()) params.set('search', catalogState.search.trim());
+    const data = await api(`/api/dashboard/catalog?${params.toString()}`);
+    catalogState.configured = data?.configured === true;
+    catalogState.persistence = data?.persistence || 'unconfigured';
+    catalogState.items = Array.isArray(data?.items) ? data.items : [];
+    catalogState.fields = Array.isArray(data?.fields) ? data.fields : [];
+    catalogState.categories = Array.isArray(data?.categories) ? data.categories : [];
+    catalogState.stats = data?.stats || catalogState.stats;
+    catalogState.confirmDeleteItemId = null;
+    renderCatalogView();
+  } catch (err) {
+    showToast({ title: 'Catálogo', message: err?.message || 'Não foi possível carregar o catálogo.', type: 'error' });
+  } finally {
+    catalogState.loading = false;
+    setTimeout(() => refreshBtn?.classList.remove('is-spinning'), 220);
+  }
+}
+
+function getApplicableCatalogFields(itemType) {
+  return (catalogState.fields || []).filter(f => f.appliesTo === 'all' || f.appliesTo === itemType);
+}
+
+function renderCatalogItemCustomFields(itemType, values = {}) {
+  const wrap = $('#catalog-form-custom-fields-wrap');
+  if (!wrap) return;
+  const applicable = getApplicableCatalogFields(itemType);
+  if (!applicable.length) {
+    wrap.innerHTML = '';
+    return;
+  }
+  const fieldsHtml = applicable.map(def => {
+    const val = values[def.fieldKey];
+    const reqMark = def.required ? ' *' : '';
+    const aiHint = def.visibleToAi ? '' : ' (oculto para a Lia)';
+    const id = `catalog-cf-${esc(def.fieldKey)}`;
+    if (def.fieldType === 'boolean') {
+      return `
+        <label class="catalog-check-label">
+          <input type="checkbox" id="${id}" data-catalog-cf-key="${esc(def.fieldKey)}" data-catalog-cf-type="boolean" ${val === true ? 'checked' : ''} />
+          <span>${esc(def.label)}${reqMark}${esc(aiHint)}</span>
+        </label>
+      `;
+    }
+    if (def.fieldType === 'select') {
+      const opts = (def.options || []).map(opt => `<option value="${esc(opt)}" ${String(val ?? '') === opt ? 'selected' : ''}>${esc(opt)}</option>`).join('');
+      return `
+        <label class="catalog-field-group">
+          <span class="catalog-field-label">${esc(def.label)}${reqMark}${esc(aiHint)}</span>
+          <select id="${id}" data-catalog-cf-key="${esc(def.fieldKey)}" data-catalog-cf-type="select">
+            <option value="">Selecione…</option>
+            ${opts}
+          </select>
+        </label>
+      `;
+    }
+    if (def.fieldType === 'textarea') {
+      return `
+        <label class="catalog-field-group">
+          <span class="catalog-field-label">${esc(def.label)}${reqMark}${esc(aiHint)}</span>
+          <textarea id="${id}" rows="2" data-catalog-cf-key="${esc(def.fieldKey)}" data-catalog-cf-type="textarea" placeholder="${esc(def.placeholder || '')}">${esc(val ?? '')}</textarea>
+        </label>
+      `;
+    }
+    const inputType = def.fieldType === 'number' ? 'number' : 'text';
+    const displayVal = def.fieldType === 'currency' && val !== undefined && val !== null && val !== ''
+      ? Number(val).toFixed(2).replace('.', ',')
+      : (val ?? '');
+    return `
+      <label class="catalog-field-group">
+        <span class="catalog-field-label">${esc(def.label)}${reqMark}${esc(aiHint)}</span>
+        <input type="${inputType}" id="${id}" data-catalog-cf-key="${esc(def.fieldKey)}" data-catalog-cf-type="${esc(def.fieldType)}" value="${esc(displayVal)}" placeholder="${esc(def.placeholder || '')}" ${def.fieldType === 'number' ? 'step="any"' : ''} />
+      </label>
+    `;
+  }).join('');
+
+  wrap.innerHTML = `<div class="catalog-custom-fields-heading">Campos personalizados</div>${fieldsHtml}`;
+}
+
+function collectCatalogFormCustomValues() {
+  const out = {};
+  document.querySelectorAll('#catalog-form-custom-fields-wrap [data-catalog-cf-key]').forEach(el => {
+    const key = el.getAttribute('data-catalog-cf-key');
+    const type = el.getAttribute('data-catalog-cf-type');
+    if (!key) return;
+    if (type === 'boolean') {
+      out[key] = el.checked;
+    } else if (String(el.value || '').trim() !== '') {
+      out[key] = el.value.trim();
+    }
+  });
+  return out;
+}
+
+function syncCatalogPricingControls() {
+  const mode = $('#catalog-form-pricing-mode')?.value || 'fixed';
+  const priceInput = $('#catalog-form-price');
+  const periodSelect = $('#catalog-form-billing-period');
+  const onRequest = mode === 'on_request';
+  if (priceInput) {
+    priceInput.disabled = onRequest;
+    if (onRequest) priceInput.value = '';
+  }
+  if (periodSelect) {
+    periodSelect.disabled = onRequest;
+    if (onRequest) periodSelect.value = 'none';
+  }
+}
+
+function updateCatalogLiaPreview() {
+  const box = $('#catalog-lia-preview');
+  if (!box) return;
+  const name = ($('#catalog-form-name')?.value || '').trim() || 'Nome do item';
+  const category = ($('#catalog-form-category')?.value || '').trim();
+  const unit = ($('#catalog-form-unit')?.value || '').trim();
+  const summary = ($('#catalog-form-summary')?.value || '').trim();
+  const aiNotes = ($('#catalog-form-ai-notes')?.value || '').trim();
+  const pricingMode = $('#catalog-form-pricing-mode')?.value || 'fixed';
+  const priceStr = $('#catalog-form-price')?.value || '';
+  const billingPeriod = $('#catalog-form-billing-period')?.value || 'none';
+  const active = $('#catalog-form-active')?.checked !== false;
+  const typeLabel = catalogState.editingItemType === 'product' ? 'Produto' : 'Serviço';
+  const formattedPrice = formatCatalogPreviewPrice(pricingMode, priceStr, billingPeriod);
+  const customVals = collectCatalogFormCustomValues();
+  const visibleAttrs = getApplicableCatalogFields(catalogState.editingItemType)
+    .filter(def => def.visibleToAi && customVals[def.fieldKey] !== undefined && customVals[def.fieldKey] !== '')
+    .map(def => ({ label: def.label, value: formatCatalogCustomValue(def, customVals[def.fieldKey]) }));
+
+  box.innerHTML = `
+    <div class="catalog-preview-title">${esc(name)}</div>
+    <div>${esc([typeLabel, category, unit].filter(Boolean).join(' · '))}</div>
+    <div class="catalog-preview-price">${esc(formattedPrice)}</div>
+    ${!active ? '<div style="color:#f59e0b;">Inativo — a Lia não exibirá este item nem seus valores.</div>' : ''}
+    ${summary ? `<div>${esc(summary)}</div>` : '<div>Sem resumo preenchido.</div>'}
+    ${visibleAttrs.length ? `
+      <div class="catalog-preview-kv">
+        ${visibleAttrs.map(a => `<div class="catalog-preview-kv-row"><span>${esc(a.label)}</span><strong>${esc(a.value)}</strong></div>`).join('')}
+      </div>
+    ` : ''}
+    ${aiNotes ? `<div class="catalog-preview-kv"><span>Orientação para a Lia: ${esc(aiNotes)}</span></div>` : ''}
+  `;
+}
+
+function setCatalogModalType(itemType, preserveCustomValues = true) {
+  const currentVals = preserveCustomValues ? collectCatalogFormCustomValues() : {};
+  catalogState.editingItemType = itemType === 'product' ? 'product' : 'service';
+  document.querySelectorAll('#catalog-form-type-toggle [data-cat-form-type]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-cat-form-type') === catalogState.editingItemType);
+  });
+  renderCatalogItemCustomFields(catalogState.editingItemType, currentVals);
+  updateCatalogLiaPreview();
+}
+
+function openCatalogItemModal(item = null) {
+  const modal = $('#catalog-item-modal');
+  if (!modal) return;
+  catalogState.editingItemId = item?.id || null;
+  catalogState.editingItemType = item?.itemType === 'product' ? 'product' : 'service';
+  const titleEl = $('#catalog-item-modal-title');
+  if (titleEl) titleEl.textContent = item ? `Editar · ${item.name}` : 'Novo item do catálogo';
+  const errEl = $('#catalog-item-form-error');
+  if (errEl) errEl.textContent = '';
+
+  $('#catalog-form-name').value = item?.name || '';
+  $('#catalog-form-category').value = item?.category || '';
+  $('#catalog-form-sku').value = item?.sku || '';
+  $('#catalog-form-pricing-mode').value = item?.pricingMode || 'fixed';
+  $('#catalog-form-price').value = Number.isInteger(item?.priceCents) ? (item.priceCents / 100).toFixed(2).replace('.', ',') : '';
+  $('#catalog-form-billing-period').value = item?.billingPeriod || 'none';
+  $('#catalog-form-unit').value = item?.unitLabel || '';
+  $('#catalog-form-tags').value = Array.isArray(item?.tags) ? item.tags.join(', ') : '';
+  $('#catalog-form-summary').value = item?.summary || '';
+  $('#catalog-form-description').value = item?.description || '';
+  $('#catalog-form-ai-notes').value = item?.aiNotes || '';
+  $('#catalog-form-active').checked = item ? item.active !== false : true;
+  $('#catalog-form-sort').value = String(item?.sortOrder ?? 0);
+
+  document.querySelectorAll('#catalog-form-type-toggle [data-cat-form-type]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-cat-form-type') === catalogState.editingItemType);
+  });
+  renderCatalogItemCustomFields(catalogState.editingItemType, item?.customFields || {});
+  syncCatalogPricingControls();
+  updateCatalogLiaPreview();
+  modal.classList.remove('hidden');
+  $('#catalog-form-name')?.focus();
+}
+
+function closeCatalogItemModal() {
+  $('#catalog-item-modal')?.classList.add('hidden');
+  catalogState.editingItemId = null;
+}
+
+async function saveCatalogItemModal() {
+  const errEl = $('#catalog-item-form-error');
+  if (errEl) errEl.textContent = '';
+  const saveBtn = $('#catalog-item-save-btn');
+  const pricingMode = $('#catalog-form-pricing-mode')?.value || 'fixed';
+  const payload = {
+    itemType: catalogState.editingItemType,
+    name: ($('#catalog-form-name')?.value || '').trim(),
+    category: ($('#catalog-form-category')?.value || '').trim(),
+    sku: ($('#catalog-form-sku')?.value || '').trim(),
+    pricingMode,
+    price: pricingMode === 'on_request' ? null : ($('#catalog-form-price')?.value || '').trim(),
+    billingPeriod: pricingMode === 'on_request' ? 'none' : ($('#catalog-form-billing-period')?.value || 'none'),
+    unitLabel: ($('#catalog-form-unit')?.value || '').trim(),
+    tags: ($('#catalog-form-tags')?.value || '').trim(),
+    summary: ($('#catalog-form-summary')?.value || '').trim(),
+    description: ($('#catalog-form-description')?.value || '').trim(),
+    aiNotes: ($('#catalog-form-ai-notes')?.value || '').trim(),
+    active: $('#catalog-form-active')?.checked !== false,
+    sortOrder: Number($('#catalog-form-sort')?.value || 0),
+    customFields: collectCatalogFormCustomValues()
+  };
+
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    if (catalogState.editingItemId) {
+      await api(`/api/dashboard/catalog/items/${encodeURIComponent(catalogState.editingItemId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      });
+      showToast({ title: 'Catálogo', message: 'Item atualizado no banco com sucesso.', type: 'success' });
+    } else {
+      await api('/api/dashboard/catalog/items', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      showToast({ title: 'Catálogo', message: 'Item criado e disponível para a Lia.', type: 'success' });
+    }
+    closeCatalogItemModal();
+    await loadCatalogView({ fresh: true });
+  } catch (err) {
+    if (errEl) errEl.textContent = err?.message || 'Não foi possível salvar o item.';
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
+
+async function handleCatalogRowAction(action, id) {
+  const item = (catalogState.items || []).find(entry => entry.id === id);
+  if (!item) return;
+  if (action === 'edit') {
+    openCatalogItemModal(item);
+    return;
+  }
+  if (action === 'toggle') {
+    try {
+      await api(`/api/dashboard/catalog/items/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active: !item.active })
+      });
+      await loadCatalogView({ fresh: true });
+    } catch (err) {
+      showToast({ title: 'Catálogo', message: err?.message || 'Não foi possível alterar o status.', type: 'error' });
+    }
+    return;
+  }
+  if (action === 'duplicate') {
+    try {
+      await api(`/api/dashboard/catalog/items/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
+      showToast({ title: 'Catálogo', message: 'Item duplicado como inativo para edição.', type: 'success' });
+      await loadCatalogView({ fresh: true });
+    } catch (err) {
+      showToast({ title: 'Catálogo', message: err?.message || 'Não foi possível duplicar o item.', type: 'error' });
+    }
+    return;
+  }
+  if (action === 'delete') {
+    if (catalogState.confirmDeleteItemId !== id) {
+      catalogState.confirmDeleteItemId = id;
+      renderCatalogTable();
+      return;
+    }
+    try {
+      await api(`/api/dashboard/catalog/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      catalogState.confirmDeleteItemId = null;
+      showToast({ title: 'Catálogo', message: 'Item removido do banco.', type: 'success' });
+      await loadCatalogView({ fresh: true });
+    } catch (err) {
+      showToast({ title: 'Catálogo', message: err?.message || 'Não foi possível excluir o item.', type: 'error' });
+    }
+  }
+}
+
+// --- Modal de Campos Personalizados ---
+
+function syncCatalogFieldOptionsVisibility() {
+  const type = $('#catalog-field-type')?.value || 'text';
+  $('#catalog-field-options-wrap')?.classList.toggle('hidden', type !== 'select');
+}
+
+function resetCatalogFieldEditor(field = null) {
+  catalogState.editingFieldId = field?.id || null;
+  catalogState.keyTouched = Boolean(field);
+  const title = $('#catalog-field-editor-title');
+  if (title) title.textContent = field ? `Editar · ${field.label}` : 'Novo campo personalizado';
+  const errEl = $('#catalog-field-form-error');
+  if (errEl) errEl.textContent = '';
+
+  $('#catalog-field-label').value = field?.label || '';
+  const keyInput = $('#catalog-field-key');
+  keyInput.value = field?.fieldKey || '';
+  keyInput.disabled = Boolean(field);
+  $('#catalog-field-type').value = field?.fieldType || 'text';
+  $('#catalog-field-scope').value = field?.appliesTo || 'all';
+  $('#catalog-field-options').value = Array.isArray(field?.options) ? field.options.join('\n') : '';
+  $('#catalog-field-placeholder').value = field?.placeholder || '';
+  $('#catalog-field-sort').value = String(field?.sortOrder ?? 0);
+  $('#catalog-field-visible-ai').checked = field ? field.visibleToAi !== false : true;
+  $('#catalog-field-required').checked = field?.required === true;
+  syncCatalogFieldOptionsVisibility();
+}
+
+function renderCatalogFieldsList() {
+  const host = $('#catalog-fields-list');
+  if (!host) return;
+  const fields = catalogState.fields || [];
+  if (!fields.length) {
+    host.innerHTML = '<div style="padding:18px 14px;font-size:12.5px;color:var(--text-secondary);">Nenhum campo personalizado criado ainda. Use o formulário ao lado para adaptar o catálogo ao seu negócio.</div>';
+    return;
+  }
+  host.innerHTML = fields.map(field => {
+    const meta = [
+      CATALOG_FIELD_TYPE_LABELS[field.fieldType] || field.fieldType,
+      CATALOG_SCOPE_LABELS[field.appliesTo] || field.appliesTo,
+      field.visibleToAi ? 'Visível na Lia' : 'Oculto na Lia',
+      field.required ? 'Obrigatório' : 'Opcional'
+    ].join(' · ');
+    const confirming = catalogState.confirmDeleteFieldId === field.id;
+    return `
+      <div class="catalog-field-list-row">
+        <div class="catalog-field-list-info">
+          <strong>${esc(field.label)} <code>${esc(field.fieldKey)}</code></strong>
+          <span>${esc(meta)}</span>
+        </div>
+        <div class="catalog-row-actions">
+          <button type="button" class="catalog-action-link" data-cat-field-action="edit" data-cat-field-id="${esc(field.id)}">Editar</button>
+          <button type="button" class="catalog-action-link ${confirming ? 'is-danger-confirm' : ''}" data-cat-field-action="delete" data-cat-field-id="${esc(field.id)}">${confirming ? 'Confirmar' : 'Excluir'}</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function openCatalogFieldsModal() {
+  const modal = $('#catalog-fields-modal');
+  if (!modal) return;
+  catalogState.confirmDeleteFieldId = null;
+  renderCatalogFieldsList();
+  resetCatalogFieldEditor(null);
+  modal.classList.remove('hidden');
+}
+
+function closeCatalogFieldsModal() {
+  $('#catalog-fields-modal')?.classList.add('hidden');
+  catalogState.editingFieldId = null;
+  catalogState.confirmDeleteFieldId = null;
+}
+
+async function saveCatalogFieldDefinition() {
+  const errEl = $('#catalog-field-form-error');
+  if (errEl) errEl.textContent = '';
+  const saveBtn = $('#catalog-field-save-btn');
+  const fieldType = $('#catalog-field-type')?.value || 'text';
+  const payload = {
+    label: ($('#catalog-field-label')?.value || '').trim(),
+    fieldKey: ($('#catalog-field-key')?.value || '').trim(),
+    fieldType,
+    appliesTo: $('#catalog-field-scope')?.value || 'all',
+    options: fieldType === 'select' ? ($('#catalog-field-options')?.value || '') : [],
+    placeholder: ($('#catalog-field-placeholder')?.value || '').trim(),
+    sortOrder: Number($('#catalog-field-sort')?.value || 0),
+    visibleToAi: $('#catalog-field-visible-ai')?.checked !== false,
+    required: $('#catalog-field-required')?.checked === true
+  };
+
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    if (catalogState.editingFieldId) {
+      await api(`/api/dashboard/catalog/fields/${encodeURIComponent(catalogState.editingFieldId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      });
+      showToast({ title: 'Campos do catálogo', message: 'Campo atualizado.', type: 'success' });
+    } else {
+      await api('/api/dashboard/catalog/fields', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      showToast({ title: 'Campos do catálogo', message: 'Campo personalizado criado.', type: 'success' });
+    }
+    await loadCatalogView({ fresh: true });
+    renderCatalogFieldsList();
+    resetCatalogFieldEditor(null);
+  } catch (err) {
+    if (errEl) errEl.textContent = err?.message || 'Não foi possível salvar o campo.';
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
+
+async function handleCatalogFieldAction(action, id) {
+  const field = (catalogState.fields || []).find(f => f.id === id);
+  if (!field) return;
+  if (action === 'edit') {
+    catalogState.confirmDeleteFieldId = null;
+    resetCatalogFieldEditor(field);
+    renderCatalogFieldsList();
+    return;
+  }
+  if (action === 'delete') {
+    if (catalogState.confirmDeleteFieldId !== id) {
+      catalogState.confirmDeleteFieldId = id;
+      renderCatalogFieldsList();
+      return;
+    }
+    try {
+      await api(`/api/dashboard/catalog/fields/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      catalogState.confirmDeleteFieldId = null;
+      showToast({ title: 'Campos do catálogo', message: 'Campo removido.', type: 'success' });
+      await loadCatalogView({ fresh: true });
+      renderCatalogFieldsList();
+      resetCatalogFieldEditor(null);
+    } catch (err) {
+      showToast({ title: 'Campos do catálogo', message: err?.message || 'Não foi possível remover o campo.', type: 'error' });
+    }
+  }
+}
+
+// Event listeners do módulo Catálogo
+let catalogSearchTimer = null;
+$('#catalog-refresh-btn')?.addEventListener('click', () => loadCatalogView({ fresh: true }).catch(() => {}));
+$('#catalog-new-item-btn')?.addEventListener('click', () => openCatalogItemModal(null));
+$('#catalog-manage-fields-btn')?.addEventListener('click', () => openCatalogFieldsModal());
+
+$('#catalog-type-segment')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-catalog-type]');
+  if (!btn) return;
+  catalogState.typeFilter = btn.getAttribute('data-catalog-type') || 'all';
+  document.querySelectorAll('#catalog-type-segment [data-catalog-type]').forEach(el => {
+    const active = el === btn;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  loadCatalogView().catch(() => {});
+});
+
+$('#catalog-category-filter')?.addEventListener('change', (e) => {
+  catalogState.categoryFilter = e.target.value || 'all';
+  loadCatalogView().catch(() => {});
+});
+
+$('#catalog-status-filter')?.addEventListener('change', (e) => {
+  catalogState.statusFilter = e.target.value || 'all';
+  loadCatalogView().catch(() => {});
+});
+
+$('#catalog-search')?.addEventListener('input', (e) => {
+  catalogState.search = e.target.value || '';
+  clearTimeout(catalogSearchTimer);
+  catalogSearchTimer = setTimeout(() => loadCatalogView().catch(() => {}), 220);
+});
+
+$('#catalog-view')?.addEventListener('click', (e) => {
+  if (e.target.closest('[data-catalog-clear-filters]')) {
+    catalogState.typeFilter = 'all';
+    catalogState.categoryFilter = 'all';
+    catalogState.statusFilter = 'all';
+    catalogState.search = '';
+    const s = $('#catalog-search'); if (s) s.value = '';
+    const c = $('#catalog-category-filter'); if (c) c.value = 'all';
+    const st = $('#catalog-status-filter'); if (st) st.value = 'all';
+    document.querySelectorAll('#catalog-type-segment [data-catalog-type]').forEach(el => {
+      const active = el.getAttribute('data-catalog-type') === 'all';
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    loadCatalogView().catch(() => {});
+    return;
+  }
+  if (e.target.closest('[data-catalog-open-new]')) { openCatalogItemModal(null); return; }
+  if (e.target.closest('[data-catalog-open-fields]')) { openCatalogFieldsModal(); return; }
+  const btn = e.target.closest('[data-catalog-action]');
+  if (!btn) return;
+  const action = btn.getAttribute('data-catalog-action');
+  const id = btn.getAttribute('data-catalog-id');
+  if (action && id) void handleCatalogRowAction(action, id);
+});
+
+$('#catalog-form-type-toggle')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-cat-form-type]');
+  if (!btn) return;
+  setCatalogModalType(btn.getAttribute('data-cat-form-type') || 'service', true);
+});
+$('#catalog-form-pricing-mode')?.addEventListener('change', () => {
+  syncCatalogPricingControls();
+  updateCatalogLiaPreview();
+});
+$('#catalog-item-modal')?.addEventListener('input', updateCatalogLiaPreview);
+$('#catalog-item-modal')?.addEventListener('change', updateCatalogLiaPreview);
+$('#catalog-item-modal-close')?.addEventListener('click', closeCatalogItemModal);
+$('#catalog-item-cancel-btn')?.addEventListener('click', closeCatalogItemModal);
+$('#catalog-item-save-btn')?.addEventListener('click', () => void saveCatalogItemModal());
+$('#catalog-item-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('#catalog-item-modal')) closeCatalogItemModal();
+});
+
+$('#catalog-fields-modal-close')?.addEventListener('click', closeCatalogFieldsModal);
+$('#catalog-fields-modal')?.addEventListener('click', (e) => {
+  if (e.target === $('#catalog-fields-modal')) closeCatalogFieldsModal();
+});
+$('#catalog-field-new-btn')?.addEventListener('click', () => resetCatalogFieldEditor(null));
+$('#catalog-field-reset-btn')?.addEventListener('click', () => resetCatalogFieldEditor(null));
+$('#catalog-field-type')?.addEventListener('change', syncCatalogFieldOptionsVisibility);
+$('#catalog-field-label')?.addEventListener('input', (e) => {
+  if (!catalogState.editingFieldId && !catalogState.keyTouched) {
+    const keyInput = $('#catalog-field-key');
+    if (keyInput) keyInput.value = slugifyCatalogKey(e.target.value);
+  }
+});
+$('#catalog-field-key')?.addEventListener('input', () => {
+  catalogState.keyTouched = true;
+});
+$('#catalog-field-save-btn')?.addEventListener('click', () => void saveCatalogFieldDefinition());
+$('#catalog-fields-list')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-cat-field-action]');
+  if (!btn) return;
+  const action = btn.getAttribute('data-cat-field-action');
+  const id = btn.getAttribute('data-cat-field-id');
+  if (action && id) void handleCatalogFieldAction(action, id);
+});
+
 
 
 
